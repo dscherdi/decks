@@ -10,6 +10,7 @@ import {
   MarkdownView,
   getAllTags,
   getLanguage,
+  Platform,
   type CachedMetadata,
   type Editor,
 } from "obsidian";
@@ -79,6 +80,14 @@ import {
 } from "./utils/paths";
 import { relocateFolder } from "./utils/relocate-folder";
 import { PeerAppDatabase } from "./services/PeerAppDatabase";
+import { DatabaseUnreadableError } from "./database/read-database-file";
+import { DatabaseTooLargeView } from "./components/DatabaseTooLargeView";
+import {
+  PHONE_DATABASE_LIMIT_BYTES,
+  databaseTooLargeHere,
+  formatDatabaseSize,
+  openLargeDatabaseAnyway,
+} from "./utils/database-size";
 import { DatabaseChangeWatcher } from "./utils/database-change-watcher";
 import { canMergePeerDirectory } from "./database/peer-directory";
 import { BackupService } from "./services/BackupService";
@@ -328,6 +337,12 @@ export default class DecksPlugin extends Plugin {
         await adapter.mkdir(dbParent);
       }
 
+      const tooLarge = await databaseTooLargeHere(adapter, databasePath, this.app, Platform.isMobile);
+      if (tooLarge !== null) {
+        this.openWithoutDatabase(tooLarge);
+        return;
+      }
+
       this.db = await DatabaseFactory.create(
         databasePath,
         adapter,
@@ -369,7 +384,8 @@ export default class DecksPlugin extends Plugin {
             this.db,
             APP_DB_PATH,
             this.app,
-            (message) => this.logger.debug(message)
+            (message) => this.logger.debug(message),
+            Platform.isMobile ? PHONE_DATABASE_LIMIT_BYTES : null
           );
           try {
             if (await this.peerAppDatabase.mergeIfChanged()) {
@@ -419,9 +435,12 @@ export default class DecksPlugin extends Plugin {
         }
         void this.getDecksView()?.refresh();
       });
-      this.dbPostInit = this.dbPostInit.catch((e) =>
-        this.logger.error("Post-init startup work failed", e)
-      );
+      this.dbPostInit = this.dbPostInit.catch((e) => {
+        if (e instanceof DatabaseUnreadableError) {
+          new Notice(I18n.format(I18n.t.largeDatabase.unreadable, { reason: e.reason }), 0);
+        }
+        this.logger.error("Post-init startup work failed", e);
+      });
 
       // Initialize deck manager with optimized main-thread approach
       this.deckManager = new DeckManager(
@@ -1489,6 +1508,22 @@ export default class DecksPlugin extends Plugin {
     };
     this.db?.setFilterCompileOptions(options);
     this.customDeckService?.setFilterCompileOptions(options);
+  }
+
+  /** Only the Decks panel, explaining why the database stays closed and offering the app instead. */
+  private openWithoutDatabase(size: number): void {
+    const sizeText = formatDatabaseSize(size);
+    this.logger.debug(`Database not opened on this device: ${sizeText}`);
+    this.registerView(
+      VIEW_TYPE_DECKS,
+      (leaf) =>
+        new DatabaseTooLargeView(leaf, VIEW_TYPE_DECKS, sizeText, () => {
+          openLargeDatabaseAnyway(this.app);
+          window.location.reload();
+        })
+    );
+    this.addRibbonIcon("brain", I18n.t.ribbon.decks, () => void this.activateView());
+    new Notice(I18n.format(I18n.t.largeDatabase.notice, { size: sizeText }), 15000);
   }
 
   async activateView() {

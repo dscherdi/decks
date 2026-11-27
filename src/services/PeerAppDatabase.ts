@@ -24,7 +24,9 @@ export class PeerAppDatabase {
     private db: PeerMergeTarget,
     private path: string,
     private storage: VaultLocalStorage,
-    private log: (message: string) => void = () => {}
+    private log: (message: string) => void = () => {},
+    /** Larger files are left unread, where reading one whole could end the app. */
+    private maxBytes: number | null = null
   ) {}
 
   /** True when the merge changed anything here. */
@@ -33,6 +35,11 @@ export class PeerAppDatabase {
     if (!stat) return false;
     const mark = fileMark(stat);
     if (mark === this.lastMark) return false;
+    if (this.maxBytes !== null && stat.size > this.maxBytes) {
+      this.log(`App database merge skipped: ${stat.size} bytes is more than this device reads`);
+      this.lastMark = mark;
+      return false;
+    }
     if (this.storage.loadLocalStorage(MERGED_KEY) === (await this.mergedMark(mark))) {
       this.lastMark = mark;
       return false;

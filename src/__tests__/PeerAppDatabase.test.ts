@@ -57,7 +57,7 @@ function world(): World {
 }
 
 /** A fresh instance over the same files and storage, as after a restart. */
-function session(w: World): PeerAppDatabase {
+function session(w: World, maxBytes: number | null = null): PeerAppDatabase {
   const adapter = {
     stat: (path: string) => Promise.resolve(path === PATH ? w.file : null),
     readBinary: () => {
@@ -72,7 +72,7 @@ function session(w: World): PeerAppDatabase {
     },
     listDirectoryDecks: () => Promise.resolve(w.held),
   };
-  return new PeerAppDatabase(adapter, db, PATH, w.storage, (message) => w.messages.push(message));
+  return new PeerAppDatabase(adapter, db, PATH, w.storage, (message) => w.messages.push(message), maxBytes);
 }
 
 const stat = (mtime: number, size = 100): Stat => ({ type: "file", ctime: 0, mtime, size });
@@ -88,6 +88,19 @@ describe("PeerAppDatabase", () => {
     w.file = null;
     expect(await session(w).mergeIfChanged()).toBe(false);
     expect(w.reads).toBe(0);
+  });
+
+  it("leaves a file larger than the device reads unread, until it changes", async () => {
+    const w = world();
+    w.file = stat(1, 500);
+    const peer = session(w, 200);
+    expect(await peer.mergeIfChanged()).toBe(false);
+    expect(await peer.mergeIfChanged()).toBe(false);
+    expect(w.reads).toBe(0);
+    expect(w.messages).toHaveLength(1);
+    w.file = stat(2, 150);
+    await peer.mergeIfChanged();
+    expect(w.merges).toHaveLength(1);
   });
 
   it("reads the file once until it changes", async () => {

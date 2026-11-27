@@ -1,5 +1,6 @@
 import type { DataAdapter } from "obsidian";
-import { recoverInterruptedWrite, writeBinaryAtomic } from "./atomic-write";
+import { writeBinaryAtomic } from "./atomic-write";
+import { readDatabaseFile } from "./read-database-file";
 import { serialized } from "../utils/serialized";
 import { toArrayBuffer, transferOf } from "../utils/bytes";
 import { BaseDatabaseService } from "./BaseDatabaseService";
@@ -208,22 +209,9 @@ export class WorkerDatabaseService extends BaseDatabaseService {
     }
   }
 
-  private async loadDatabaseFile(): Promise<Uint8Array | null> {
-    try {
-      // Finish or discard a save that was cut short, so an interrupted write is
-      // never mistaken for "no database yet" and replaced with an empty one.
-      if (await recoverInterruptedWrite(this.adapter, this.dbPath)) {
-        this.debugLog("Recovered a database write that was interrupted");
-      }
-      if (await this.adapter.exists(this.dbPath)) {
-        const data = await this.adapter.readBinary(this.dbPath);
-        return new Uint8Array(data);
-      }
-      return null;
-    } catch {
-      this.debugLog("Database file doesn't exist yet, will create new one");
-      return null;
-    }
+  /** A file that is there but cannot be read fails the start, so nothing is saved over it. */
+  private loadDatabaseFile(): Promise<Uint8Array | null> {
+    return readDatabaseFile(this.adapter, this.dbPath, (message) => this.debugLog(message));
   }
 
   private async sendMessage(
