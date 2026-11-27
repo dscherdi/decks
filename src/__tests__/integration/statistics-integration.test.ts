@@ -13,7 +13,14 @@ import {
   setupTestDatabase,
   teardownTestDatabase,
 } from "./database-test-utils";
-import { studyDayKey, toLocalDateString } from "@decks/core";
+import {
+  REVIEW_TOTALS_STATE_SQL,
+  REVIEW_TOTALS_TRIGGERS,
+  reviewTotalsState,
+  studyDayKey,
+  toLocalDateString,
+  type SchemaEntry,
+} from "@decks/core";
 
 describe("StatisticsService Integration Tests", () => {
   // The forecast buckets cards by study day, which starts at this hour, not at midnight.
@@ -464,6 +471,51 @@ describe("StatisticsService Integration Tests", () => {
       const stats = await statsService.getOverallStatistics([testDeck.id]);
       expect(stats.reviewStats).toEqual({ totalReviews: 0, totalTimeMs: 0 });
     });
+
+    it("come from the totals the database keeps, which match summing the logs", async () => {
+      const entries = await db.querySql<SchemaEntry>(REVIEW_TOTALS_STATE_SQL, [], { asObject: true });
+      expect(reviewTotalsState(entries)).toBe("current");
+      const deck2 = DatabaseTestUtils.createTestDeck({ id: "test-deck-kept-2", name: "Kept", filepath: "/test/kept-2.md" });
+      await db.createDeck(deck2);
+      const cards = ["kept-1", "kept-2", "kept-3"];
+      for (const [index, id] of cards.entries()) {
+        await db.createFlashcard(DatabaseTestUtils.createTestFlashcard(index === 2 ? deck2.id : testDeck.id, { id }));
+      }
+      // Young and mature, passed and failed, a day out or not, and a card's first review.
+      for (let i = 0; i < 40; i++) {
+        const rating = 1 + (i % 4);
+        await db.insertReviewLog(
+          DatabaseTestUtils.createTestReviewLog(cards[i % 3], {
+            id: `kept-log-${i}`,
+            rating,
+            ratingLabel: (["again", "hard", "good", "easy"] as const)[rating - 1],
+            oldState: i % 5 === 0 ? "new" : "review",
+            oldIntervalMinutes: i % 2 === 0 ? 600 : 4000,
+            newIntervalMinutes: i % 3 === 0 ? 600 : 4000,
+            oldStability: i % 7 < 3 ? 40 : 5,
+            timeElapsedMs: 1000 + i,
+          })
+        );
+      }
+      await db.executeSql("DELETE FROM review_logs WHERE id IN ('kept-log-4', 'kept-log-9')");
+      await db.executeSql("UPDATE review_logs SET flashcard_id = 'kept-3' WHERE id = 'kept-log-12'");
+      const read = async () => {
+        const out = [];
+        for (const ids of [[testDeck.id], [testDeck.id, deck2.id], []]) {
+          out.push({
+            totals: (await statsService.getOverallStatistics(ids)).reviewStats,
+            retention: await statsService.getTrueRetentionStats(ids),
+          });
+        }
+        return { out, study: await statsService.getStudyStats() };
+      };
+      const kept = await read();
+      for (const name of REVIEW_TOTALS_TRIGGERS) await db.executeSql(`DROP TRIGGER ${name}`);
+      expect(await read()).toEqual(kept);
+      expect(kept.out[2].totals.totalReviews).toBe(38);
+      expect(kept.out[1].retention.all.total).toBeGreaterThan(0);
+      expect(kept.study.pastWeekHours).toBeGreaterThan(0);
+    });
   });
 
   describe("getReviewsByHour", () => {
@@ -806,6 +858,62 @@ describe("StatisticsService Integration Tests", () => {
       // Should only count the valid review
       expect(stats.all.total).toBe(1);
       expect(stats.all.passed).toBe(1);
+    });
+  });
+
+  describe("reading the review logs of a few decks or of most", () => {
+    // Four decks of five cards; one deck is under a quarter of the cards, three are over.
+    async function fourDecks(): Promise<string[]> {
+      const deckIds = [testDeck.id];
+      for (let d = 1; d < 4; d++) {
+        const deck = DatabaseTestUtils.createTestDeck({ id: `deck-${d}`, name: `Deck ${d}`, filepath: `/test/deck-${d}.md` });
+        await db.createDeck(deck);
+        deckIds.push(deck.id);
+      }
+      for (const [d, deckId] of deckIds.entries()) {
+        for (let c = 0; c < 5; c++) {
+          const card = DatabaseTestUtils.createTestFlashcard(deckId, { id: `card-${d}-${c}`, front: `Q ${d} ${c}`, state: "review" });
+          await db.createFlashcard(card);
+          // Per card: two counted reviews (one passed), and one under a day that only the totals count.
+          for (const [i, rating, minutes] of [[0, 3, 1440 * 5], [1, 1, 1440 * 40], [2, 3, 600]] as const) {
+            await db.createReviewLog(
+              DatabaseTestUtils.createTestReviewLog(card.id, {
+                id: `log-${d}-${c}-${i}`,
+                rating,
+                ratingLabel: rating >= 3 ? "good" : "again",
+                oldIntervalMinutes: minutes,
+                oldStability: minutes / 1440,
+                timeElapsedMs: 1000,
+              })
+            );
+          }
+        }
+      }
+      return deckIds;
+    }
+
+    it("counts the same whichever way the logs are read", async () => {
+      const deckIds = await fourDecks();
+      for (const chosen of [[deckIds[0]], deckIds.slice(0, 3), deckIds]) {
+        const cards = chosen.length * 5;
+        const retention = await statsService.getTrueRetentionStats(chosen);
+        expect(retention.young).toMatchObject({ total: cards, passed: cards });
+        expect(retention.mature).toMatchObject({ total: cards, passed: 0 });
+        const overall = await statsService.getOverallStatistics(chosen, "30days");
+        expect(overall.reviewStats.totalReviews).toBe(cards * 3);
+      }
+    });
+
+    it("counts a review made after the last read", async () => {
+      const deckIds = await fourDecks();
+      await statsService.getOverallStatistics(deckIds, "30days");
+      const before = await statsService.getTrueRetentionStats(deckIds);
+      await db.createReviewLog(
+        DatabaseTestUtils.createTestReviewLog("card-0-0", { id: "log-late", rating: 3, oldIntervalMinutes: 1440 * 3, oldStability: 3 })
+      );
+      const after = await statsService.getTrueRetentionStats(deckIds);
+      expect(after.young.total).toBe(before.young.total + 1);
+      expect((await statsService.getOverallStatistics(deckIds, "30days")).reviewStats.totalReviews).toBe(61);
     });
   });
 

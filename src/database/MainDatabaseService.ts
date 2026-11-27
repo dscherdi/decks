@@ -12,6 +12,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   ensureDirectoryTables,
   ensureAddedColumns,
+  ensureReviewTotals,
   FlashcardSynchronizer,
   importDpkgContent,
   materialiseDirectoryDecks,
@@ -130,6 +131,7 @@ export class MainDatabaseService extends BaseDatabaseService {
         this.lastKnownModified = 0;
       }
       ensureAddedColumns(this.db);
+      ensureReviewTotals(this.db);
 
       this.debugLog("MainDatabaseService initialized successfully");
     } catch (error) {

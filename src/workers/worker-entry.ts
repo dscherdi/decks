@@ -27,6 +27,7 @@ import {
   buildMigrationSQL,
   ensureDirectoryTables,
   ensureAddedColumns,
+  ensureReviewTotals,
   importDpkgContent,
   DROP_DIRECTORY_PROFILES_SQL,
   materialiseChangedAnything,
@@ -220,6 +221,11 @@ class SimpleDatabaseWorker {
   // Columns added without a schema version bump, so a database at the current version still gets them.
   addMissingColumns(): void {
     if (this.db) ensureAddedColumns(this.db);
+  }
+
+  // Per-card review totals kept by triggers; statistics sum the logs without them.
+  keepReviewTotals(): void {
+    if (this.db) ensureReviewTotals(this.db);
   }
 
   // Backup database management
@@ -964,6 +970,11 @@ self.onmessage = async (event: MessageEvent<DatabaseWorkerMessage>) => {
             worker.checkMigrationNeeded();
           }
           worker.addMissingColumns();
+          try {
+            worker.keepReviewTotals();
+          } catch (totalsError) {
+            self.postMessage({ type: "dbg", message: `Review totals not built: ${(totalsError as Error).message}` });
+          }
           try {
             worker.materialiseDirectoryDecks(new Date().toISOString());
           } catch (directoryError) {

@@ -1667,6 +1667,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     return results[0]?.n || 0;
   }
 
+  // Today's reviews first, then their cards: probing each of a deck's cards reads all over a long history.
   async countNewCardsToday(deckId: string, nextDayStartsAt = 4): Promise<number> {
     const now = new Date();
     const studyDayStart = this.getStudyDayStart(now, nextDayStartsAt);
@@ -1674,7 +1675,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
 
     const sql = `SELECT COUNT(DISTINCT r.flashcard_id) as count
                  FROM review_logs r
-                 JOIN flashcards f ON r.flashcard_id = f.id
+                 JOIN flashcards f ON +r.flashcard_id = f.id
                  WHERE f.deck_id = ?
                    AND r.reviewed_at >= ?
                    AND r.reviewed_at < ?
@@ -1692,7 +1693,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
 
     const sql = `SELECT COUNT(DISTINCT r.flashcard_id) as count
                  FROM review_logs r
-                 JOIN flashcards f ON r.flashcard_id = f.id
+                 JOIN flashcards f ON +r.flashcard_id = f.id
                  WHERE f.deck_id = ?
                    AND r.reviewed_at >= ?
                    AND r.reviewed_at < ?
