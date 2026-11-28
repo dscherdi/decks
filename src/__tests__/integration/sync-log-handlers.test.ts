@@ -367,6 +367,21 @@ describe("SyncLog handlers - custom_deck ops", () => {
     await applyOp(db, "r", entry(3, del), makeLogger(adapter));
     expect(await db.getCustomDeckById("cd_a")).toBeNull();
   });
+
+  it("upsert takes a name a deleted deck with another id still holds", async () => {
+    const { db, adapter } = await freshDb();
+    const deck = (id: string, modified: string): CustomDeckUpsertOp => ({
+      o: "custom_deck_upsert",
+      p: { id, name: "Hard cards", deckType: "manual", filterDefinition: null, lastReviewed: null, created: modified, modified },
+    });
+    await applyOp(db, "r", entry(1, deck("cd_old", "2030-01-01T00:00:00Z")), makeLogger(adapter));
+    const del: CustomDeckDeleteOp = { o: "custom_deck_delete", p: { id: "cd_old", deletedAt: "2030-01-02T00:00:00Z" } };
+    await applyOp(db, "r", entry(2, del), makeLogger(adapter));
+
+    await applyOp(db, "r", entry(3, deck("cd_new", "2030-01-03T00:00:00Z")), makeLogger(adapter));
+    expect((await db.getCustomDeckById("cd_new"))!.name).toBe("Hard cards");
+    expect(await db.getCustomDeckById("cd_old")).toBeNull();
+  });
 });
 
 describe("SyncLog handlers - custom_deck_card ops", () => {

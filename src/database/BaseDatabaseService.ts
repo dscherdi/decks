@@ -2839,8 +2839,13 @@ export abstract class BaseDatabaseService implements IDatabaseService {
 
   // CUSTOM DECK OPERATIONS
 
-  async createCustomDeck(name: string, deckType: CustomDeckType = 'manual', filterDefinition: string | null = null): Promise<string> {
-    const id = generateCustomDeckId(name);
+  async createCustomDeck(
+    name: string,
+    deckType: CustomDeckType = 'manual',
+    filterDefinition: string | null = null,
+    customDeckId?: string
+  ): Promise<string> {
+    const id = customDeckId ?? generateCustomDeckId(name);
     const now = new Date().toISOString();
     await this.executeSql(SQL_QUERIES.INSERT_CUSTOM_DECK, [
       id, name, deckType, filterDefinition, null, now, now,

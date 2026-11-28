@@ -93,6 +93,62 @@ describe("Custom Decks Integration Tests", () => {
       expect(updated!.name).toBe("New Name");
     });
 
+    it("re-creates a deck under a deleted deck's name, without its old cards", async () => {
+      const { flashcards } = await createDeckWithCards("recreate", 2);
+      const first = await customDeckService.createCustomDeck("Biology");
+      await customDeckService.addFlashcards(first.id, flashcards.map((f) => f.id));
+      await customDeckService.deleteCustomDeck(first.id);
+
+      const second = await customDeckService.createCustomDeck("Biology");
+      expect(second.name).toBe("Biology");
+      expect(await db.getFlashcardIdsForCustomDeck(second.id)).toEqual([]);
+      expect((await customDeckService.getAllCustomDecks()).map((d) => d.name)).toEqual(["Biology"]);
+    });
+
+    it("re-creates a deleted deck's name as a filter deck", async () => {
+      const first = await customDeckService.createCustomDeck("Due soon");
+      await customDeckService.deleteCustomDeck(first.id);
+
+      const filter = await customDeckService.createFilterDeck("Due soon", {
+        version: 1,
+        logic: "AND",
+        rules: [{ field: "state", operator: "is_new", value: "" }],
+      });
+      expect(filter.deckType).toBe("filter");
+      expect(filter.name).toBe("Due soon");
+    });
+
+    it("renames a deck to a deleted deck's name", async () => {
+      const gone = await customDeckService.createCustomDeck("Chemistry");
+      await customDeckService.deleteCustomDeck(gone.id);
+      const deck = await customDeckService.createCustomDeck("Chem draft");
+
+      await customDeckService.renameCustomDeck(deck.id, "Chemistry");
+      expect((await db.getCustomDeckById(deck.id))!.name).toBe("Chemistry");
+    });
+
+    it("creates a deck under a renamed deck's old name", async () => {
+      const renamed = await customDeckService.createCustomDeck("Physics");
+      await customDeckService.renameCustomDeck(renamed.id, "Physics 2025");
+
+      const fresh = await customDeckService.createCustomDeck("Physics");
+      expect(fresh.id).not.toBe(renamed.id);
+      expect((await customDeckService.getAllCustomDecks()).map((d) => d.name)).toEqual([
+        "Physics",
+        "Physics 2025",
+      ]);
+    });
+
+    it("creates a deck under the name a renamed, then deleted deck had", async () => {
+      const deck = await customDeckService.createCustomDeck("Draft");
+      await customDeckService.renameCustomDeck(deck.id, "Anatomy");
+      await customDeckService.deleteCustomDeck(deck.id);
+
+      const fresh = await customDeckService.createCustomDeck("Anatomy");
+      expect(fresh.name).toBe("Anatomy");
+      expect((await customDeckService.getAllCustomDecks()).map((d) => d.name)).toEqual(["Anatomy"]);
+    });
+
     it("should prevent renaming to an existing name", async () => {
       await customDeckService.createCustomDeck("Existing");
       const deck = await customDeckService.createCustomDeck("Other");
