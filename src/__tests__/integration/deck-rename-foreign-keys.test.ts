@@ -7,8 +7,9 @@ import {
   type IBackupService,
   type SqlJsValue,
 } from "@decks/core";
+import { SQL_QUERIES } from "@decks/core";
 import { DEFAULT_SETTINGS } from "../../settings";
-import { setupTestDatabase, teardownTestDatabase } from "./database-test-utils";
+import { DatabaseTestUtils, setupTestDatabase, teardownTestDatabase } from "./database-test-utils";
 
 const SPANISH = "## comer\n\nto eat\n\n## beber\n\nto drink\n";
 
@@ -113,5 +114,48 @@ describe("deck rename with foreign keys on", () => {
       before.cardId,
     ]);
     expect((await db.getReviewSessionById(before.sessionId))?.deckId).toBe(before.deck.id);
+  });
+  describe("card source paths", () => {
+    async function sourcePaths(deckId: string): Promise<string[]> {
+      return (await db.getFlashcardsByDeck(deckId)).map((card) => card.sourceFile);
+    }
+
+    it("points the cards at the renamed note", async () => {
+      const before = await studiedDeck("Languages/Spanish.md");
+      const newPath = "Archive/Spanish.md";
+      const newId = generateDeckId(newPath);
+
+      await db.renameDeck(before.deck.id, newId, "Spanish", newPath);
+      expect(await sourcePaths(newId)).toEqual([newPath, newPath]);
+    });
+
+    it("a sync corrects a stale path", async () => {
+      const before = await studiedDeck("Languages/Spanish.md");
+      await db.executeSql("UPDATE flashcards SET source_file = 'Old/Spanish.md' WHERE deck_id = ?", [before.deck.id]);
+
+      await db.syncFlashcardsForDeck({
+        deckId: before.deck.id,
+        deckName: before.deck.name,
+        deckFilepath: before.deck.filepath,
+        deckConfig: await db.getDefaultProfile(),
+        fileContent: SPANISH,
+      });
+      expect(await sourcePaths(before.deck.id)).toEqual([before.deck.filepath, before.deck.filepath]);
+    });
+
+    it("the startup repair fixes stale paths and leaves directory decks alone", async () => {
+      const before = await studiedDeck("Languages/Spanish.md");
+      await db.executeSql("UPDATE flashcards SET source_file = 'Old/Spanish.md' WHERE deck_id = ?", [before.deck.id]);
+      const profile = await db.getDefaultProfile();
+      const directoryPath = "decks-directory:me/spanish";
+      const directoryId = generateDeckId(directoryPath);
+      await db.createDeck({ id: directoryId, name: "Directory", filepath: directoryPath, tag: "#decks", lastReviewed: null, profileId: profile.id });
+      const directoryCard = DatabaseTestUtils.createTestFlashcard(directoryId, { sourceFile: `${directoryPath}/verbs` });
+      await db.createFlashcard(directoryCard);
+
+      await db.executeSql(SQL_QUERIES.REPAIR_CARD_SOURCE_PATHS);
+      expect(await sourcePaths(before.deck.id)).toEqual([before.deck.filepath, before.deck.filepath]);
+      expect(await sourcePaths(directoryId)).toEqual([`${directoryPath}/verbs`]);
+    });
   });
 });
