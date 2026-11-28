@@ -509,6 +509,7 @@ export class DeckManager {
           reverseCards,
           clozeEnabled: deck.profile.clozeEnabled,
           examEnabled: deck.profile.examEnabled ?? false,
+          canvasSpatialCards: this.settings?.canvasDecks?.spatialCards !== false,
         },
         progressCallback
       );

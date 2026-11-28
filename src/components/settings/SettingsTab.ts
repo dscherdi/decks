@@ -1119,6 +1119,19 @@ export class DecksSettingTab extends PluginSettingTab {
             }
           })
       );
+
+    new Setting(containerEl)
+      .setName(I18n.t.settings.canvasDecks.spatialCards)
+      .setDesc(I18n.t.settings.canvasDecks.spatialCardsDesc)
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.settings.canvasDecks.spatialCards !== false)
+          .onChange(async (value) => {
+            this.settings.canvasDecks.spatialCards = value;
+            await this.saveSettings();
+            await this.plugin.resyncCanvasDecks();
+          })
+      );
   }
 
   private addUISettings(containerEl: HTMLElement): void {
