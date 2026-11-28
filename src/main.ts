@@ -1473,6 +1473,19 @@ export default class DecksPlugin extends Plugin {
     this.applyFilterCompileOptions();
   }
 
+  /** Re-parses every canvas deck past the mtime gate, after a canvas parsing setting changes. */
+  async resyncCanvasDecks(): Promise<void> {
+    try {
+      for (const deck of await this.db.getAllDecks()) {
+        if (!deck.filepath.toLowerCase().endsWith(".canvas")) continue;
+        await this.deckSynchronizer.syncDeck(deck.id, { force: true });
+      }
+      await this.getDecksView()?.refresh();
+    } catch (error) {
+      this.logger.error("Canvas resync failed", error);
+    }
+  }
+
   /** Sync registered editor extensions with settings. Safe to call repeatedly. */
   applyEditorExtensions(): void {
     this.editorExtensions.length = 0;

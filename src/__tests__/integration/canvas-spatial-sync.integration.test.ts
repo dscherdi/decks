@@ -2,6 +2,7 @@ jest.unmock("sql.js");
 
 import { MainDatabaseService } from "../../database/MainDatabaseService";
 import {
+  DatabaseTestUtils,
   setupTestDatabase,
   teardownTestDatabase,
 } from "./database-test-utils";
@@ -287,5 +288,42 @@ describe("Canvas spatial sync integration", () => {
     expect(cards).toHaveLength(1);
     expect(cards[0].front).toBe("What is FSRS?");
     expect(cards[0].tags.sort()).toEqual(["algo", "spaced-repetition"]);
+  });
+  it("with spatial cards off, connected nodes become their own cards and edge history returns when on again", async () => {
+    const { deck, profile } = await createCanvasDeck("toggle");
+    const content = canvasJson(
+      [
+        { id: "A", text: "## Osmosis\nWater moves toward more solute." },
+        { id: "B", text: "## Diffusion\nParticles spread out." },
+      ],
+      [{ id: "e1", fromNode: "A", toNode: "B", label: "compare" }],
+    );
+    const sync = (canvasSpatialCards: boolean) =>
+      db.syncFlashcardsForDeck({
+        deckId: deck.id,
+        deckName: deck.name,
+        deckFilepath: deck.filepath,
+        deckConfig: profile,
+        fileContent: content,
+        canvasSpatialCards,
+      });
+
+    await sync(true);
+    const [edgeCard] = await db.getFlashcardsByDeck(deck.id);
+    expect(edgeCard.type).toBe("spatial");
+    await db.insertReviewLog(DatabaseTestUtils.createTestReviewLog(edgeCard.id));
+
+    await sync(false);
+    const off = await db.getFlashcardsByDeck(deck.id);
+    expect(off.map((c) => [c.front, c.type]).sort()).toEqual([
+      ["Diffusion", "header-paragraph"],
+      ["Osmosis", "header-paragraph"],
+    ]);
+
+    await sync(true);
+    const on = await db.getFlashcardsByDeck(deck.id);
+    expect(on).toHaveLength(1);
+    expect(on[0].id).toBe(edgeCard.id);
+    expect(on[0].repetitions).toBe(1);
   });
 });

@@ -1,4 +1,4 @@
-import { CanvasFlashcardExtractor } from "@decks/core";
+import { CanvasFlashcardExtractor, nodeBindingKey } from "@decks/core";
 
 describe("CanvasFlashcardExtractor spatial extraction", () => {
   type Node = { id: string; text: string };
@@ -238,5 +238,45 @@ describe("CanvasFlashcardExtractor spatial extraction", () => {
     const b = CanvasFlashcardExtractor.extract(json).map((c) => c.edgeId);
     expect(a).toEqual(b);
     expect(a).toEqual(["edge-a", "edge-z"]);
+  });
+  describe("with spatial cards off", () => {
+    it("ignores edges and parses connected nodes like standalone ones", () => {
+      const json = buildCanvas(
+        [
+          { id: "A", text: "## Hdr A\nbody A" },
+          { id: "B", text: "## Hdr B\nbody B" },
+          { id: "C", text: "Just a label" },
+        ],
+        [
+          { id: "e-ab", fromNode: "A", toNode: "B", label: "next" },
+          { id: "e-bc", fromNode: "B", toNode: "C" },
+        ],
+      );
+      const cards = CanvasFlashcardExtractor.extract(json, 2, undefined, false, false);
+      expect(cards.map((c) => [c.front, c.back, c.type, c.sourceNodeId])).toEqual([
+        ["Hdr A", "body A", "header-paragraph", "A"],
+        ["Hdr B", "body B", "header-paragraph", "B"],
+      ]);
+      expect(cards.some((c) => c.edgeId)).toBe(false);
+      expect(cards.map((c) => c.anchorKey)).toEqual([
+        nodeBindingKey("A"),
+        nodeBindingKey("B"),
+      ]);
+    });
+
+    it("keeps clozes in a connected node as cloze cards", () => {
+      const json = buildCanvas(
+        [
+          { id: "A", text: "Mitochondria" },
+          { id: "B", text: "## Cell energy\nThe ==mitochondrion== makes ==ATP==." },
+        ],
+        [{ id: "e1", fromNode: "A", toNode: "B" }],
+      );
+      const cards = CanvasFlashcardExtractor.extract(json, 2, undefined, true, false);
+      expect(cards.map((c) => [c.type, c.clozeText, c.sourceNodeId])).toEqual([
+        ["cloze", "mitochondrion", "B"],
+        ["cloze", "ATP", "B"],
+      ]);
+    });
   });
 });
