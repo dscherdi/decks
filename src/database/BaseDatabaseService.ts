@@ -29,7 +29,7 @@ import type {
 import type { ConceptCard, RubricCode, SessionCounts } from "@decks/core";
 import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
-import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, reviewCardDaysSQL, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
+import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, reviewCardDaysSQL, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
 import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed } from "@decks/core";
 import { normalizeProfile } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
@@ -696,6 +696,9 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     // they (and their review_logs links) stay valid across the rename.
     const sql2 = `UPDATE flashcards SET deck_id = ? WHERE deck_id = ?`;
     await this.executeSql(sql2, [newDeckId, oldDeckId]);
+    if (!isDirectoryDeckPath(newFilepath)) {
+      await this.executeSql(SQL_QUERIES.SET_DECK_CARD_SOURCE_PATH, [newFilepath, newDeckId, newFilepath]);
+    }
 
     // Update review sessions
     const sql4 = `UPDATE review_sessions SET deck_id = ? WHERE deck_id = ?`;

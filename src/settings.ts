@@ -194,6 +194,8 @@ export interface DecksSettings {
   // One-time pass writing anchor tokens for all reviewed cards (per device;
   // idempotent, so every device running it converges on the same bindings).
   anchorMigrationV1Done?: boolean;
+  // One-time pass pointing cards at their deck's current path (renames left it stale).
+  cardSourcePathRepairV1Done?: boolean;
   // One-time creation of the `<deckTag>/exams` tag mapping for the Exams
   // preset profile. Guarded so a user who deletes the mapping keeps it gone.
   examsPresetMappingDone?: boolean;
@@ -295,5 +297,6 @@ export const DEFAULT_SETTINGS: DecksSettings = {
   hasCreatedExamDeck: false,
   orphanPruneV1Done: false,
   anchorMigrationV1Done: false,
+  cardSourcePathRepairV1Done: false,
   examsPresetMappingDone: false,
 };

@@ -34,6 +34,7 @@ import {
   parseDirectoryImportRequest,
   newDirectoryPublisherId,
   slugifyDirectoryTitle,
+  SQL_QUERIES,
   type DeckWithProfile,
   type DpkgContents,
 } from "@decks/core";
@@ -400,6 +401,15 @@ export default class DecksPlugin extends Plugin {
             if (pruned > 0) this.logger.debug(`startup orphan prune removed ${pruned} card(s)`);
           } catch (error) {
             this.logger.debug("startup orphan prune failed", error);
+          }
+        }
+        if (!this.settings.cardSourcePathRepairV1Done) {
+          try {
+            await this.db.executeSql(SQL_QUERIES.REPAIR_CARD_SOURCE_PATHS);
+            this.settings.cardSourcePathRepairV1Done = true;
+            await this.saveSettings();
+          } catch (error) {
+            this.logger.debug("startup source path repair failed", error);
           }
         }
         // One-time tag mapping for the Exams preset, derived from the user's
