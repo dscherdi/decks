@@ -30,6 +30,7 @@
   import { renderCardSide } from "../../utils/html-template-render";
   import { renderOcclusion } from "../../utils/occlusion-render";
   import { clozeMarkRange } from "../../utils/cloze-marks";
+  import { scrollAnswerIntoView } from "../../utils/reveal-scroll";
   import ReviewScratchpad from "./ReviewScratchpad.svelte";
   import DocInfoButton from "../DocInfoButton.svelte";
   import {
@@ -497,9 +498,14 @@
   let pendingOut = false;
   let pendingCardId: string | null = null;
   let schedulePendingMeasure: () => void = () => {};
+  // After a reveal the card keeps its answer in view until the reader scrolls or the card changes.
+  let followAnswer = false;
+  let resetCardScroll: () => void = () => {};
   $: if ((currentCard?.id ?? null) !== pendingCardId) {
     pendingCardId = currentCard?.id ?? null;
     pendingOut = false;
+    followAnswer = false;
+    resetCardScroll();
   }
   $: remeasurePending(answerPending, pendingCardId);
 
@@ -509,6 +515,7 @@
 
   // Text takes the largest step at which the whole card, hidden answer included, fits without scrolling.
   const FIT_STEPS = ["1", "2", "3", "4"];
+  const READER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown"];
 
   function observePendingAnswer(node: HTMLElement): { destroy(): void } {
     let frame = 0;
@@ -534,29 +541,49 @@
       }
       for (const step of FIT_STEPS) {
         card.setAttribute("data-fit", step);
-        if (!overflows()) return;
+        if (!overflows()) break;
       }
+      if (followAnswer && !answerPending) followRevealedAnswer(node, stack);
     };
     const schedule = (): void => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
     const observer = new ResizeObserver(schedule);
     observer.observe(node);
-    const stack = node.querySelector(".decks-review-card-stack");
+    const stack = node.querySelector<HTMLElement>(".decks-review-card-stack");
     if (stack) {
       observer.observe(stack);
       // An index card's text area keeps its size, so the faces are watched for new content.
       stack.querySelectorAll(":scope > .decks-question-section, :scope > .decks-answer-section").forEach((face) => observer.observe(face));
     }
+    const readerScrolls = (): void => {
+      followAnswer = false;
+    };
+    for (const type of READER_SCROLL_EVENTS) node.addEventListener(type, readerScrolls, { passive: true });
     schedulePendingMeasure = schedule;
+    resetCardScroll = () => {
+      node.scrollTop = 0;
+      if (stack) stack.scrollTop = 0;
+    };
     schedule();
     return {
       destroy() {
         observer.disconnect();
         if (frame) cancelAnimationFrame(frame);
+        for (const type of READER_SCROLL_EVENTS) node.removeEventListener(type, readerScrolls);
         schedulePendingMeasure = () => {};
+        resetCardScroll = () => {};
       },
     };
+  }
+
+  // The revealed answer, not the options of a multiple-choice card or an occlusion's uncovered mask.
+  function followRevealedAnswer(area: HTMLElement, stack: HTMLElement): void {
+    if (!currentCard || isOcclusionV2(currentCard)) return;
+    const section = stack.querySelector<HTMLElement>(":scope > .decks-answer-section");
+    if (!section || section.classList.contains("hidden")) return;
+    const anchor = stack.querySelector<HTMLElement>(":scope > .decks-separator, :scope > .decks-card-edge") ?? section;
+    scrollAnswerIntoView(area, stack, anchor, area.win.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
   $: searchResults =
@@ -936,7 +963,9 @@
 
   function revealAnswer() {
     showAnswer = true;
+    followAnswer = true;
     tick().then(() => {
+      schedulePendingMeasure();
       if (!currentCard) return;
       // Front-only cloze: reveal the active blank in the front container.
       if (isFrontOnlyCloze(currentCard) && frontEl) {
