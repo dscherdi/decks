@@ -43,8 +43,15 @@ describe("I18n", () => {
       expect(I18n.code).toBe("zh");
     });
 
+    it("reads Brazilian and European Portuguese as Portuguese", () => {
+      I18n.init(settingsWith("auto"), "pt-BR");
+      expect(I18n.code).toBe("pt");
+      I18n.init(settingsWith("auto"), "pt-PT");
+      expect(I18n.code).toBe("pt");
+    });
+
     it("falls back to English for unsupported codes", () => {
-      I18n.init(settingsWith("auto"), "pt");
+      I18n.init(settingsWith("auto"), "nl");
       expect(I18n.code).toBe("en");
     });
 
