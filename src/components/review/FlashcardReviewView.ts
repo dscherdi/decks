@@ -30,6 +30,7 @@ import { ConfirmModal } from "../ConfirmModal";
 import { AnchorStamper } from "../../services/AnchorStamper";
 import { ObsidianNoteAccess } from "../../services/ObsidianNoteAccess";
 import { ttsService } from "../../services/TtsService";
+import { parsingSettings } from "../../utils/parsing-settings";
 
 export const VIEW_TYPE_FLASHCARD_REVIEW = "flashcard-review-view";
 
@@ -65,7 +66,7 @@ export class FlashcardReviewView extends ItemView {
     this.scheduler = scheduler;
     this.settings = settings;
     this.db = db;
-    this.anchorStamper = new AnchorStamper(new ObsidianNoteAccess(this.app), db);
+    this.anchorStamper = new AnchorStamper(new ObsidianNoteAccess(this.app), db, undefined, parsingSettings);
   }
 
   getViewType(): string {

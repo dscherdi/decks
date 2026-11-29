@@ -15,6 +15,7 @@ import {
   sha256Hex,
   slugifyDirectoryTitle,
   sortCardsInNoteOrder,
+  parseOptionsFor,
   writeDpkgDeckDb,
   type DeckTemplate,
   type DeckWithProfile,
@@ -29,6 +30,7 @@ import type { IDatabaseService } from "../database/DatabaseFactory";
 import { loadSqlJsMainThread } from "../database/loadSqlJsMainThread";
 import { ObsidianNoteAccess } from "./ObsidianNoteAccess";
 import type { DirectoryExportDetails } from "../settings";
+import { parsingSettings } from "../utils/parsing-settings";
 
 /** One deck of an export, under the key the package files it by. */
 export interface DirectoryExportDeck {
@@ -163,7 +165,7 @@ export class DirectoryExporter {
       const cards = await this.inNoteOrder(deck, synced);
       // Pin today's ids in the note, so a later export of an edited card keeps its id.
       const titleMode = parseHeaderLevels(deck.profile).includes(0);
-      await new AnchorStamper(new ObsidianNoteAccess(this.app), this.db).stampFileBatch(deck.filepath, synced, titleMode);
+      await new AnchorStamper(new ObsidianNoteAccess(this.app), this.db, undefined, parsingSettings).stampFileBatch(deck.filepath, synced, titleMode);
       await this.collectMedia(cards, deck.filepath, media);
 
       const exam = deck.profile.examEnabled === true;
@@ -262,11 +264,14 @@ export class DirectoryExporter {
   private async inNoteOrder(deck: DeckWithProfile, cards: Flashcard[]): Promise<Flashcard[]> {
     const file = this.app.vault.getAbstractFileByPath(deck.filepath);
     if (!(file instanceof TFile) || file.extension !== "md") return cards;
+    const options = parseOptionsFor(deck.profile, parsingSettings());
     return sortCardsInNoteOrder(cards, await this.app.vault.read(file), {
       headerLevels: parseHeaderLevels(deck.profile),
       fileTitle: file.basename,
       clozeEnabled: deck.profile.clozeEnabled,
       examEnabled: deck.profile.examEnabled === true,
+      inline: options.inline,
+      baseTag: options.baseTag,
     });
   }
 

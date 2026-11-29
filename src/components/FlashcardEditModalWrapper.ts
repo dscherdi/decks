@@ -12,6 +12,7 @@ import FlashcardEditModal from "./FlashcardEditModal.svelte";
 import { mount, unmount } from "svelte";
 import type { Svelte5MountedComponent } from "../types/svelte-components";
 import { makeModalResponsive, type ResponsiveModalHandle } from "../utils/responsive-modal";
+import type { InlineEditSource } from "../utils/inline-edit";
 
 /** Per-refactor options resolved by the AI drawer (context already built). */
 export interface RefactorUiOptions {
@@ -44,6 +45,7 @@ export class FlashcardEditModalWrapper extends Modal {
   private onClosed?: () => void;
   private aiOptions?: FlashcardEditAiOptions;
   private templateColumns: { headers: string[]; cells: string[] } | null;
+  private inlineSource: InlineEditSource | null;
   private component: Svelte5MountedComponent | null = null;
   private markdownComponents: Component[] = [];
   private responsiveHandle?: ResponsiveModalHandle;
@@ -55,6 +57,7 @@ export class FlashcardEditModalWrapper extends Modal {
     onClosed?: () => void,
     aiOptions?: FlashcardEditAiOptions,
     templateColumns?: { headers: string[]; cells: string[] } | null,
+    inlineSource?: InlineEditSource | null,
   ) {
     super(app);
     this.card = card;
@@ -62,6 +65,7 @@ export class FlashcardEditModalWrapper extends Modal {
     this.onClosed = onClosed;
     this.aiOptions = aiOptions;
     this.templateColumns = templateColumns ?? null;
+    this.inlineSource = inlineSource ?? null;
   }
 
   private renderMarkdown(content: string, el: HTMLElement): void {
@@ -106,6 +110,7 @@ export class FlashcardEditModalWrapper extends Modal {
         onRefactor: this.aiOptions?.onRefactor,
         onSplit: this.aiOptions?.onSplit,
         templateColumns: this.templateColumns,
+        inlineSource: this.inlineSource,
       },
     }) as Svelte5MountedComponent;
   }

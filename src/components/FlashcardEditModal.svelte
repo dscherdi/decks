@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { setIcon } from "obsidian";
+  import { setIcon, Setting } from "obsidian";
+  import { setCodeText } from "../utils/rich-text";
   import type { App } from "obsidian";
   import type { Flashcard } from "../database/types";
   import type { FlashcardEdits, EditResult } from "../services/FlashcardWriter";
@@ -16,6 +17,8 @@
   } from "../utils/attachments";
   import { FilePickerModal } from "../utils/file-picker";
   import { isReverseCard, reverseFieldDefs } from "../utils/reverse-card";
+  import { buildInlineLine, validateInlineEdit, type InlineCardEdit } from "@decks/core";
+  import { inlineRefusalSegments, type InlineEditSource } from "../utils/inline-edit";
 
   export let card: Flashcard;
   export let app: App;
@@ -48,6 +51,8 @@
   // Set only for template-bound table cards: the row's headers + cell values.
   // When present, the editor shows one input per column instead of Front/Back/Notes.
   export let templateColumns: { headers: string[]; cells: string[] } | null = null;
+  // Set for inline cards: the note line the edit rewrites.
+  export let inlineSource: InlineEditSource | null = null;
 
   // Per-prompt model picker: defaults to the global model, overrides this run only.
   const modelOptions = buildModelOptions(aiProvider, defaultModel);
@@ -160,7 +165,10 @@
   let tableBack = card.type === "table" ? card.back : "";
   let tableNotes = card.type === "table" ? (card.notes ?? "") : "";
   let clozeFront = card.type === "cloze" ? card.front : "";
-  let clozeSentence = card.type === "cloze" ? card.back : "";
+  // An inline cloze with its deletions in the question keeps its answer on the line only.
+  let clozeSentence = card.type === "cloze" ? (inlineSource ? inlineSource.split.back : card.back) : "";
+  let inlineNotes = inlineSource?.split.notes ?? "";
+  let bothDirections = inlineSource?.split.bidirectional ?? false;
   let itemText =
     card.type === "image-occlusion" ? extractImageOcclusionItem(card) : "";
   let spatialFront = card.type === "spatial" ? card.front : "";
@@ -252,7 +260,7 @@
     return items[c.clozeOrder] ?? c.clozeText ?? "";
   }
 
-  $: typeLabel = labelFor(card.type);
+  $: typeLabel = inlineSource ? I18n.t.inlineCards.editType : labelFor(card.type);
   function labelFor(type: Flashcard["type"]): string {
     switch (type) {
       case "header-paragraph":
@@ -289,7 +297,28 @@
     card.type !== "table" ||
     isTemplateMode ||
     (tableFront.trim().length > 0 && tableBack.trim().length > 0);
+  // The line as it will be written, in the note's own orientation, and why it can't be.
+  $: inlineEdit = inlineSource ? currentInlineEdit(tableFront, tableBack, tableNotes, clozeFront, clozeSentence, inlineNotes, bothDirections) : null;
+  $: inlineRefusal = inlineSource && inlineEdit ? validateInlineEdit(inlineEdit, inlineSource.delimiters) : null;
+  $: inlinePreview = inlineSource && inlineEdit ? buildInlineLine(inlineSource.line, inlineEdit, inlineSource.delimiters, null) : "";
+  // The direction switch, as an Obsidian setting row.
+  function bothDirectionsSetting(node: HTMLElement, twoWay: string) {
+    const t = I18n.t.inlineCards;
+    const setting = new Setting(node).setName(t.bothDirections);
+    setCodeText(setting.descEl, t.bothDirectionsDesc, { twoWay });
+    setting.addToggle((toggle) => toggle.setValue(bothDirections).onChange((value) => (bothDirections = value)));
+  }
+
+  function currentInlineEdit(
+    front: string, back: string, notes: string, cFront: string, cSentence: string, cNotes: string, both: boolean,
+  ): InlineCardEdit {
+    if (card.type === "cloze") return { question: cFront, answer: cSentence, notes: cNotes, bidirectional: both };
+    const reverse = isReverseCard(card);
+    return { question: reverse ? back : front, answer: reverse ? front : back, notes, bidirectional: both };
+  }
+
   $: canSave =
+    !inlineRefusal &&
     saveState !== "saving" &&
     clozeValid &&
     headerValid &&
@@ -307,6 +336,7 @@
       case "tableNotes": return tableNotes;
       case "clozeFront": return clozeFront;
       case "clozeSentence": return clozeSentence;
+      case "inlineNotes": return inlineNotes;
       case "itemText": return itemText;
       case "spatialFront": return spatialFront;
       case "spatialBack": return spatialBack;
@@ -326,6 +356,7 @@
     tableNotes,
     clozeFront,
     clozeSentence,
+    inlineNotes,
     itemText,
     spatialFront,
     spatialBack,
@@ -354,6 +385,7 @@
   $: void tableNotes;
   $: void clozeFront;
   $: void clozeSentence;
+  $: void inlineNotes;
   $: void itemText;
   $: void spatialFront;
   $: void spatialBack;
@@ -396,9 +428,15 @@
           columns,
         };
       }
+      if (inlineSource) {
+        return { type: "table", front: tableFront, back: tableBack, notes: tableNotes, bidirectional: bothDirections };
+      }
       return { type: "table", front: tableFront, back: tableBack, notes: tableNotes };
     }
     if (card.type === "cloze") {
+      if (inlineSource) {
+        return { type: "cloze", front: clozeFront, sentence: clozeSentence, notes: inlineNotes, bidirectional: bothDirections };
+      }
       return { type: "cloze", front: clozeFront, sentence: clozeSentence };
     }
     if (card.type === "spatial") {
@@ -428,6 +466,13 @@
         { key: "tableFront", label: ef.fieldFront, isFront: true, refKey: "front" },
         { key: "tableBack", label: ef.fieldBack, refKey: "back" },
         { key: "tableNotes", label: ef.fieldNotes, refKey: "notes" },
+      ];
+    }
+    if (c.type === "cloze" && inlineSource) {
+      return [
+        { key: "clozeFront", label: ef.fieldFront, isFront: true, refKey: "front" },
+        { key: "clozeSentence", label: ef.fieldBack, refKey: "sentence" },
+        { key: "inlineNotes", label: ef.fieldNotes, refKey: "notes" },
       ];
     }
     if (c.type === "cloze") {
@@ -595,6 +640,7 @@
       case "tableNotes": tableNotes = value; break;
       case "clozeFront": clozeFront = value; break;
       case "clozeSentence": clozeSentence = value; break;
+      case "inlineNotes": inlineNotes = value; break;
       case "itemText": itemText = value; break;
       case "spatialFront": spatialFront = value; break;
       case "spatialBack": spatialBack = value; break;
@@ -766,6 +812,21 @@
       {/if}
     {/each}
 
+    {#if inlineSource}
+      {#if card.type !== "cloze"}
+        <div class="decks-edit-inline-toggle" use:bothDirectionsSetting={inlineSource.delimiters.twoWay}></div>
+      {/if}
+      <div class="decks-edit-inline-line">
+        <span class="decks-edit-inline-label">{I18n.t.inlineCards.lineInNote}</span>
+        <div class="decks-edit-inline-preview">{inlinePreview}</div>
+      </div>
+      {#if inlineRefusal && inlineEdit}
+        <div class="decks-edit-inline-refusal" role="alert">
+          {#each inlineRefusalSegments(inlineRefusal, inlineEdit.question, inlineSource.delimiters) as segment, i (i)}{#if segment.name === "delimiter"}<code class="decks-code">{segment.text}</code>{:else}{segment.text}{/if}{/each}
+        </div>
+      {/if}
+    {/if}
+
     {#if card.type === "cloze"}
       <div class="decks-edit-hint">
         At least one <code>==span==</code> is required. Changing the header, or
@@ -890,6 +951,38 @@
   .decks-edit-breadcrumb {
     font-size: 12px;
     color: var(--text-muted);
+  }
+  .decks-edit-inline-toggle :global(.setting-item) {
+    border-top: none;
+    padding: 4px 2px;
+  }
+  .decks-edit-inline-line {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .decks-edit-inline-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .decks-edit-inline-preview {
+    font-family: var(--font-monospace);
+    font-size: var(--font-ui-small);
+    line-height: 1.5;
+    background: var(--code-background);
+    border-radius: var(--radius-s);
+    padding: 10px 12px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .decks-edit-inline-refusal {
+    font-size: var(--font-ui-small);
+    background: rgba(var(--color-red-rgb), 0.12);
+    border-radius: var(--radius-s);
+    padding: 8px 12px;
   }
   /* Single scrollable column holding, top to bottom: the original card, the
    * AI suggestion stream, and the AI input block. min-width: 0 is

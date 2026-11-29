@@ -9,6 +9,8 @@ import { describeDeckIdentity } from "@decks/conformance/deck-identity";
 import { describeHistoryRecovery } from "@decks/conformance/history-recovery";
 import { describeCramUndo } from "@decks/conformance/cram-undo";
 import { describeClozeLineGroups } from "@decks/conformance/cloze-line-groups";
+import { describeInlineCards } from "@decks/conformance/inline-cards";
+import { describeSectionDecks } from "@decks/conformance/section-decks";
 import type { ConformanceHost } from "@decks/conformance/harness";
 import { setupTestDatabase, teardownTestDatabase } from "./database-test-utils";
 
@@ -30,3 +32,5 @@ describeDeckIdentity(host);
 describeHistoryRecovery(host);
 describeCramUndo(host);
 describeClozeLineGroups(host);
+describeInlineCards(host);
+describeSectionDecks(host);

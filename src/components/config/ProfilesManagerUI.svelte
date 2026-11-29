@@ -20,6 +20,8 @@
   import type { TagScopeOptions } from "@decks/core";
   import { ttsService } from "../../services/TtsService";
   import DocInfoButton from "../DocInfoButton.svelte";
+  import { DEFAULT_INLINE_DELIMITERS, type InlineDelimiters } from "@decks/core";
+  import { setCodeText } from "../../utils/rich-text";
 
   const t = I18n.t;
   const p = t.profiles;
@@ -34,6 +36,11 @@
   export let tagScope: TagScopeOptions | undefined = undefined;
   /** Offer "By meaning" grading; it stays listed while a profile uses it. */
   export let meaningAvailable = false;
+  // Asks before inline cards replace heading cards; resolves false to leave the switch off.
+  export let confirmInlineCards:
+    | ((profileId: string, profile: Pick<DeckProfile, "headerLevel" | "extraHeaderLevels" | "clozeEnabled" | "examEnabled">) => Promise<boolean>)
+    | undefined = undefined;
+  export let inlineDelimiters: InlineDelimiters = { ...DEFAULT_INLINE_DELIMITERS };
 
   const scope: TagScopeOptions = tagScope ?? { baseTag: "#decks" };
 
@@ -65,6 +72,7 @@
   let clozeEnabledContainer: HTMLElement;
   let clozeShowContextContainer: HTMLElement;
   let clozeGroupByLineContainer: HTMLElement;
+  let inlineCardsContainer: HTMLElement;
   let ttsVoiceContainer: HTMLElement;
   let ttsRateContainer: HTMLElement;
   let examEnabledContainer: HTMLElement;
@@ -89,6 +97,7 @@
   let clozeEnabled = false;
   let clozeShowContext: ClozeShowContext = "open";
   let clozeGroupByLine = false;
+  let inlineCardsEnabled = false;
   // Read-aloud voice: ttsLang is derived from the chosen voice so cross-device
   // sync can fall back to a same-language voice when the exact one is missing.
   let ttsVoice = "";
@@ -245,6 +254,7 @@
     clozeEnabled = profile.clozeEnabled;
     clozeShowContext = profile.clozeShowContext;
     clozeGroupByLine = profile.clozeGroupByLine ?? false;
+    inlineCardsEnabled = profile.inlineCardsEnabled ?? false;
     ttsVoice = profile.ttsVoice ?? "";
     ttsRate = profile.ttsRate ?? 1;
     ttsLang = profile.ttsLang ?? "";
@@ -389,6 +399,7 @@
         clozeEnabled: clozeEnabled,
         clozeShowContext: clozeShowContext,
         clozeGroupByLine: clozeGroupByLine,
+        inlineCardsEnabled: inlineCardsEnabled,
         ttsVoice: ttsVoice || undefined,
         ttsRate: ttsRate,
         ttsLang: ttsLang || undefined,
@@ -720,6 +731,37 @@
             });
           });
       }
+    }
+
+    // Inline cards: counted first, since a section's inline lines replace its heading card.
+    if (inlineCardsContainer) {
+      inlineCardsContainer.empty();
+      const it = t.inlineCards;
+      const example = (delimiter: string) => `${it.exampleQuestion}${delimiter}${it.exampleAnswer}`;
+      const inlineSetting = new Setting(inlineCardsContainer).setName(it.profileLabel);
+      setCodeText(inlineSetting.descEl, it.profileDesc, {
+        oneWay: example(inlineDelimiters.oneWay),
+        twoWay: example(inlineDelimiters.twoWay),
+      });
+      inlineSetting.addToggle((toggle) => {
+        toggle.setValue(inlineCardsEnabled).onChange((value) => {
+          if (!value || !selectedProfile || !confirmInlineCards) {
+            inlineCardsEnabled = value;
+            return;
+          }
+          const toggledProfileId = selectedProfile.id;
+          confirmInlineCards(toggledProfileId, { headerLevel, extraHeaderLevels, clozeEnabled, examEnabled })
+            .then((ok) => {
+              if (selectedProfile?.id !== toggledProfileId) return;
+              if (!ok) {
+                toggle.setValue(false);
+                return;
+              }
+              inlineCardsEnabled = true;
+            })
+            .catch(console.error);
+        });
+      });
     }
 
     // Exam questions toggle (task list under a heading → multiple-choice).
@@ -1131,6 +1173,7 @@
           <div bind:this={clozeEnabledContainer} class:decks-pm-locked={locked} inert={locked || undefined}></div>
           <div bind:this={clozeShowContextContainer}></div>
           <div bind:this={clozeGroupByLineContainer}></div>
+          <div bind:this={inlineCardsContainer} class:decks-pm-locked={locked} inert={locked || undefined}></div>
           <div bind:this={examEnabledContainer} class:decks-pm-locked={locked} inert={locked || undefined}></div>
         </div>
 

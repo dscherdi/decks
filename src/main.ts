@@ -67,6 +67,9 @@ import {
 } from "@decks/core";
 import { EXAMS_PROFILE_ID, getExamDeckTag } from "@decks/core";
 import { AnchorUpgrader, parseHeaderLevels } from "@decks/core";
+import { locateCardHost, parseOptionsFor, type ParseOptions } from "@decks/core";
+import { canvasNodeText, type InlineEditSource } from "./utils/inline-edit";
+import { forwardCard } from "./utils/reverse-card";
 import { DeviceLocalState } from "./services/DeviceLocalState";
 import { SyncLog } from "./services/SyncLog";
 import {
@@ -175,6 +178,7 @@ import {
   resolveCardSource,
 } from "./components/review/review-repair-props";
 import { questionFronts, refactorAsNote } from "./utils/reverse-card";
+import { parsingSettings, setParsingSettingsSource } from "./utils/parsing-settings";
 
 export const VIEW_TYPE_DECKS = "decks-view";
 export { VIEW_TYPE_FLASHCARD_REVIEW, VIEW_TYPE_FLASHCARD_MANAGER };
@@ -443,6 +447,9 @@ export default class DecksPlugin extends Plugin {
             this.logger.debug("startup exams mapping failed", error);
           }
         }
+        if (!this.settings.sectionDecksRereadV1Done) {
+          this.app.workspace.onLayoutReady(() => void this.rereadSectionDecksOnce());
+        }
         void this.getDecksView()?.refresh();
       });
       this.dbPostInit = this.dbPostInit.catch((e) => {
@@ -516,7 +523,7 @@ export default class DecksPlugin extends Plugin {
 
       // Initialize custom deck service
       this.customDeckService = new CustomDeckService(this.db);
-      this.flashcardWriter = new FlashcardWriter(this.app);
+      this.flashcardWriter = new FlashcardWriter(this.app, (card) => this.inlineParseOptions(card));
 
       // AI refactoring. API keys live in a non-synced file under the plugin
       // dir (AiKeyStore) — never in data.json. HTTP goes through Obsidian's
@@ -1393,6 +1400,23 @@ export default class DecksPlugin extends Plugin {
     void DatabaseFactory.close();
   }
 
+  // The section rule changes what an unchanged note parses to, so those notes are read once more.
+  private async rereadSectionDecksOnce(): Promise<void> {
+    try {
+      const reread = await this.deckManager.rereadSectionDecks();
+      this.settings.sectionDecksRereadV1Done = true;
+      await this.saveSettings();
+      if (reread.length === 0) return;
+      const list = reread
+        .map((deck) => I18n.format(I18n.t.sectionDecks.rereadDeck, { deck: deck.name, count: deck.lost }))
+        .join(", ");
+      new Notice(I18n.format(I18n.t.sectionDecks.rereadNotice, { count: reread.length, list }), 15000);
+      await this.getDecksView()?.refreshDecksAndStats();
+    } catch (error) {
+      this.logger.debug("section deck re-read failed", error);
+    }
+  }
+
   async loadSettings() {
     const loadedData = await this.loadData();
     this.freshInstall = isFreshInstall(loadedData);
@@ -1421,6 +1445,7 @@ export default class DecksPlugin extends Plugin {
     // the dead key into every future save of data.json.
     delete (this.settings.ui as unknown as Record<string, unknown>)
       .aiGeneratorDisplayMode;
+    setParsingSettingsSource(() => this.settings);
   }
 
   /**
@@ -1500,6 +1525,22 @@ export default class DecksPlugin extends Plugin {
 
     // Refresh filter compile thresholds in case leech/dense settings changed
     this.applyFilterCompileOptions();
+  }
+
+  /** Re-parses every deck whose profile reads inline cards, after a delimiter change; counts the cards that went and came. */
+  async rereadInlineCardDecks(): Promise<{ removed: number; added: number }> {
+    let removed = 0;
+    let added = 0;
+    for (const deck of await this.db.getAllDecksWithProfiles()) {
+      if (!deck.profile.inlineCardsEnabled || isDirectoryDeckPath(deck.filepath)) continue;
+      const before = new Set((await this.db.getFlashcardsByDeck(deck.id)).map((card) => card.id));
+      await this.deckSynchronizer.syncDeck(deck.id, { force: true });
+      const after = new Set((await this.db.getFlashcardsByDeck(deck.id)).map((card) => card.id));
+      for (const id of before) if (!after.has(id)) removed++;
+      for (const id of after) if (!before.has(id)) added++;
+    }
+    await this.getDecksView()?.refresh();
+    return { removed, added };
   }
 
   /** Re-parses every canvas deck past the mtime gate, after a canvas parsing setting changes. */
@@ -1695,6 +1736,7 @@ export default class DecksPlugin extends Plugin {
       }
     }
     const templateColumns = await this.resolveTemplateColumns(card);
+    const inlineSource = await this.inlineEditSource(card);
     return new Promise((resolve) => {
       let resolved = false;
       const settle = () => {
@@ -1762,9 +1804,35 @@ export default class DecksPlugin extends Plugin {
           },
         },
         templateColumns,
+        inlineSource,
       );
       wrapper.open();
     });
+  }
+
+  /** How a card's note parses when its profile reads inline cards; null otherwise. */
+  async inlineParseOptions(card: Flashcard): Promise<ParseOptions | null> {
+    const deck = await this.db.getDeckWithProfile(card.deckId);
+    if (!deck?.profile.inlineCardsEnabled) return null;
+    const fileTitle = card.sourceFile.split("/").pop()?.replace(/\.(md|canvas)$/i, "");
+    return parseOptionsFor(deck.profile, this.settings.parsing, { fileTitle });
+  }
+
+  /** The inline line an edit form starts from, when the card is an inline card. */
+  private async inlineEditSource(card: Flashcard): Promise<InlineEditSource | null> {
+    const parse = await this.inlineParseOptions(card);
+    if (!parse?.inline || (card.type !== "table" && card.type !== "cloze")) return null;
+    const file = this.app.vault.getAbstractFileByPath(card.sourceFile);
+    if (!(file instanceof TFile)) return null;
+    const content = await this.app.vault.read(file);
+    const host = forwardCard(card);
+    const canvas = file.extension === "canvas";
+    const text = canvas ? canvasNodeText(content, host.sourceNodeId) : content;
+    if (text === null) return null;
+    const lines = text.split("\n");
+    const located = locateCardHost(lines, host, parse, { wholeText: canvas });
+    if (located?.kind !== "inline" || !located.split) return null;
+    return { line: lines[located.start], split: located.split, delimiters: parse.inline };
   }
 
   /** Rebuild the deck_templates cache from the template folder (e.g. after the
@@ -2923,7 +2991,7 @@ export default class DecksPlugin extends Plugin {
     const upgrader = new AnchorUpgrader(
       notes,
       this.db,
-      new AnchorStamper(notes, this.db, this.logger),
+      new AnchorStamper(notes, this.db, this.logger, parsingSettings),
       this.logger
     );
     const tick = async (): Promise<void> => {
@@ -2958,7 +3026,7 @@ export default class DecksPlugin extends Plugin {
   private async runAnchorMigrationOnce(): Promise<void> {
     if (this.settings.anchorMigrationV1Done) return;
     try {
-      const stamper = new AnchorStamper(new ObsidianNoteAccess(this.app), this.db, this.logger);
+      const stamper = new AnchorStamper(new ObsidianNoteAccess(this.app), this.db, this.logger, parsingSettings);
       const migrator = new AnchorMigrator(this.app, this.db, stamper, this.logger);
       await migrator.run(this.settings.ui?.enableNotices !== false);
       // Only once it has actually run. Marking it done up front meant a single

@@ -26,6 +26,9 @@ import { OptimizeFsrsModal } from "./OptimizeFsrsModal";
 import { resolveModelId } from "@/utils/ai-model-options";
 import { docUrl } from "../../utils/docs";
 import { createStoreBadges } from "../store-badges";
+import { richText, setCodeText } from "../../utils/rich-text";
+import { delimiterChangeCounts } from "../../services/inline-counts";
+import { confirmDelimiterChange } from "../config/InlineCardsModals";
 import {
   type AiProviderId,
   DEFAULT_AI_SOURCES_FOLDER,
@@ -38,6 +41,11 @@ import {
   PROVIDER_MODELS,
   SUPPORTED_LANGUAGES,
   parseIgnoredTags,
+  INLINE_DELIMITER_CHARS,
+  inlineDelimitersFrom,
+  validateInlineDelimiters,
+  type InlineDelimiterReason,
+  type InlineDelimiters,
 } from "@decks/core";
 
 export class DecksSettingTab extends PluginSettingTab {
@@ -1064,6 +1072,89 @@ export class DecksSettingTab extends PluginSettingTab {
             await this.saveSettings();
           });
       });
+
+    this.addInlineDelimiterSettings(containerEl);
+  }
+
+  // Nothing changes while typing: only "Change delimiter" applies a new pair, after counts.
+  private addInlineDelimiterSettings(containerEl: HTMLElement): void {
+    const t = I18n.t.inlineCards;
+    new Setting(containerEl).setName(t.settingsHeading).setHeading();
+    let current = inlineDelimitersFrom(this.settings.parsing);
+    const draft = { ...current };
+    const example = (delimiter: string) => `${t.exampleFront}${delimiter}${t.exampleBack}`;
+    const inputs: Partial<Record<keyof InlineDelimiters, HTMLInputElement>> = {};
+    const errors: Partial<Record<keyof InlineDelimiters, HTMLElement>> = {};
+    let button: ButtonComponent | null = null;
+
+    const field = (key: keyof InlineDelimiters, name: string, desc: string): void => {
+      const setting = new Setting(containerEl).setName(name);
+      const describe = () => setCodeText(setting.descEl, desc, { example: example(draft[key]) });
+      describe();
+      setting.addText((text) => {
+        inputs[key] = text.inputEl;
+        text.inputEl.addClass("decks-inline-delimiter-input");
+        text.inputEl.setAttr("spellcheck", "false");
+        text.setValue(draft[key]).onChange((value) => {
+          draft[key] = value.trim();
+          describe();
+          refresh();
+        });
+      });
+      errors[key] = containerEl.createDiv({ cls: "decks-inline-delimiter-error", attr: { role: "alert" } });
+      errors[key]?.hide();
+    };
+
+    const refresh = (): void => {
+      const issue = validateInlineDelimiters(draft.oneWay, draft.twoWay);
+      for (const key of ["oneWay", "twoWay"] as const) {
+        const own = issue?.field === key;
+        inputs[key]?.toggleClass("decks-is-invalid", own);
+        const el = errors[key];
+        if (!el) continue;
+        el.empty();
+        if (own && issue) {
+          this.renderDelimiterIssue(el, issue.reason);
+          el.show();
+        } else {
+          el.hide();
+        }
+      }
+      const unchanged = draft.oneWay === current.oneWay && draft.twoWay === current.twoWay;
+      button?.setDisabled(issue !== null || unchanged);
+    };
+
+    field("oneWay", t.oneWayName, t.oneWayDesc);
+    field("twoWay", t.twoWayName, t.twoWayDesc);
+    new Setting(containerEl).setDesc(t.changeDesc).addButton((b) => {
+      button = b;
+      b.setButtonText(t.changeButton)
+        .setClass("decks-confirm-danger")
+        .onClick(async () => {
+          const before = { ...current };
+          const after = { ...draft };
+          const decks = await this.db.getAllDecksWithProfiles();
+          const counts = await delimiterChangeCounts(this.app, decks, before, after);
+          if (!(await confirmDelimiterChange(this.app, before, after, counts))) return;
+          this.settings.parsing.inlineDelimiter = after.oneWay;
+          this.settings.parsing.inlineReverseDelimiter = after.twoWay;
+          await this.saveSettings();
+          current = after;
+          refresh();
+          const result = await this.plugin.rereadInlineCardDecks();
+          new Notice(I18n.format(t.rereadNotice, result));
+        });
+    });
+    refresh();
+  }
+
+  private renderDelimiterIssue(el: HTMLElement, reason: InlineDelimiterReason): void {
+    const t = I18n.t.inlineCards;
+    const chars = INLINE_DELIMITER_CHARS.split("").join(" ");
+    if (reason === "characters") richText(el, t.errorCharacters, { characters: chars }, { code: ["characters"] });
+    else if (reason === "url") richText(el, t.errorUrl, { examples: "// :/" }, { code: ["examples"] });
+    else if (reason === "same") el.setText(t.errorSame);
+    else richText(el, t.errorOverlap, { example: ":: :::" }, { code: ["example"] });
   }
 
   private isValidCanvasTag(tag: string): boolean {

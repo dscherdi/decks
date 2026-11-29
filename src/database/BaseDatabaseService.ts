@@ -31,7 +31,7 @@ import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
 import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, reviewCardDaysSQL, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
 import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed } from "@decks/core";
-import { normalizeProfile } from "@decks/core";
+import { normalizeProfile, profileParsingChanged } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
 import {
   directoryPackageProfileOf,
@@ -238,6 +238,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       reviewOrder: row[7] as "due-date" | "random",
       newCardOrder: parseNewCardOrder(row[23] as string | null),
       clozeGroupByLine: Boolean(row[24]),
+      inlineCardsEnabled: Boolean(row[25]),
       learningSteps: (row[8] as string) ?? "1m",
       relearningSteps: (row[9] as string) ?? "10m",
       fsrs: {
@@ -791,6 +792,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       profile.ttsLang ?? null,
       parseNewCardOrder(profile.newCardOrder),
       profile.clozeGroupByLine ? 1 : 0,
+      profile.inlineCardsEnabled ? 1 : 0,
     ]);
 
     this.emitSyncOp({
@@ -813,6 +815,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
         clozeEnabled: profile.clozeEnabled,
         clozeShowContext: profile.clozeShowContext ?? "open",
         clozeGroupByLine: profile.clozeGroupByLine ?? false,
+        inlineCardsEnabled: profile.inlineCardsEnabled ?? false,
         examEnabled: profile.examEnabled ?? false,
         examSettings: profile.examSettings ?? DEFAULT_EXAM_SETTINGS,
         ttsVoice: profile.ttsVoice,
@@ -892,18 +895,8 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       fsrs: updates.fsrs ? { ...current.fsrs, ...updates.fsrs } : current.fsrs,
     };
 
-    // If a field that affects MARKDOWN PARSING changed, every deck pointing
-    // at this profile needs to be re-parsed (the parser interprets headers
-    // and cloze syntax based on these). Other fields (FSRS retention, daily
-    // limits, learning steps, review order) only affect future scheduling
-    // and don't change card content; the existing mtime gate keeps all decks
-    // fast-path on the next refresh.
-    const parsingAffected =
-      updated.headerLevel !== current.headerLevel ||
-      JSON.stringify(updated.extraHeaderLevels ?? []) !==
-        JSON.stringify(current.extraHeaderLevels ?? []) ||
-      updated.clozeEnabled !== current.clozeEnabled ||
-      (updated.examEnabled ?? false) !== (current.examEnabled ?? false);
+    // A parsing field changed: every deck on this profile re-parses at its next sync.
+    const parsingAffected = profileParsingChanged(current, updated);
 
     const modifiedAt = this.getCurrentTimestamp();
     await this.executeSql(SQL_QUERIES.UPDATE_PROFILE, [
@@ -928,6 +921,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       updated.ttsLang ?? null,
       parseNewCardOrder(updated.newCardOrder),
       updated.clozeGroupByLine ? 1 : 0,
+      updated.inlineCardsEnabled ? 1 : 0,
       modifiedAt,
       id,
     ]);
@@ -957,6 +951,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
         clozeEnabled: updated.clozeEnabled,
         clozeShowContext: updated.clozeShowContext ?? "open",
         clozeGroupByLine: updated.clozeGroupByLine ?? false,
+        inlineCardsEnabled: updated.inlineCardsEnabled ?? false,
         examEnabled: updated.examEnabled ?? false,
         examSettings: updated.examSettings ?? DEFAULT_EXAM_SETTINGS,
         ttsVoice: updated.ttsVoice,

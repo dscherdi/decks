@@ -2002,3 +2002,112 @@ div.decks-card-content
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 }
+
+/* Inline cards: the turn-on and delimiter-change confirmations, sized like a dialog. */
+.modal.decks-modal.decks-inline-confirm-modal:not(.decks-modal-mobile) {
+  width: 520px;
+  min-width: 0;
+  max-width: 92vw;
+  height: auto;
+}
+.decks-inline-confirm-modal .modal-content p,
+.decks-inline-confirm-modal .modal-content ul {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+.decks-inline-confirm-decks {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  font-size: var(--font-ui-small);
+  margin-bottom: 12px;
+}
+.decks-inline-confirm-deck {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+}
+.decks-inline-confirm-deck + .decks-inline-confirm-deck {
+  border-top: 1px solid var(--background-modifier-border);
+}
+.decks-inline-confirm-muted,
+.decks-inline-confirm-note {
+  color: var(--text-muted);
+}
+.decks-inline-confirm-note {
+  font-size: var(--font-ui-small);
+}
+.decks-inline-confirm-change {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--font-ui-medium);
+  margin-bottom: 12px;
+}
+.decks-inline-confirm-list {
+  padding-left: 18px;
+}
+.decks-inline-confirm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-ui-small);
+  margin-bottom: 12px;
+}
+.decks-inline-confirm-table th {
+  text-align: left;
+  font-weight: var(--font-medium);
+  color: var(--text-muted);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.decks-inline-confirm-table td {
+  padding: 6px 0;
+}
+.decks-inline-confirm-table tr + tr td {
+  border-top: 1px solid var(--background-modifier-border);
+}
+.decks-inline-confirm-table .decks-inline-confirm-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* Inline cards: delimiters and example lines show as code chips. */
+code.decks-code {
+  font-family: var(--font-monospace);
+  font-size: 0.9em;
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+  padding: 1px 5px;
+  border-radius: var(--radius-s);
+}
+.decks-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Inline cards: the delimiter change is destructive, so its buttons read as a warning. */
+.decks-inline-confirm-modal button.mod-cta.decks-confirm-danger,
+.setting-item-control button.decks-confirm-danger:not(:disabled) {
+  background-color: var(--text-error);
+  color: #fff;
+}
+
+/* Inline cards: the delimiter fields under Settings → Parsing. */
+.setting-item-control input.decks-inline-delimiter-input {
+  font-family: var(--font-monospace);
+  width: 84px;
+}
+.decks-inline-delimiter-input.decks-is-invalid {
+  border-color: var(--text-error);
+}
+.decks-inline-delimiter-error {
+  color: var(--text-error);
+  font-size: var(--font-ui-small);
+  text-align: right;
+  margin: -4px 0 10px;
+}

@@ -25,6 +25,7 @@ import { AnchorStamper } from "../../services/AnchorStamper";
 import { ObsidianNoteAccess } from "../../services/ObsidianNoteAccess";
 import { makeModalResponsive, type ResponsiveModalHandle } from "../../utils/responsive-modal";
 import { ttsService } from "../../services/TtsService";
+import { parsingSettings } from "../../utils/parsing-settings";
 
 export class FlashcardReviewModalWrapper extends Modal {
   private deckOrGroup: DeckOrGroup;
@@ -92,7 +93,7 @@ export class FlashcardReviewModalWrapper extends Modal {
     this.refreshStatsById = refreshStatsById;
     this.browseMode = browseMode;
     this.cramMode = cramMode;
-    this.anchorStamper = new AnchorStamper(new ObsidianNoteAccess(app), db);
+    this.anchorStamper = new AnchorStamper(new ObsidianNoteAccess(app), db, undefined, parsingSettings);
   }
 
   private anchorStamper: AnchorStamper;

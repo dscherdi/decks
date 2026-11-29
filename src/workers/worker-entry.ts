@@ -20,7 +20,7 @@ declare const initSqlJs: InitSqlJsStatic;
 declare function importScripts(...urls: string[]): void;
 
 import { FlashcardParser, FlashcardSynchronizer } from "@decks/core";
-import type { ParsedFlashcard, SyncResult, SyncData } from "@decks/core";
+import type { ParsedFlashcard, ParseOptions, SyncResult, SyncData } from "@decks/core";
 import {
   CREATE_TABLES_SQL,
   CURRENT_SCHEMA_VERSION,
@@ -367,13 +367,12 @@ class SimpleDatabaseWorker {
     clozeEnabled = false,
     examEnabled = false
   ): ParsedFlashcard[] {
-    return FlashcardParser.parseFlashcardsFromContent(
-      content,
-      headerLevel,
+    return FlashcardParser.parseFlashcardsFromContent(content, {
+      headerLevels: headerLevel,
       fileTitle,
-      clozeEnabled,
-      examEnabled
-    );
+      cloze: clozeEnabled,
+      exam: examEnabled,
+    });
   }
 
   /**
@@ -1085,13 +1084,23 @@ self.onmessage = async (event: MessageEvent<DatabaseWorkerMessage>) => {
           "content" in data &&
           "headerLevel" in data
         ) {
+          const request = data as {
+            content: string;
+            headerLevel: number;
+            fileTitle?: string;
+            clozeEnabled?: boolean;
+            examEnabled?: boolean;
+            parseOptions?: ParseOptions;
+          };
           result = {
             flashcards: FlashcardParser.parseFlashcardsFromContent(
-              (data as { content: string }).content,
-              (data as { headerLevel: number }).headerLevel,
-              (data as { fileTitle?: string }).fileTitle,
-              (data as { clozeEnabled?: boolean }).clozeEnabled ?? false,
-              (data as { examEnabled?: boolean }).examEnabled ?? false
+              request.content,
+              request.parseOptions ?? {
+                headerLevels: request.headerLevel,
+                fileTitle: request.fileTitle,
+                cloze: request.clozeEnabled ?? false,
+                exam: request.examEnabled ?? false,
+              }
             ),
           };
         }

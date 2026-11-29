@@ -13,6 +13,7 @@ import {
 } from "../../utils/responsive-modal";
 import FlashcardExamModal from "./FlashcardExamModal.svelte";
 import { examMissProps, type ExamMissHooks } from "./exam-miss-props";
+import { parsingSettings } from "../../utils/parsing-settings";
 
 type ExamComponent = ReturnType<typeof mount>;
 
@@ -28,7 +29,7 @@ export async function persistExamAttempt(
 ): Promise<ExamSession[]> {
   await db.completeExamSession(result.session, result.answers);
 
-  const stamper = new AnchorStamper(new ObsidianNoteAccess(app), db);
+  const stamper = new AnchorStamper(new ObsidianNoteAccess(app), db, undefined, parsingSettings);
   const byFile = new Map<string, Flashcard[]>();
   const loose: Flashcard[] = [];
   // An exercise's questions share one card, stamped once.

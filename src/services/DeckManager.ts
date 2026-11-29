@@ -23,6 +23,7 @@ import { Logger, formatTime } from "../utils/logging";
 import { FileFilter } from "../utils/fileFilter";
 import { noteDeckTag } from "../utils/deck-tag";
 import { FlashcardParser, type ParsedFlashcard } from "@decks/core";
+import { deckHeadingTags, hasDeckHeading, parseOptionsFor } from "@decks/core";
 import { ProgressTracker } from "../utils/progress";
 import { TagGroupService, tagScopeFromSettings, studyTagsFor } from "@decks/core";
 import type { DecksSettings } from "../settings";
@@ -370,6 +371,35 @@ export class DeckManager {
     return flashcards;
   }
 
+  // Decks already told this session that their headings carry different deck tags.
+  private mixedTagDecks = new Set<string>();
+
+  private noticeMixedDeckTags(deckId: string, deckName: string, content: string): void {
+    const baseTag = this.settings?.parsing?.deckTag;
+    if (!baseTag || this.mixedTagDecks.has(deckId)) return;
+    const tags = deckHeadingTags(content, baseTag);
+    if (tags.length < 2) return;
+    this.mixedTagDecks.add(deckId);
+    new Notice(I18n.format(I18n.t.sectionDecks.mixedTags, { deckName, tags: tags.join(", ") }), 10000);
+  }
+
+  /** Decks whose note has a deck heading; their notes are read again under the section rule. */
+  async rereadSectionDecks(): Promise<Array<{ name: string; lost: number }>> {
+    const baseTag = this.settings?.parsing?.deckTag;
+    if (!baseTag) return [];
+    const reread: Array<{ name: string; lost: number }> = [];
+    for (const deck of await this.db.getAllDecks()) {
+      if (isDirectoryDeckPath(deck.filepath) || !deck.filepath.toLowerCase().endsWith(".md")) continue;
+      const file = this.vault.getAbstractFileByPath(deck.filepath);
+      if (!(file instanceof TFile)) continue;
+      if (!hasDeckHeading(await this.vault.cachedRead(file), baseTag)) continue;
+      const before = await this.db.countTotalCards(deck.id);
+      await this.syncFlashcardsForDeck(deck.id, undefined, { force: true, refuseEmptyResult: true });
+      reread.push({ name: deck.name, lost: Math.max(0, before - (await this.db.countTotalCards(deck.id))) });
+    }
+    return reread;
+  }
+
   /**
    * Parse flashcards from content string (delegates to FlashcardParser)
    */
@@ -379,7 +409,11 @@ export class DeckManager {
     clozeEnabled = false,
     examEnabled = false
   ): ParsedFlashcard[] {
-    return FlashcardParser.parseFlashcardsFromContent(content, headerLevel, undefined, clozeEnabled, examEnabled);
+    return FlashcardParser.parseFlashcardsFromContent(content, {
+      headerLevels: headerLevel,
+      cloze: clozeEnabled,
+      exam: examEnabled,
+    });
   }
 
   /**
@@ -432,6 +466,8 @@ export class DeckManager {
       // Receives the worker's within-deck progress (0-100) so callers can show
       // movement during a long deck instead of a frozen per-deck percentage.
       onProgress?: (progress: number, message?: string) => void;
+      // The note is unchanged since its last sync, so an empty parse keeps the cards.
+      refuseEmptyResult?: boolean;
     } = {}
   ): Promise<boolean> {
     const deckSyncStartTime = performance.now();
@@ -498,6 +534,7 @@ export class DeckManager {
       const fileTags = parseFrontMatterTags(fileMeta?.frontmatter ?? null) ?? [];
       await this.db.setDeckFileTags(deck.id, fileTags);
 
+      const parsing = this.settings?.parsing;
       const result = await this.db.syncFlashcardsForDeck(
         {
           deckId: deck.id,
@@ -507,12 +544,15 @@ export class DeckManager {
           fileContent: fileContent,
           fileTitle: fileTitle,
           reverseCards,
+          parseOptions: parseOptionsFor(deck.profile, parsing, { fileTitle }),
           clozeEnabled: deck.profile.clozeEnabled,
           examEnabled: deck.profile.examEnabled ?? false,
           canvasSpatialCards: this.settings?.canvasDecks?.spatialCards !== false,
+          refuseEmptyResult: options.refuseEmptyResult,
         },
         progressCallback
       );
+      this.noticeMixedDeckTags(deck.id, deck.name, fileContent);
 
       const collisions = result.idCollisions ?? [];
       const duplicates = result.duplicatesSkipped - collisions.length;

@@ -2,7 +2,10 @@ import { App, Modal } from "obsidian";
 import type { DeckProfile } from "../../database/types";
 import type { IDatabaseService } from "../../database/DatabaseFactory";
 import type { ProfilesManagerComponent } from "../../types/svelte-components";
-import { decksWithChangedParsing, type DeckWithProfile, type TagScopeOptions } from "@decks/core";
+import { decksWithChangedParsing, inlineDelimitersFrom, type DeckWithProfile, type TagScopeOptions } from "@decks/core";
+import { inlineTurnOnCounts } from "../../services/inline-counts";
+import { parsingSettings } from "../../utils/parsing-settings";
+import { confirmInlineCardsOn } from "./InlineCardsModals";
 import ProfilesManagerUI from "./ProfilesManagerUI.svelte";
 import { mount, unmount } from "svelte";
 import { makeModalResponsive, type ResponsiveModalHandle } from "../../utils/responsive-modal";
@@ -68,6 +71,13 @@ export class ProfilesManagerModal extends Modal {
         allDecks,
         tagScope: this.tagScope,
         meaningAvailable: this.meaningAvailable,
+        inlineDelimiters: inlineDelimitersFrom(parsingSettings()),
+        confirmInlineCards: async (profileId: string, profile: Parameters<typeof inlineTurnOnCounts>[2]) => {
+          const decks = (await this.db.getAllDecksWithProfiles()).filter((deck) => deck.profileId === profileId);
+          const counts = await inlineTurnOnCounts(this.app, decks, profile);
+          if (counts.length === 0) return true;
+          return await confirmInlineCardsOn(this.app, counts, inlineDelimitersFrom(parsingSettings()).oneWay);
+        },
         onclose: () => {
           this.close();
         },

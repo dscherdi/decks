@@ -1,6 +1,18 @@
 import { type App, TFile } from "obsidian";
 import type { Flashcard } from "../database/types";
 import { fencedLines, findComments, FlashcardParser, replaceComments } from "@decks/core";
+import {
+  buildInlineLine,
+  carryInlineToken,
+  hasClozeDeletion,
+  locateCardHost,
+  validateInlineEdit,
+  type CardHost,
+  type InlineCardEdit,
+  type InlineDelimiters,
+  type ParseOptions,
+} from "@decks/core";
+import { inlineRefusalMessage } from "../utils/inline-edit";
 import { findFlashcardSegment } from "../utils/source-navigator";
 import { forwardCard, isReverseCard } from "../utils/reverse-card";
 import {
@@ -24,11 +36,12 @@ const TABLE_ROW_REGEX = /^\|.*\|$/;
 const NUMBERED_LIST_REGEX = /^(\s*)(\d+\.\s+)(.+)$/;
 const TRAILING_TAGS_REGEX = /(\s+#[\w/-]+(?:\s+#[\w/-]+)*)\s*$/;
 
+// `bidirectional` and a cloze's `notes` are read only for inline cards.
 export type FlashcardEdits =
   | { type: "header-paragraph"; front: string; back: string }
   | { type: "multiple-choice"; front: string; back: string }
-  | { type: "table"; front: string; back: string; notes: string; columns?: string[] }
-  | { type: "cloze"; front: string; sentence: string }
+  | { type: "table"; front: string; back: string; notes: string; columns?: string[]; bidirectional?: boolean }
+  | { type: "cloze"; front: string; sentence: string; notes?: string; bidirectional?: boolean }
   | { type: "image-occlusion"; listItem: string }
   | { type: "spatial"; front: string; back: string; hint: string };
 
@@ -47,7 +60,11 @@ export interface EditFailure {
 export type EditResult = { ok: true } | { ok: false; failure: EditFailure };
 
 export class FlashcardWriter {
-  constructor(private app: App) {}
+  // How a card's note parses when its profile reads inline cards; null otherwise.
+  constructor(
+    private app: App,
+    private inlineOptions?: (card: Flashcard) => Promise<ParseOptions | null>,
+  ) {}
 
   async editFlashcard(
     card: Flashcard,
@@ -72,13 +89,14 @@ export class FlashcardWriter {
     if (validation) return validation;
 
     const isCanvas = file.extension === "canvas";
+    const parse = (await this.inlineOptions?.(host)) ?? null;
 
     try {
       const outcome: { value: InternalApply | null } = { value: null };
       await this.app.vault.process(file, (content) => {
         const result = isCanvas
-          ? applyCanvasEdit(content, host, hostEdits)
-          : applyEdit(content, host, hostEdits);
+          ? applyCanvasEdit(content, host, hostEdits, parse)
+          : applyEdit(content, host, hostEdits, parse);
         outcome.value = result;
         return result.ok ? result.newContent : content;
       });
@@ -130,11 +148,12 @@ export class FlashcardWriter {
     if (file.extension === "canvas") {
       return fail("invalid_edit", "Split is only supported for markdown cards");
     }
+    const parse = (await this.inlineOptions?.(card)) ?? null;
 
     try {
       const outcome: { value: InternalApply | null } = { value: null };
       await this.app.vault.process(file, (content) => {
-        const result = applySplit(content, card, edits);
+        const result = applySplit(content, card, edits, parse);
         outcome.value = result;
         return result.ok ? result.newContent : content;
       });
@@ -160,6 +179,7 @@ function applyCanvasEdit(
   content: string,
   card: Flashcard,
   edits: FlashcardEdits,
+  parse: ParseOptions | null = null,
 ): InternalApply {
   let parsed: CanvasJsonShape;
   try {
@@ -192,7 +212,7 @@ function applyCanvasEdit(
 
   // Delegate to the same per-card edit logic used for markdown — the node's
   // text is markdown content, just stored as a JSON string value.
-  const inner = applyEdit(node.text, card, edits);
+  const inner = applyEdit(node.text, card, edits, parse, true);
   if (!inner.ok) return inner;
   node.text = inner.newContent;
 
@@ -281,8 +301,17 @@ function applyEdit(
   content: string,
   card: Flashcard,
   edits: FlashcardEdits,
+  parse: ParseOptions | null = null,
+  wholeText = false,
 ): InternalApply {
   const lines = content.split("\n");
+  const inline = inlineHostOf(lines, card, parse, wholeText);
+  if (inline && parse?.inline) {
+    const built = buildInlineEdit(lines[inline.start], inline, card, edits, parse.inline, true);
+    if (built.ok === false) return built;
+    lines[inline.start] = built.line;
+    return { ok: true, newContent: lines.join("\n") };
+  }
   const segment = findFlashcardSegment(lines, card);
   if (!segment) {
     return fail("card_not_found", e().cardNotFound);
@@ -473,8 +502,21 @@ function applySplit(
   content: string,
   card: Flashcard,
   edits: FlashcardEdits[],
+  parse: ParseOptions | null = null,
 ): InternalApply {
   const lines = content.split("\n");
+  const inline = inlineHostOf(lines, card, parse, false);
+  if (inline && parse?.inline) {
+    const built: string[] = [];
+    for (let i = 0; i < edits.length; i++) {
+      // Only the first line keeps the card's token, so ids aren't duplicated.
+      const line = buildInlineEdit(lines[inline.start], inline, card, edits[i], parse.inline, i === 0);
+      if (line.ok === false) return line;
+      built.push(line.line);
+    }
+    lines.splice(inline.start, 1, ...built);
+    return { ok: true, newContent: lines.join("\n") };
+  }
   const segment = findFlashcardSegment(lines, card);
   if (!segment) {
     return fail("card_not_found", e().cardNotFound);
@@ -737,12 +779,67 @@ function forwardEdits(edits: FlashcardEdits): FlashcardEdits {
   return edits;
 }
 
+/** The card's inline line, when its profile reads inline cards and the parser finds it on one. */
+function inlineHostOf(
+  lines: string[],
+  card: Flashcard,
+  parse: ParseOptions | null,
+  wholeText: boolean,
+): CardHost | null {
+  if (!parse?.inline || (card.type !== "table" && card.type !== "cloze")) return null;
+  const host = locateCardHost(lines, card, parse, { wholeText });
+  return host?.kind === "inline" && host.split ? host : null;
+}
+
+/** An edit form's fields for an inline card, the line's own values filling what it leaves out. */
+function inlineEditOf(edits: FlashcardEdits, split: NonNullable<CardHost["split"]>): InlineCardEdit | null {
+  if (edits.type === "table") {
+    return { question: edits.front, answer: edits.back, notes: edits.notes, bidirectional: edits.bidirectional ?? split.bidirectional };
+  }
+  if (edits.type === "cloze") {
+    return {
+      question: edits.front,
+      answer: edits.sentence,
+      notes: edits.notes ?? split.notes,
+      bidirectional: edits.bidirectional ?? split.bidirectional,
+    };
+  }
+  return null;
+}
+
+/** One inline line rewritten from an edit, after the stale check and the line rules. */
+function buildInlineEdit(
+  line: string,
+  host: CardHost,
+  card: Flashcard,
+  edits: FlashcardEdits,
+  delimiters: InlineDelimiters,
+  keepToken: boolean,
+): { ok: true; line: string } | { ok: false; failure: EditFailure } {
+  const split = host.split;
+  if (!split) return fail("card_not_found", e().cardNotFound);
+  const changed =
+    card.type === "cloze"
+      ? (hasClozeDeletion(split.front) ? split.front !== card.front : split.back !== card.back)
+      : split.back !== card.back;
+  if (changed || split.notes !== (card.notes ?? "")) return fail("file_changed", e().noteChanged);
+  const edit = inlineEditOf(edits, split);
+  if (!edit) return fail("invalid_edit", I18n.format(e().typeMismatch, { edit: edits.type, card: card.type }));
+  const refusal = validateInlineEdit(edit, delimiters);
+  if (refusal) return fail("invalid_edit", inlineRefusalMessage(refusal, edit.question, delimiters));
+  const token = keepToken
+    ? carryInlineToken(line, [split.front, split.back], [edit.question.trim(), edit.answer.trim()], edit.bidirectional)
+    : null;
+  return { ok: true, line: buildInlineLine(line, edit, delimiters, token) };
+}
+
 function validateEdits(edits: FlashcardEdits): InternalApply | null {
   if (edits.type === "cloze") {
     if (edits.front.trim() === "") {
       return fail("invalid_edit", e().frontEmpty);
     }
-    if (!/==((?:(?!==).)+)==/.test(edits.sentence)) {
+    // An inline cloze may hold its deletions in the question.
+    if (!/==((?:(?!==).)+)==/.test(edits.sentence) && !/==((?:(?!==).)+)==/.test(edits.front)) {
       return fail("invalid_edit", e().clozeNeedsSpan);
     }
   }
