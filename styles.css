@@ -1469,6 +1469,7 @@ div.decks-card-content
   justify-content: flex-start;
   gap: var(--size-4-2);
   text-align: left;
+  white-space: normal;
   height: auto;
   padding: var(--size-4-2) var(--size-4-3);
   border: 1px solid var(--background-modifier-border);
@@ -1506,8 +1507,13 @@ div.decks-card-content
   background: rgba(var(--color-green-rgb), 0.15);
 }
 .decks-exam-option-prefix {
+  flex: none;
   font-weight: 600;
   color: var(--text-muted);
+}
+.decks-exam-option-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .decks-exam-option-text p {
   margin: 0;
