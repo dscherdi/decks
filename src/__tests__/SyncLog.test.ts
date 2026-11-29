@@ -432,6 +432,21 @@ describe("SyncLog", () => {
       expect(result).toEqual({ before: 0, after: 0 });
     });
 
+    it("keeps two months of entries by default", async () => {
+      const adapter = new FakeAdapter();
+      const { log, state } = makeSyncLog(adapter);
+      const path = `${state.getDeviceId()}.deckssynclog`;
+      const day = 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      adapter.files.set(
+        path,
+        makeLine(now - 70 * day, 1) + makeLine(now - 45 * day, 2) + makeLine(now - 5 * day, 3)
+      );
+
+      const result = await log.compact();
+      expect(result).toEqual({ before: 3, after: 2 });
+    });
+
     it("drops entries older than the retention window and rewrites the file", async () => {
       const adapter = new FakeAdapter();
       const { log, state } = makeSyncLog(adapter);

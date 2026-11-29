@@ -55,7 +55,8 @@ const PROMPT_FLUSH_OPS: ReadonlySet<SyncOpV1["o"]> = new Set([
   "directory_deck_remove",
   "directory_profile_settings",
 ]);
-const COMPACT_RETENTION_DAYS = 30;
+// Own ops stay two months, so a device away that long still finds them even if a database write was lost in a conflict.
+const COMPACT_RETENTION_DAYS = 60;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export class SyncLog {
@@ -63,6 +64,7 @@ export class SyncLog {
   private flushTimer: number | null = null;
   private flushing = false;
   private applying = false;
+  private leftoversRemoved = false;
 
   constructor(
     private readonly adapter: DataAdapter,
@@ -212,28 +214,19 @@ export class SyncLog {
     if (this.applying) return; // single-flight; focus events can fire in bursts
     this.applying = true;
     try {
+      await this.removeLeftoverCopies();
       const sources = await this.listOtherDeviceLogPaths();
       const consumed = await this.loadJournalState();
+      const copies: string[] = [];
       for (const source of sources) {
         await this.applyFromSource(
           source.sourceDeviceId,
           source.path,
           consumed.get(source.sourceDeviceId) ?? 0
         );
-        if (source.isConflict) {
-          // Move the conflict-copy file aside so the next applyPending
-          // doesn't re-scan it. The renamed file remains in the vault as
-          // a forensic record (kept until manual cleanup) instead of being
-          // deleted, in case the user wants to inspect what got merged.
-          await this.renameConsumedConflictFile(source.path).catch((error) => {
-            this.logger.debug(
-              `SyncLog: failed to rename consumed conflict file ${source.path}`,
-              error
-            );
-          });
-          this.readMarks?.saveLocalStorage(READ_KEY_PREFIX + source.path, null);
-        }
+        if (source.isConflict) copies.push(source.path);
       }
+      if (copies.length > 0) await this.removeConsumedCopies(copies);
     } finally {
       this.applying = false;
     }
@@ -288,10 +281,35 @@ export class SyncLog {
     });
   }
 
-  private async renameConsumedConflictFile(path: string): Promise<void> {
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const target = `${path}.consumed-${stamp}`;
-    await safeRename(this.adapter, path, target);
+  // A copy goes once the database holding its ops is on disk; until then the next pass reads it again.
+  private async removeConsumedCopies(paths: string[]): Promise<void> {
+    try {
+      if (this.db!.isDirty()) await this.db!.save();
+    } catch (error) {
+      this.logger.debug("SyncLog: save failed; keeping the consumed copies", error);
+      return;
+    }
+    for (const path of paths) {
+      try {
+        await this.adapter.remove(path);
+        this.readMarks?.saveLocalStorage(READ_KEY_PREFIX + path, null);
+      } catch (error) {
+        this.logger.debug(`SyncLog: failed to remove consumed copy ${path}`, error);
+      }
+    }
+  }
+
+  // Earlier versions renamed consumed copies to `.consumed-<time>` instead of deleting them.
+  private async removeLeftoverCopies(): Promise<void> {
+    if (this.leftoversRemoved) return;
+    this.leftoversRemoved = true;
+    const listed = await this.adapter.list(this.logFolder).catch(() => null);
+    for (const file of listed?.files ?? []) {
+      if (!file.includes(`${LOG_EXT}.consumed-`)) continue;
+      await this.adapter.remove(file).catch((error) => {
+        this.logger.debug(`SyncLog: failed to remove ${file}`, error);
+      });
+    }
   }
 
   /**
@@ -300,7 +318,7 @@ export class SyncLog {
    * Conflict-copy files — `<deviceId> (Mac's conflicted copy 2026-05-10).deckssynclog`
    * (iCloud), `<deviceId>.sync-conflict-20260510-...` (Syncthing), etc. —
    * are mapped back to their owning deviceId so their entries flow into the
-   * same journal_state high-water mark. After a successful apply we rename
+   * same journal_state high-water mark. Once their ops are saved we delete
    * them so they won't be re-processed on the next focus event.
    */
   private async listOtherDeviceLogPaths(): Promise<
@@ -329,13 +347,7 @@ export class SyncLog {
       const parsed = parseDeviceFromFilename(basename);
       if (!parsed) continue;
       if (file === ownPath) continue;
-      // Even our own log might appear with a conflict-copy suffix if iCloud
-      // got confused. We DO want to consume those entries (they're our ops
-      // that got stranded in the conflicted copy) — but with care: they
-      // should be applied via our normal journal_state path so we don't
-      // double-apply our own writes. Skip same-deviceId conflict copies for
-      // now; their content is duplicated in our own log via append, so the
-      // safest move is to just rename them out of the way.
+      // A conflict copy of our own log is applied and deleted like any other; the journal_state mark skips what we have.
       if (parsed.deviceId === ownDeviceId && !parsed.isConflict) continue;
       result.push({
         sourceDeviceId: parsed.deviceId,
@@ -491,7 +503,7 @@ export class SyncLog {
   }
 
   /**
-   * Truncate this device's log to the last N days of entries (default 30).
+   * Truncate this device's log to the last N days of entries (default 60).
    * Drops older lines, rewrites the file atomically via tmp + safeRename.
    *
    * Called on plugin startup and once per session; not on every focus event.
@@ -504,7 +516,7 @@ export class SyncLog {
    *     to us; modifying them would race with their owner's appends.
    *   - Day 7 uses a simple time-based cutoff. Day 8 polish layers in a
    *     consumed-receipt floor so we don't drop entries some other device
-   *     hasn't yet read. For now, a 30-day window is a safe over-estimate.
+   *     hasn't yet read. For now, a 60-day window is a safe over-estimate.
    *   - We flush any in-flight buffer before reading so we don't lose ops
    *     that were appended but not yet on disk.
    */

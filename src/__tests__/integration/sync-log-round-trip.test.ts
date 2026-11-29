@@ -710,7 +710,7 @@ describe("SyncLog round-trip", () => {
   );
 
   it(
-    "consumes a conflict-copy file (iCloud-style) and renames it aside",
+    "consumes a conflict-copy file (iCloud-style) and deletes it once its ops are saved",
     async () => {
       const sharedAdapter = new InMemoryAdapter();
       const deviceB = await createDevice(
@@ -751,13 +751,64 @@ describe("SyncLog round-trip", () => {
       expect(got).not.toBeNull();
       expect(got!.name).toBe("Imported from conflict copy");
 
-      // The conflict file was renamed aside (so a second applyPending won't
-      // reprocess it). The new name ends with ".consumed-<timestamp>".
-      const stillPresent = await sharedAdapter.exists(conflictPath);
-      expect(stillPresent).toBe(false);
+      // The database was saved before the copy went, and nothing was set aside.
+      expect(deviceB.db.isDirty()).toBe(false);
+      expect(await sharedAdapter.exists("/dbb.db")).toBe(true);
+      expect(await sharedAdapter.exists(conflictPath)).toBe(false);
       const listed = await sharedAdapter.list("");
-      const consumed = listed.files.filter((f) => f.includes(".consumed-"));
-      expect(consumed.length).toBeGreaterThan(0);
+      expect(listed.files.filter((f) => f.includes(".consumed-"))).toEqual([]);
+    },
+    20000
+  );
+
+  it(
+    "keeps a consumed conflict copy while the save fails, and deletes it after the next save",
+    async () => {
+      const sharedAdapter = new InMemoryAdapter();
+      const deviceB = await createDevice(sharedAdapter, "/dbb.db", new InMemoryStorage());
+      const conflictPath = "mac-conflict999abc (Mac's conflicted copy 2026-05-13).deckssynclog";
+      const op = {
+        hlc: [Date.parse("2030-01-01T00:00:00Z"), 0, "mac-conflict999abc"],
+        s: 1,
+        v: 1,
+        o: "custom_deck_upsert",
+        p: {
+          id: "cd_from_conflict",
+          name: "Imported from conflict copy",
+          deckType: "manual",
+          filterDefinition: null,
+          lastReviewed: null,
+          created: "2030-01-01T00:00:00Z",
+          modified: "2030-01-01T00:00:00Z",
+        },
+      };
+      await sharedAdapter.write(conflictPath, JSON.stringify(op) + "\n");
+      const save = jest.spyOn(deviceB.db, "save").mockRejectedValueOnce(new Error("disk full"));
+
+      await deviceB.log.applyPending();
+      expect(await deviceB.db.getCustomDeckById("cd_from_conflict")).not.toBeNull();
+      expect(await sharedAdapter.exists(conflictPath)).toBe(true);
+
+      await deviceB.log.applyPending();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(await sharedAdapter.exists(conflictPath)).toBe(false);
+    },
+    20000
+  );
+
+  it(
+    "deletes the .consumed- copies earlier versions kept, and nothing else",
+    async () => {
+      const sharedAdapter = new InMemoryAdapter();
+      const deviceB = await createDevice(sharedAdapter, "/dbb.db", new InMemoryStorage());
+      const leftover = "mac-x (Mac's conflicted copy).deckssynclog.consumed-2026-05-13T00-00-00-000Z";
+      await sharedAdapter.write(leftover, "old\n");
+      await sharedAdapter.write("notes.md", "keep\n");
+
+      await deviceB.log.applyPending();
+
+      expect(await sharedAdapter.exists(leftover)).toBe(false);
+      expect(await sharedAdapter.exists("notes.md")).toBe(true);
     },
     20000
   );
