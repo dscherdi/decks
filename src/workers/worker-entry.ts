@@ -27,7 +27,7 @@ import {
   buildMigrationSQL,
   ensureDirectoryTables,
   ensureAddedColumns,
-  ensureReviewTotals,
+  ensureKeptReviewSums,
   importDpkgContent,
   DROP_DIRECTORY_PROFILES_SQL,
   materialiseChangedAnything,
@@ -223,9 +223,9 @@ class SimpleDatabaseWorker {
     if (this.db) ensureAddedColumns(this.db);
   }
 
-  // Per-card review totals kept by triggers; statistics sum the logs without them.
+  // Review sums kept by triggers (per card, per quarter hour); statistics read the logs without them.
   keepReviewTotals(): void {
-    if (this.db) ensureReviewTotals(this.db);
+    if (this.db) ensureKeptReviewSums(this.db);
   }
 
   // Backup database management

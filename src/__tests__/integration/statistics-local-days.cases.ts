@@ -1,4 +1,4 @@
-import { StatisticsService } from "@decks/core";
+import { REVIEW_QUARTER_HOURS_TRIGGERS, StatisticsService } from "@decks/core";
 import type { MainDatabaseService } from "../../database/MainDatabaseService";
 import { DEFAULT_SETTINGS } from "../../settings";
 import { DatabaseTestUtils, setupTestDatabase, teardownTestDatabase } from "./database-test-utils";
@@ -169,6 +169,35 @@ export function describeLocalDays(zone: string, offsetChanges: string[]): void {
       // Per-day sums and the later or non-UTC rest, unless the period reaches back to the first review.
       expect(logReads).toBe(timeframe === "all" ? 5 : deckIds.join() === "days_c" ? 1 : 2);
       expect(Object.values(rest.answerButtons).every((count) => count > 0)).toBe(true);
+    });
+
+    it.each([
+      ["every review", [] as string[], true],
+      ["both decks", ["days_a", "days_b"], true],
+      ["one deck", ["days_a"], false],
+    ] as [string, string[], boolean][])("give all time and named windows from the kept quarter hours as from the logs, for %s", async (_name, deckIds, kept) => {
+      // Only toISOString timestamps, which the quarter hours can place.
+      await db.executeSql("DELETE FROM review_logs WHERE substr(reviewed_at, -1) <> 'Z'");
+      // Two of the eight cards' histories lie outside both decks: a quarter of the reviews, no more.
+      await db.executeSql("DELETE FROM review_logs WHERE flashcard_id = 'days_card_7' AND rowid % 9 = 0");
+      const [first] = await db.querySql<{ at: string }>("SELECT MIN(reviewed_at) AS at FROM review_logs", [], { asObject: true });
+      const start = new Date(first.at);
+      start.setHours(0, 0, 0, 0);
+      const reach = Math.ceil((NOW.getTime() - start.getTime()) / (24 * HOUR)) + 1;
+      const read = async () => ({
+        all: await stats.getStatisticsScreen(deckIds, { start, end: NOW }, reach, reach, NOW),
+        quarter: await stats.getStatisticsScreen(deckIds, "3months", 90, 365, NOW),
+        knowledge: await stats.getKnowledgeOverTime(deckIds, { start: null, end: NOW }, NOW),
+        recent: await stats.getKnowledgeOverTime(deckIds, { start: new Date(NOW.getTime() - 40 * 24 * HOUR), end: NOW }, NOW),
+      });
+      const spy = jest.spyOn(db, "querySql");
+      const fromKept = await read();
+      const readKept = spy.mock.calls.some(([sql]) => /FROM review_quarter_hours q/.test(String(sql)));
+      spy.mockRestore();
+      for (const name of REVIEW_QUARTER_HOURS_TRIGGERS) await db.executeSql(`DROP TRIGGER ${name}`);
+      expect(await read()).toEqual(fromKept);
+      expect(readKept).toBe(kept);
+      expect(fromKept.all.activity.size).toBeGreaterThan(390);
     });
   });
 }
