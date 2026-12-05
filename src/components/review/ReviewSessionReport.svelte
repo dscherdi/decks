@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { I18n, formatSegments, type RatingLabel } from "@decks/core";
+  import { I18n, formatSegments, type RatingLabel, type SessionReport } from "@decks/core";
   import type { Flashcard } from "../../database/types";
-  import type { SessionReport } from "./session-report";
 
   export let report: SessionReport;
   /** Cards still due when the round ended; 0 hides "Another round" for review. */

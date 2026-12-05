@@ -33,7 +33,7 @@
   import { scrollAnswerIntoView } from "../../utils/reveal-scroll";
   import ReviewScratchpad from "./ReviewScratchpad.svelte";
   import ReviewSessionReport from "./ReviewSessionReport.svelte";
-  import { SessionLog, buildSessionReport, type SessionReport } from "./session-report";
+  import { SessionLog, buildSessionReport, type SessionReport } from "@decks/core";
   import DocInfoButton from "../DocInfoButton.svelte";
   import {
     DEFAULT_REVIEW_SHORTCUTS,
