@@ -46,6 +46,8 @@
   export let onBatchRefactor: ((cards: Flashcard[]) => Promise<void>) | null = null;
   let editInFlightId: string | null = null;
   export let initialEditTarget: EditTarget | null = null;
+  /** Rules the browser opens with when it isn't editing a deck. */
+  export let initialFilter: FilterDefinition | null = null;
   export let leechThreshold = 8;
   export let denseCardCharThreshold = 500;
   // Obsidian App so the panel can open ConfirmModal directly for destructive
@@ -198,7 +200,7 @@
   let filterDefinition: FilterDefinition =
     initialEditTarget?.kind === "filter"
       ? initialEditTarget.filterDefinition
-      : { version: 1, logic: "AND", rules: [] };
+      : (initialFilter ?? { version: 1, logic: "AND", rules: [] });
 
   let searchQuery = "";
   // Debounced mirror of searchQuery — the input stays bound to searchQuery for

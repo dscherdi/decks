@@ -1,55 +1,57 @@
 import { Modal, App } from "obsidian";
-import type { StatisticsService } from "@decks/core";
-import type { StatisticsComponent } from "../../types/svelte-components";
+import type { FilterDefinition, StatisticsService } from "@decks/core";
 import type { DecksSettings } from "../../settings";
+import type { IDatabaseService } from "../../database/DatabaseFactory";
 import StatisticsUI from "../statistics/StatisticsUI.svelte";
+import { StatisticsDatesModal } from "../statistics/StatisticsDatesModal";
 import { mount, unmount } from "svelte";
 import { Logger } from "@/utils/logging";
 import { makeModalResponsive, type ResponsiveModalHandle } from "../../utils/responsive-modal";
 
 export class StatisticsModal extends Modal {
-  private statisticsService: StatisticsService;
-  private settings: DecksSettings;
-  private deckFilter?: string;
-  private component: StatisticsComponent | null = null;
-  private logger: Logger;
+  private component: ReturnType<typeof mount> | null = null;
   private responsiveHandle?: ResponsiveModalHandle;
 
   constructor(
     app: App,
-    statisticsService: StatisticsService,
-    settings: DecksSettings,
-    logger: Logger,
-    deckFilter?: string
+    private readonly statisticsService: StatisticsService,
+    private readonly db: IDatabaseService,
+    private readonly settings: DecksSettings,
+    private readonly logger: Logger,
+    private readonly deckFilter?: string,
+    private readonly onOpenCards?: (filter: FilterDefinition) => void
   ) {
     super(app);
-    this.statisticsService = statisticsService;
-    this.settings = settings;
-    this.logger = logger;
-    this.deckFilter = deckFilter;
   }
 
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
 
-    this.responsiveHandle = makeModalResponsive(this);
+    this.responsiveHandle = makeModalResponsive(this, ["decks-statistics-modal"]);
 
-    this.containerEl.addClass("decks-statistics-modal-container");
     contentEl.addClass("decks-statistics-modal-content");
 
-    // Mount Svelte component using Svelte 5 API
+    const openCards = this.onOpenCards;
     this.component = mount(StatisticsUI, {
       target: contentEl,
       props: {
         statisticsService: this.statisticsService,
+        db: this.db,
+        settings: this.settings,
         logger: this.logger,
         deckFilter: this.deckFilter,
-        onClose: () => {
-          this.close();
-        },
+        onClose: () => this.close(),
+        // A card browser in a tab would open behind this modal.
+        onOpenCards: openCards
+          ? (filter: FilterDefinition) => {
+              if (this.settings.ui.flashcardManagerDisplayMode === "tab") this.close();
+              openCards(filter);
+            }
+          : undefined,
+        onPickDates: (initial, pick) => new StatisticsDatesModal(this.app, initial, pick).open(),
       },
-    }) as StatisticsComponent;
+    });
   }
 
   onClose() {
@@ -58,7 +60,6 @@ export class StatisticsModal extends Modal {
     this.responsiveHandle?.dispose();
     this.responsiveHandle = undefined;
 
-    // Clean up Svelte component
     if (this.component) {
       try {
         void unmount(this.component);

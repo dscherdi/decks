@@ -33,6 +33,7 @@ export class FlashcardManagerView extends ItemView {
   private onColumnWidthsChange?: (widths: Record<string, number>) => void;
   private onEditCard?: (card: Flashcard) => Promise<void>;
   private onBatchRefactor?: (cards: Flashcard[]) => Promise<void>;
+  private initialFilter: FilterDefinition | null = null;
 
   private component: FlashcardManagerComponent | null = null;
 
@@ -78,8 +79,10 @@ export class FlashcardManagerView extends ItemView {
     onColumnWidthsChange?: (widths: Record<string, number>) => void,
     onEditCard?: (card: Flashcard) => Promise<void>,
     onBatchRefactor?: (cards: Flashcard[]) => Promise<void>,
+    initialFilter?: FilterDefinition,
   ): void {
     this.thresholds = thresholds;
+    this.initialFilter = initialFilter ?? null;
     this.editingCustomDeck = editingCustomDeck;
     this.onDeckListChanged = onDeckListChanged;
     this.onCleanupOrphans = onCleanupOrphans;
@@ -125,6 +128,7 @@ export class FlashcardManagerView extends ItemView {
         showNotices: this.settings.ui?.enableNotices !== false,
         tagScope: tagScopeFromSettings(this.settings.parsing),
         initialEditTarget: this.editingCustomDeck,
+        initialFilter: this.initialFilter,
         onCleanupOrphans: this.onCleanupOrphans ?? null,
         initialColumnWidths: this.initialColumnWidths,
         onColumnWidthsChange: this.onColumnWidthsChange ?? null,
@@ -247,6 +251,7 @@ export function openFlashcardManager(
   onColumnWidthsChange?: (widths: Record<string, number>) => void,
   onEditCard?: (card: Flashcard) => Promise<void>,
   onBatchRefactor?: (cards: Flashcard[]) => Promise<void>,
+  initialFilter?: FilterDefinition,
 ): void {
   const thresholds: FlashcardManagerThresholds = {
     leechThreshold: settings.review.leechThreshold,
@@ -273,6 +278,7 @@ export function openFlashcardManager(
             onColumnWidthsChange,
             onEditCard,
             onBatchRefactor,
+            initialFilter,
           );
         }
         void workspace.revealLeaf(leaf);
@@ -294,5 +300,6 @@ export function openFlashcardManager(
     onEditCard,
     settings,
     onBatchRefactor,
+    initialFilter,
   ).open();
 }

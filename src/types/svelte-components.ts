@@ -102,7 +102,3 @@ export interface DeckListPanelConstructor {
 export interface FlashcardReviewComponent extends SvelteComponentInstance {
   completeReview(): void;
 }
-
-export interface StatisticsComponent extends SvelteComponentInstance {
-  refreshData(): void;
-}

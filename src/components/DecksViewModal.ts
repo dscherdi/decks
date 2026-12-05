@@ -431,8 +431,11 @@ export class DecksViewModal extends Modal {
     const modal = new StatisticsModal(
       this.app,
       this.statisticsService,
+      this.db,
       this.settings,
-      this.logger
+      this.logger,
+      undefined,
+      (filter) => this.presentFlashcardManager(undefined, filter)
     );
     this.openWithReturn(modal);
   }
@@ -506,6 +509,7 @@ export class DecksViewModal extends Modal {
   // the tab path closes us first so the new tab is actually visible.
   private presentFlashcardManager(
     editTarget: import("./FlashcardManagerEditTypes").EditTarget | undefined,
+    initialFilter?: FilterDefinition,
   ): void {
     if (this.settings.ui.flashcardManagerDisplayMode === "tab") {
       this.close();
@@ -528,6 +532,7 @@ export class DecksViewModal extends Modal {
         },
         this.openEditModal,
         this.openBatchRefactor,
+        initialFilter,
       );
       return;
     }
@@ -554,6 +559,7 @@ export class DecksViewModal extends Modal {
       this.openEditModal,
       this.settings,
       this.openBatchRefactor,
+      initialFilter,
     );
     this.openWithReturn(modal);
   }

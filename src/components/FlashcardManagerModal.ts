@@ -39,6 +39,7 @@ export class FlashcardManagerModal extends Modal {
   private onEditCard?: (card: Flashcard) => Promise<void>;
   private onBatchRefactor?: (cards: Flashcard[]) => Promise<void>;
   private settings?: DecksSettings;
+  private initialFilter?: FilterDefinition;
 
   constructor(
     app: App,
@@ -53,8 +54,10 @@ export class FlashcardManagerModal extends Modal {
     onEditCard?: (card: Flashcard) => Promise<void>,
     settings?: DecksSettings,
     onBatchRefactor?: (cards: Flashcard[]) => Promise<void>,
+    initialFilter?: FilterDefinition,
   ) {
     super(app);
+    this.initialFilter = initialFilter;
     this.db = db;
     this.customDeckService = customDeckService;
     this.thresholds = thresholds;
@@ -86,6 +89,7 @@ export class FlashcardManagerModal extends Modal {
         showNotices: this.settings?.ui?.enableNotices !== false,
         tagScope: tagScopeFromSettings(this.settings?.parsing),
         initialEditTarget: this.editingCustomDeck,
+        initialFilter: this.initialFilter ?? null,
         onCleanupOrphans: this.onCleanupOrphans ?? null,
         initialColumnWidths: this.initialColumnWidths,
         onColumnWidthsChange: this.onColumnWidthsChange ?? null,

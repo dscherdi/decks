@@ -304,9 +304,11 @@ export class DecksView extends ItemView {
     new StatisticsModal(
       this.app,
       this.statisticsService,
+      this.db,
       this.settings,
       this.logger,
-      deckFilter
+      deckFilter,
+      (filter) => this.openFlashcardManager(filter)
     ).open();
   }
 
@@ -346,7 +348,7 @@ export class DecksView extends ItemView {
     ).open();
   }
 
-  openFlashcardManager(): void {
+  openFlashcardManager(initialFilter?: FilterDefinition): void {
     openFlashcardManager(
       this.app,
       this.db,
@@ -363,6 +365,7 @@ export class DecksView extends ItemView {
       },
       this.openEditModal,
       this.openBatchRefactor,
+      initialFilter,
     );
   }
 

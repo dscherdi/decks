@@ -574,33 +574,79 @@
   }
 }
 
-.decks-statistics-modal .modal {
-  width: 100%;
-  max-width: 85vw;
-  height: 100%;
-  max-height: 85vh;
-  margin: auto;
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-}
-
-.decks-statistics-modal-container {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 1000;
+.decks-modal.decks-statistics-modal:not(.decks-modal-mobile) {
+  width: 85vw;
+  max-width: 1240px;
 }
 
 .decks-statistics-modal-content {
   overflow: hidden;
   height: 100%;
+}
+
+/* The Dates dialog is a short form, so it gets back the padding the shared modal content reset removes. */
+.decks-modal.decks-stats-dates-modal:not(.decks-modal-mobile) {
+  width: 420px;
+  min-width: 0;
+  max-width: 90vw;
+  height: auto;
+}
+
+.decks-stats-dates-modal > .modal-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  height: auto;
+  padding: var(--size-4-2) var(--size-4-4) var(--size-4-4);
+  overflow-y: auto;
+}
+
+.decks-stats-dates-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.decks-stats-dates-pick {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: var(--font-ui-small);
+}
+
+.decks-stats-dates-pick.decks-stats-dates-pick-on {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.decks-stats-dates-fields {
+  display: flex;
+  gap: var(--size-4-3);
+}
+
+.decks-stats-dates-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.decks-stats-dates-note {
+  margin: 0;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.decks-stats-dates-note.decks-stats-dates-error {
+  color: var(--text-error);
+}
+
+.decks-stats-dates-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--size-4-2);
 }
 
 /* Extra small screen protection */
