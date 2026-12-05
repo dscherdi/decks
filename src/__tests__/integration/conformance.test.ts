@@ -11,6 +11,7 @@ import { describeCramUndo } from "@decks/conformance/cram-undo";
 import { describeClozeLineGroups } from "@decks/conformance/cloze-line-groups";
 import { describeInlineCards } from "@decks/conformance/inline-cards";
 import { describeSectionDecks } from "@decks/conformance/section-decks";
+import { describeStatisticsPeriod } from "@decks/conformance/statistics-period";
 import type { ConformanceHost } from "@decks/conformance/harness";
 import { setupTestDatabase, teardownTestDatabase } from "./database-test-utils";
 
@@ -34,3 +35,4 @@ describeCramUndo(host);
 describeClozeLineGroups(host);
 describeInlineCards(host);
 describeSectionDecks(host);
+describeStatisticsPeriod(host);
