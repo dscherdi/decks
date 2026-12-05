@@ -104,6 +104,8 @@ export interface DecksSettings {
     // Plugin version whose release notes have been shown. Empty means they
     // never have been, which is also true of a fresh install.
     lastSeenVersion: string;
+    // Open the release notes tab after an update.
+    showReleaseNotesOnUpdate: boolean;
   };
 
   // Backup Settings
@@ -247,6 +249,7 @@ export const DEFAULT_SETTINGS: DecksSettings = {
     collapsedDeckNodeIds: [],
     managerColumnWidths: {},
     lastSeenVersion: "",
+    showReleaseNotesOnUpdate: true,
   },
 
   backup: {

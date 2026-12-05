@@ -25,7 +25,7 @@ import { Logger } from "@/utils/logging";
 import { OptimizeFsrsModal } from "./OptimizeFsrsModal";
 import { resolveModelId } from "@/utils/ai-model-options";
 import { docUrl } from "../../utils/docs";
-import { createStoreBadges } from "../store-badges";
+import { createAppBanner } from "../store-badges";
 import { richText, setCodeText } from "../../utils/rich-text";
 import { delimiterChangeCounts } from "../../services/inline-counts";
 import { confirmDelimiterChange } from "../config/InlineCardsModals";
@@ -104,7 +104,7 @@ export class DecksSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    this.addAppBanner(containerEl);
+    createAppBanner(containerEl);
     this.addProBanner(containerEl);
 
     // Language
@@ -543,14 +543,6 @@ export class DecksSettingTab extends PluginSettingTab {
           }),
         );
     }
-  }
-
-  private addAppBanner(containerEl: HTMLElement): void {
-    const banner = containerEl.createDiv({ cls: "decks-pro-banner decks-app-banner" });
-    const text = banner.createDiv({ cls: "decks-pro-banner-text" });
-    text.createDiv({ cls: "decks-pro-banner-title", text: I18n.t.mobileApp.heading });
-    text.createDiv({ cls: "decks-pro-banner-body", text: I18n.t.mobileApp.body });
-    createStoreBadges(banner);
   }
 
   private addProBanner(containerEl: HTMLElement): void {
@@ -1338,6 +1330,18 @@ export class DecksSettingTab extends PluginSettingTab {
             // Push the new threshold into the sidepanel if it's mounted
             // so the user sees the filter apply without reopening.
             this.plugin.getDecksView()?.applyMinDeckCardCountUpdate(next);
+          })
+      );
+
+    new Setting(containerEl)
+      .setName(I18n.t.settings.ui.showReleaseNotesOnUpdate)
+      .setDesc(I18n.t.settings.ui.showReleaseNotesOnUpdateDesc)
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.settings.ui.showReleaseNotesOnUpdate)
+          .onChange(async (value) => {
+            this.settings.ui.showReleaseNotesOnUpdate = value;
+            await this.saveSettings();
           })
       );
 

@@ -28,3 +28,13 @@ export function createStoreBadges(parent: HTMLElement): HTMLElement {
   }
   return badges;
 }
+
+/** The mobile-app box with its store badges, as shown atop settings and release notes. */
+export function createAppBanner(parent: HTMLElement): HTMLElement {
+  const banner = parent.createDiv({ cls: "decks-pro-banner decks-app-banner" });
+  const text = banner.createDiv({ cls: "decks-pro-banner-text" });
+  text.createDiv({ cls: "decks-pro-banner-title", text: I18n.t.mobileApp.heading });
+  text.createDiv({ cls: "decks-pro-banner-body", text: I18n.t.mobileApp.body });
+  createStoreBadges(banner);
+  return banner;
+}

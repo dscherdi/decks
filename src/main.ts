@@ -1502,6 +1502,7 @@ export default class DecksPlugin extends Plugin {
 
     this.settings.ui.lastSeenVersion = current;
     await this.saveSettings();
+    if (!this.settings.ui.showReleaseNotesOnUpdate) return;
 
     try {
       await this.app.workspace

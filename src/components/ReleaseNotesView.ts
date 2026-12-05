@@ -1,6 +1,7 @@
 import { Component, ItemView, MarkdownRenderer, WorkspaceLeaf } from "obsidian";
 import { DECKS_PRO_SITE_URL, I18n } from "@decks/core";
 import RELEASE_NOTES_DATA from "../assets/ReleaseNotesData";
+import { createAppBanner } from "./store-badges";
 
 export const VIEW_TYPE_RELEASE_NOTES = "decks-release-notes-view";
 
@@ -33,6 +34,7 @@ export class ReleaseNotesView extends ItemView {
     contentEl.empty();
     contentEl.addClass("decks-release-notes-tab");
 
+    createAppBanner(contentEl);
     this.renderProBanner(contentEl);
 
     const notes = contentEl.createDiv({ cls: "decks-release-notes-content" });

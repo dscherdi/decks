@@ -32,4 +32,8 @@ describe("showing release notes after an update", () => {
     expect(DEFAULT_SETTINGS.ui.lastSeenVersion).toBe("");
     expect(shouldShowReleaseNotes("2.6.0", DEFAULT_SETTINGS.ui.lastSeenVersion)).toBe(true);
   });
+
+  it("opens them after an update unless the user turns it off", () => {
+    expect(DEFAULT_SETTINGS.ui.showReleaseNotesOnUpdate).toBe(true);
+  });
 });

@@ -2,6 +2,7 @@ import { Modal, App, MarkdownRenderer, Component } from "obsidian";
 import RELEASE_NOTES_DATA from "../assets/ReleaseNotesData";
 import { I18n } from "@decks/core";
 import { makeModalResponsive, type ResponsiveModalHandle } from "../utils/responsive-modal";
+import { createAppBanner } from "./store-badges";
 
 export class ReleaseNotesModal extends Modal {
   private markdownComponents: Component[] = [];
@@ -20,6 +21,7 @@ export class ReleaseNotesModal extends Modal {
     this.responsiveHandle = makeModalResponsive(this, ["decks-release-notes-modal"]);
 
     contentEl.addClass("decks-release-notes-content");
+    createAppBanner(contentEl);
 
     for (const note of RELEASE_NOTES_DATA) {
       const markdown = `## v${note.version}\n\n${note.content}`;
