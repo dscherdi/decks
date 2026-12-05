@@ -245,8 +245,8 @@ export class FlashcardReviewModalWrapper extends Modal {
         scheduler: this.scheduler,
         tts: ttsService,
         onCardReviewed: undefined,
-        onComplete: async (_event: CompleteEventDetail) => {
-          if (this.browseMode || this.cramMode) {
+        onComplete: async (event: CompleteEventDetail) => {
+          if (this.browseMode || this.cramMode || event.reason === "cram-complete") {
             // Cram changes no real scheduling — just close (no session notice).
             this.close();
             return;

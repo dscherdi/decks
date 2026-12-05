@@ -32,6 +32,8 @@
   import { clozeMarkRange } from "../../utils/cloze-marks";
   import { scrollAnswerIntoView } from "../../utils/reveal-scroll";
   import ReviewScratchpad from "./ReviewScratchpad.svelte";
+  import ReviewSessionReport from "./ReviewSessionReport.svelte";
+  import { SessionLog, buildSessionReport, type SessionReport } from "./session-report";
   import DocInfoButton from "../DocInfoButton.svelte";
   import {
     DEFAULT_REVIEW_SHORTCUTS,
@@ -341,6 +343,18 @@
   let sessionProgress: SessionProgress | null = null;
   let canUndo = false;
 
+  // A session that ends on its own shows a report in place of the card.
+  const sessionLog = new SessionLog();
+  let report: SessionReport | null = null;
+  let reportStillDue = 0;
+  let roundStartTime = 0;
+  let cramOnly: string[] | undefined = undefined;
+  let reportView: ReviewSessionReport | undefined;
+  let reportShownAt = 0;
+  // A held or fast-repeated Space from the last card must not start a round.
+  const REPORT_KEY_GRACE_MS = 800;
+  $: if (report) reportShownAt = Date.now();
+
   // Cloze group review state: the note's clozes as steps, and what the shown step covers.
   let clozeSteps: ClozeStep[] = [];
   let clozeGroupIndex = 0;
@@ -491,7 +505,8 @@
     !frontOnlyClozeCard &&
     !(!!currentCard && isOcclusionV2(currentCard) && !currentV2Answered);
   $: answerAbsent = answerSectionHidden && !answerPending;
-  $: notesToggleVisible = hasNotes && !isMultipleChoice && (showAnswer || !answerSectionHidden);
+  // Notes double as a hint, so the button shows before the reveal too.
+  $: notesToggleVisible = hasNotes && !isMultipleChoice;
   $: copyVisible = !frontOnlyClozeCard && !isMultipleChoice && !answerSectionHidden;
 
   // A pending answer that would not fit leaves the layout, so the question side never scrolls into blank space.
@@ -638,22 +653,74 @@
     ? sessionProgress.doneUnique
     : reviewedCount;
 
-  onMount(async () => {
-    if (cramMode) {
-      // Cram mode: drill every card until it graduates to a >= 1 day interval.
-      const session = await scheduler.startCramSession(
+  // Cram drills every card until it graduates to a >= 1 day interval.
+  async function startCramRound() {
+    roundStartTime = Date.now();
+    const session = await scheduler.startCramSession(
+      deckOrGroup,
+      allCards,
+      new Date(),
+      cramOnly
+    );
+    cramSessionId = session.sessionId;
+    await refreshCramProgress();
+    currentCard = await scheduler.getNextCramCard(cramSessionId);
+    if (currentCard) {
+      await loadCard();
+    } else {
+      await finishSession(false);
+    }
+  }
+
+  async function nextScheduledCard(): Promise<Flashcard | null> {
+    if (isDeckGroup(deckOrGroup)) {
+      return scheduler.getNextForDeckGroup(new Date(), deckOrGroup, { allowNew: true });
+    }
+    if (isCustomDeck(deckOrGroup)) {
+      return scheduler.getNextForCustomDeck(new Date(), deckOrGroup, { allowNew: true });
+    }
+    return scheduler.getNext(new Date(), deckOrGroup.id, { allowNew: true });
+  }
+
+  async function startReviewRound() {
+    roundStartTime = Date.now();
+    let session;
+    if (isDeckGroup(deckOrGroup)) {
+      session = await scheduler.startReviewSessionForDeckGroup(
         deckOrGroup,
-        allCards,
+        new Date(),
+        settings.review.sessionDuration
+      );
+    } else if (isCustomDeck(deckOrGroup)) {
+      session = await scheduler.startReviewSessionForCustomDeck(
+        deckOrGroup,
         new Date()
       );
-      cramSessionId = session.sessionId;
-      await refreshCramProgress();
-      currentCard = await scheduler.getNextCramCard(cramSessionId);
-      if (currentCard) {
-        await loadCard();
-      } else {
-        await endReview();
-      }
+    } else {
+      session = await scheduler.startFreshSession(
+        deckOrGroup.id,
+        new Date(),
+        settings.review.sessionDuration
+      );
+    }
+
+    sessionId = session.sessionId;
+    scheduler.setCurrentSession(sessionId);
+    sessionProgress = await scheduler.getSessionProgress(sessionId);
+    canUndo = await scheduler.hasUndoableReview();
+    startSessionTimer();
+
+    if (!currentCard) currentCard = await nextScheduledCard();
+    if (currentCard) {
+      await loadCard();
+    } else {
+      await finishSession(false);
+    }
+  }
+
+  onMount(async () => {
+    if (cramMode) {
+      await startCramRound();
     } else if (browseMode) {
       // Browse mode: load all cards, no session
       browseCards = allCards;
@@ -665,63 +732,7 @@
         reviewFinished = true;
       }
     } else {
-      // Standard mode: initialize review session
-      let session;
-      if (isDeckGroup(deckOrGroup)) {
-        session = await scheduler.startReviewSessionForDeckGroup(
-          deckOrGroup,
-          new Date(),
-          settings.review.sessionDuration
-        );
-      } else if (isCustomDeck(deckOrGroup)) {
-        session = await scheduler.startReviewSessionForCustomDeck(
-          deckOrGroup,
-          new Date()
-        );
-      } else {
-        session = await scheduler.startFreshSession(
-          deckOrGroup.id,
-          new Date(),
-          settings.review.sessionDuration
-        );
-      }
-
-      sessionId = session.sessionId;
-      scheduler.setCurrentSession(sessionId);
-      sessionProgress = await scheduler.getSessionProgress(sessionId);
-      canUndo = await scheduler.hasUndoableReview();
-
-      // Initialize session timer
-      startSessionTimer();
-
-      // If no initial card provided, get the first card from scheduler
-      if (!currentCard) {
-        if (isDeckGroup(deckOrGroup)) {
-          currentCard = await scheduler.getNextForDeckGroup(
-            new Date(),
-            deckOrGroup,
-            {
-              allowNew: true,
-            }
-          );
-        } else if (isCustomDeck(deckOrGroup)) {
-          currentCard = await scheduler.getNextForCustomDeck(
-            new Date(),
-            deckOrGroup,
-            { allowNew: true }
-          );
-        } else {
-          currentCard = await scheduler.getNext(new Date(), deckOrGroup.id, {
-            allowNew: true,
-          });
-        }
-      }
-
-      if (currentCard) {
-        await loadCard();
-      } else {
-        await endReview();
-      }
+      await startReviewRound();
     }
 
     // Add keydown event listener
@@ -1050,6 +1061,7 @@
     try {
       const rated = stepCards.length > 0 ? stepCards : [currentCard];
       await scheduler.rateCramGroup(cramSessionId, rated.map((card) => card.id), rating, new Date());
+      sessionLog.record(rated, rating);
       reviewedCount += rated.length;
       await refreshCramProgress();
 
@@ -1059,7 +1071,7 @@
       if (currentCard) {
         await loadCard();
       } else {
-        await endReview();
+        await finishSession(false);
       }
     } catch (error) {
       console.error("Error cramming card:", error);
@@ -1084,6 +1096,7 @@
       const shownAt = new Date(cardStartTime);
       const rated = stepCards.length > 0 ? stepCards : [currentCard];
       await onReview(rated, rating, timeElapsed, shownAt);
+      sessionLog.record(rated, rating);
       reviewedCount += rated.length;
 
       // Update session progress after review
@@ -1130,7 +1143,7 @@
         if (currentCard) {
           await loadCard();
         } else {
-          await endReview();
+          await finishSession(false);
         }
       }
     } catch (error) {
@@ -1189,7 +1202,7 @@
     if (currentCard) {
       await loadCard();
     } else {
-      await endReview();
+      await finishSession(false);
     }
   }
 
@@ -1258,6 +1271,7 @@
       resetClozeGroup();
 
       currentCard = restored;
+      sessionLog.undo();
       reviewedCount = Math.max(0, reviewedCount - restoredCards.length);
       if (sessionId) {
         sessionProgress = await scheduler.getSessionProgress(sessionId);
@@ -1290,6 +1304,19 @@
   function handleKeydown(event: KeyboardEvent) {
     if (isActive && !isActive()) return;
     if (isLoading) return;
+    if (report) {
+      const onButton = event.target instanceof HTMLElement && event.target.closest("button") !== null;
+      if (
+        !onButton &&
+        !event.repeat &&
+        (event.key === " " || event.key === "Enter") &&
+        Date.now() - reportShownAt > REPORT_KEY_GRACE_MS
+      ) {
+        event.preventDefault();
+        reportView?.runPrimary();
+      }
+      return;
+    }
     if (searchMode) return;
     // While the scratchpad covers the card, keep review shortcuts (ratings,
     // reveal, B/S/R) from firing — the text box would otherwise trigger them.
@@ -1381,6 +1408,9 @@
         lastEventTime = now;
         lastEventType = eventType;
         revealAnswer();
+      } else if (!showAnswer && (event.key === "n" || event.key === "N") && notesToggleVisible) {
+        event.preventDefault();
+        toggleNotes();
       } else if (showAnswer) {
         lastEventTime = now;
         lastEventType = eventType;
@@ -1427,6 +1457,9 @@
       lastEventTime = now;
       lastEventType = eventType;
       revealAnswer();
+    } else if (!showAnswer && (event.key === "n" || event.key === "N") && notesToggleVisible) {
+      event.preventDefault();
+      toggleNotes();
     } else if (showAnswer) {
       // Update timing before handling review
       lastEventTime = now;
@@ -1590,42 +1623,111 @@
     reviewFinished = true;
   };
 
-  const endReview = async () => {
-    if (reviewFinished) return;
-
-    // Clean up session timer
+  // Cram sessions stay open so they can be resumed later the same study day;
+  // startCramSession retires stale or finished ones on the next start.
+  async function closeRound() {
     if (sessionTimer) {
       window.clearInterval(sessionTimer);
       sessionTimer = null;
     }
-
-    // Cram: do NOT end the session on close — leave it open so it can be resumed
-    // later the same study day. startCramSession retires stale/completed sessions
-    // lazily on the next start.
-    if (cramMode) {
-      handleComplete({
-        reason: "cram-complete",
-        reviewed: sessionProgress ? sessionProgress.doneUnique : reviewedCount,
-      });
-      reviewFinished = true;
-      return;
+    if (cramMode || !sessionId) return;
+    const ended = sessionId;
+    sessionId = null;
+    await scheduler.endReviewSession(ended);
+    // Only clear current session if it's still ours (avoids race with new component's onMount)
+    if (scheduler.getCurrentSession() === ended) {
+      scheduler.setCurrentSession(null);
     }
+  }
 
-    // End the review session
-    if (sessionId) {
-      await scheduler.endReviewSession(sessionId);
-      // Only clear current session if it's still ours (avoids race with new component's onMount)
-      if (scheduler.getCurrentSession() === sessionId) {
-        scheduler.setCurrentSession(null);
-      }
-    }
-
+  const endReview = async () => {
+    if (reviewFinished) return;
+    await closeRound();
     handleComplete({
-      reason: "end-review",
+      reason: cramMode ? "cram-complete" : "end-review",
       reviewed: sessionProgress ? sessionProgress.doneUnique : reviewedCount,
     });
     reviewFinished = true;
   };
+
+  /** The round ended on its own: report it, or close when nothing was rated. */
+  async function finishSession(timeUp: boolean) {
+    if (reviewFinished || report) return;
+    if (sessionLog.size === 0) {
+      await endReview();
+      return;
+    }
+    isLoading = true;
+    try {
+      tts?.stop();
+      showScratchpad = false;
+      actionsMenuOpen = false;
+      const elapsed = Date.now() - roundStartTime;
+      const roundMs = settings.review.sessionDuration * 60 * 1000;
+      let stillDue = 0;
+      if (!cramMode && timeUp) {
+        const remaining = await nextScheduledCard();
+        stillDue = remaining ? Math.max(1, cardsRemaining) : 0;
+      }
+      await closeRound();
+      canUndo = false;
+      reportStillDue = stillDue;
+      report = buildSessionReport(
+        sessionLog.answers(),
+        cramMode ? "cram" : stillDue > 0 ? "time-up" : "complete",
+        timeUp && !cramMode ? Math.min(elapsed, roundMs) : elapsed
+      );
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  function resetRound() {
+    report = null;
+    reportStillDue = 0;
+    sessionLog.clear();
+    reviewedCount = 0;
+    sessionProgress = null;
+    currentCard = null;
+    resetClozeGroup();
+  }
+
+  async function startAnotherRound() {
+    if (isLoading) return;
+    isLoading = true;
+    try {
+      resetRound();
+      if (cramMode) await startCramRound();
+      else await startReviewRound();
+    } catch (error) {
+      console.error("Error starting another round:", error);
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  // The cards just reviewed become a cram run of their own.
+  async function cramReportedCards() {
+    if (isLoading) return;
+    const cards = sessionLog.cards();
+    if (cards.length === 0) return;
+    isLoading = true;
+    try {
+      resetRound();
+      cramMode = true;
+      allCards = cards;
+      cramOnly = cards.map((card) => card.id);
+      await startCramRound();
+    } catch (error) {
+      console.error("Error starting cram:", error);
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  function openReportedCard(card: Flashcard) {
+    if (onNavigateToSource) void onNavigateToSource(card);
+  }
 
   function startSessionTimer() {
     const sessionDurationMs = settings.review.sessionDuration * 60 * 1000; // Convert minutes to milliseconds
@@ -1637,9 +1739,9 @@
       const elapsed = Date.now() - sessionStartTime;
       sessionTimeRemaining = Math.max(0, sessionDurationMs - elapsed);
 
-      // Auto-close when time is up
-      if (sessionTimeRemaining <= 0) {
-        endReview();
+      // A rating in flight finishes first; the next tick ends the round.
+      if (sessionTimeRemaining <= 0 && !isLoading) {
+        void finishSession(true);
       }
     }, 1000);
   }
@@ -1754,7 +1856,10 @@
             <span class="decks-session-sep" aria-hidden="true">·</span>
             <span>{currentCard ? r.moreCardsAvailable : r.sessionComplete}</span>
           {/if}
-          {#if !cramMode}
+          {#if report && !cramMode}
+            <span class="decks-session-sep" aria-hidden="true">·</span>
+            <span>{report.kind === "time-up" ? r.timeUp : r.sessionComplete}</span>
+          {:else if !cramMode}
             <span class="decks-session-sep" aria-hidden="true">·</span>
             <span class="decks-timer-value" class:decks-timer-warning={sessionTimeRemaining < 60000}
               >{I18n.format(r.timeLeft, { time: timeRemainingDisplay })}</span
@@ -1814,7 +1919,19 @@
     </div>
   {/if}
 
-  {#if currentCard}
+  {#if report}
+    <ReviewSessionReport
+      bind:this={reportView}
+      {report}
+      stillDue={reportStillDue}
+      roundMinutes={settings.review.sessionDuration}
+      busy={isLoading}
+      onAnotherRound={() => void startAnotherRound()}
+      onCram={() => void cramReportedCards()}
+      onClose={() => void endReview()}
+      onOpenCard={openReportedCard}
+    />
+  {:else if currentCard}
     <div
       class="decks-card-content"
       class:decks-scratchpad-covered={showScratchpad}

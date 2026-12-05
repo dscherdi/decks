@@ -316,10 +316,10 @@ export class FlashcardReviewView extends ItemView {
         // Deliberately no per-rating stats refresh (see reviewFlashcard).
         onCardReviewed: undefined,
         // eslint-disable-next-line @typescript-eslint/require-await -- callback typed Promise<void> by the component contract; stats refresh now lives in onClose
-        onComplete: async (_event: CompleteEventDetail) => {
+        onComplete: async (event: CompleteEventDetail) => {
           if (generation !== this.mountGeneration) return;
 
-          if (this.browseMode) {
+          if (this.browseMode || event.reason === "cram-complete") {
             this.leaf.detach();
             return;
           }
