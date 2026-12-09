@@ -1,4 +1,5 @@
 import {
+  ALL_SCOPE,
   MATURITY_LEVEL_DAYS,
   limitDeckStatRows,
   newCardLimit,
@@ -9,7 +10,9 @@ import {
   type ForecastData,
   type MaturityLevel,
   type NewCardPlan,
+  type ScopeNode,
   type StatisticsService,
+  scopeDeckIds,
 } from "@decks/core";
 import type { IDatabaseService } from "../../database/DatabaseFactory";
 import type { DecksSettings } from "../../settings";
@@ -21,7 +24,6 @@ type Result<K extends keyof StatisticsService> = StatisticsService[K] extends (.
 
 export type ScreenResult = Result<"getStatisticsScreen">;
 export type RatingsByDate = ScreenResult["byRating"];
-export type DeckOption = Result<"getAvailableDecksAndTags">["decks"][number];
 
 /** Today's offer: due and new cards within each deck's daily limits, under the global cap. */
 export interface TodayLoad {
@@ -33,8 +35,8 @@ export interface TodayLoad {
 export interface StatisticsRead {
   now: Date;
   span: DaySpan;
-  decks: DeckOption[];
-  tags: string[];
+  /** What the picker browses; the scope's decks are read from it. */
+  tree: ScopeNode;
   deckIds: string[];
   screen: ScreenResult;
   knowledge: Result<"getKnowledgeOverTime">;
@@ -76,8 +78,8 @@ export async function readStatistics(
   stale: () => boolean
 ): Promise<StatisticsRead | null> {
   const now = new Date();
-  const available = await stats.getAvailableDecksAndTags();
-  const deckIds = stats.getDeckIdsFromFilter(scope, available.decks);
+  const tree = await stats.getScopeTree();
+  const deckIds = scopeDeckIds(tree, scope);
   // All time reaches back to the first review, which the knowledge walk finds first.
   const named = timeframe === "all" ? null : rangeOf(spanOf(timeframe, now, picked, null), now);
   const knowledge = await stats.getKnowledgeOverTime(deckIds, named ?? { start: null, end: now }, now);
@@ -107,8 +109,7 @@ export async function readStatistics(
   return {
     now,
     span,
-    decks: available.decks,
-    tags: available.tags,
+    tree,
     deckIds,
     screen,
     knowledge,
@@ -250,9 +251,9 @@ export const LEECH_RULES: FilterRule[] = [
   { field: "isSuspended", operator: "equals", value: "false" },
 ];
 
-/** The rule that keeps the card browser to the statistics' scope; none for all decks. */
-export function scopeRules(scope: string): FilterRule[] {
-  if (scope.startsWith("deck:")) return [{ field: "deckId", operator: "equals", value: scope.slice("deck:".length) }];
-  if (scope.startsWith("tag:")) return [{ field: "deckTag", operator: "equals", value: scope.slice("tag:".length) }];
-  return [];
+/** The rule that keeps the card browser to the statistics' decks; none for all decks. */
+export function scopeRules(scope: string, deckIds: readonly string[]): FilterRule[] {
+  if (scope === ALL_SCOPE) return [];
+  if (deckIds.length === 1) return [{ field: "deckId", operator: "equals", value: deckIds[0] }];
+  return [{ field: "deckId", operator: "in", value: deckIds.join(",") }];
 }

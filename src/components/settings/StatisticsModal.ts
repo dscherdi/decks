@@ -1,4 +1,4 @@
-import { Modal, App } from "obsidian";
+import { Modal, App, Scope } from "obsidian";
 import type { FilterDefinition, StatisticsService } from "@decks/core";
 import type { DecksSettings } from "../../settings";
 import type { IDatabaseService } from "../../database/DatabaseFactory";
@@ -18,6 +18,7 @@ export class StatisticsModal extends Modal {
     private readonly db: IDatabaseService,
     private readonly settings: DecksSettings,
     private readonly logger: Logger,
+    private readonly saveSettings: () => Promise<void>,
     private readonly deckFilter?: string,
     private readonly onOpenCards?: (filter: FilterDefinition) => void
   ) {
@@ -41,6 +42,12 @@ export class StatisticsModal extends Modal {
         settings: this.settings,
         logger: this.logger,
         deckFilter: this.deckFilter,
+        recentScopes: this.settings.ui.statisticsRecentScopes,
+        onRememberScopes: (recent: string[]) => {
+          this.settings.ui.statisticsRecentScopes = recent;
+          this.saveSettings().catch(console.error);
+        },
+        holdEscape: (onEscape: () => void) => this.holdEscape(onEscape),
         onClose: () => this.close(),
         // A card browser in a tab would open behind this modal.
         onOpenCards: openCards
@@ -52,6 +59,17 @@ export class StatisticsModal extends Modal {
         onPickDates: (initial, pick) => new StatisticsDatesModal(this.app, initial, pick).open(),
       },
     });
+  }
+
+  /** Escape goes to `onEscape` instead of closing the dialog, until the returned release is called. */
+  private holdEscape(onEscape: () => void): () => void {
+    const scope = new Scope(this.scope);
+    scope.register([], "Escape", () => {
+      onEscape();
+      return false;
+    });
+    this.app.keymap.pushScope(scope);
+    return () => this.app.keymap.popScope(scope);
   }
 
   onClose() {

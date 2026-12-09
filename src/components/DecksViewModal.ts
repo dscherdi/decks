@@ -233,7 +233,7 @@ export class DecksViewModal extends Modal {
         examCapable,
         customDeckService: this.customDeckService,
         onRefresh: () => this.refresh(),
-        openStatisticsModal: () => this.openStatisticsModal(),
+        openStatisticsModal: (scope?: string) => this.openStatisticsModal(scope),
         openProfilesManagerModal: () => this.openProfilesManagerModal(),
         openDeckConfigModal: (deck: DeckWithProfile) =>
           this.openDeckConfigModal(deck),
@@ -427,14 +427,15 @@ export class DecksViewModal extends Modal {
     }
   }
 
-  private openStatisticsModal(): void {
+  private openStatisticsModal(deckFilter?: string): void {
     const modal = new StatisticsModal(
       this.app,
       this.statisticsService,
       this.db,
       this.settings,
       this.logger,
-      undefined,
+      this.saveSettings,
+      deckFilter,
       (filter) => this.presentFlashcardManager(undefined, filter)
     );
     this.openWithReturn(modal);

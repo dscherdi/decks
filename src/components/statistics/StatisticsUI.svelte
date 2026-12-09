@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
   import {
+    ALL_SCOPE,
     HELD_LEVELS,
     I18n,
     MATURITY_LEVELS,
@@ -13,8 +14,12 @@
     type HeldLevel,
     type KnowledgePoint,
     type MaturityLevel,
+    deckNamesOf,
+    findScope,
+    rememberScope,
   } from "@decks/core";
   import DocInfoButton from "../DocInfoButton.svelte";
+  import ScopePicker from "./ScopePicker.svelte";
   import KnowledgeChart from "./KnowledgeChart.svelte";
   import YearHeatmap from "./YearHeatmap.svelte";
   import Sentence from "./Sentence.svelte";
@@ -47,13 +52,29 @@
     settings: DecksSettings;
     logger: Logger;
     deckFilter?: string;
+    /** Latest picks first; the picker lists them on its first level. */
+    recentScopes?: string[];
+    onRememberScopes?: (recent: string[]) => void;
+    /** Routes Escape to the scope picker while it is open; returns the release. */
+    holdEscape?: (onEscape: () => void) => () => void;
     onClose?: () => void;
     onOpenCards?: (filter: FilterDefinition) => void;
     onPickDates: (initial: DaySpan, pick: (span: DaySpan) => void) => void;
   }
 
-  const { statisticsService, db, settings, logger, deckFilter = "", onClose, onOpenCards, onPickDates }: Props =
-    $props();
+  const {
+    statisticsService,
+    db,
+    settings,
+    logger,
+    deckFilter = "",
+    recentScopes = [],
+    onRememberScopes,
+    holdEscape,
+    onClose,
+    onOpenCards,
+    onPickDates,
+  }: Props = $props();
 
   const t = I18n.t;
   const s = t.statistics.screen;
@@ -75,7 +96,8 @@
   /** Below this width the statistics read as sentences that open their charts. */
   const WIDE_FROM = 720;
 
-  let scope = $state(untrack(() => (deckFilter !== "" ? deckFilter : "all")));
+  let scope = $state(untrack(() => (deckFilter !== "" ? deckFilter : ALL_SCOPE)));
+  let recent = $state(untrack(() => [...recentScopes]));
   let timeframe = $state<Timeframe>("3months");
   let picked = $state<DaySpan | null>(null);
   let forecastWindow = $state<ForecastWindow>(7);
@@ -104,6 +126,11 @@
     try {
       const next = await readStatistics(statisticsService, db, settings, scopeValue, tf, chosen, () => token !== loadToken);
       if (!next || token !== loadToken) return;
+      // A deck, folder or tag that no longer exists falls back to every deck.
+      if (findScope(next.tree, scopeValue) === null) {
+        scope = ALL_SCOPE;
+        return;
+      }
       read = next;
       loadedScope = scopeValue;
       more = null;
@@ -135,7 +162,14 @@
   }
 
   function openCards(rules: FilterRule[]): void {
-    onOpenCards?.({ version: 1, logic: "AND", rules: [...scopeRules(loadedScope), ...rules] });
+    onOpenCards?.({ version: 1, logic: "AND", rules: [...scopeRules(loadedScope, read?.deckIds ?? []), ...rules] });
+  }
+
+  function pickScope(value: string): void {
+    const next = rememberScope(recent, value);
+    scope = value;
+    recent = next;
+    onRememberScopes?.(next);
   }
 
   /** A year's review counts: the load's own where they reach back to its first day, else read from that 1 January. */
@@ -385,7 +419,7 @@
 
   // ── Trouble ─────────────────────────────────────────────────────────────
 
-  const deckNames = $derived(new Map((read?.decks ?? []).map((deck) => [deck.id, deck.name])));
+  const deckNames = $derived(read ? deckNamesOf(read.tree) : new Map<string, string>());
   const trouble = $derived(read?.trouble ?? { total: 0, cards: [] });
   const plainFront = (front: string): string =>
     stripInlineMarkdown(stripAnchorTokens(front)).replace(/\s+/g, " ").trim();
@@ -549,23 +583,9 @@
       <DocInfoButton path="organizing/statistics" />
     </div>
     <div class="decks-stats-controls">
-      <select class="dropdown decks-stats-scope" bind:value={scope} aria-label={t.statistics.scope}>
-        <option value="all">{t.statistics.allDecks}</option>
-        {#if (read?.tags.length ?? 0) > 0}
-          <optgroup label={t.deckList.tabTags}>
-            {#each read?.tags ?? [] as tag (tag)}
-              <option value={`tag:${tag}`}>{tag}</option>
-            {/each}
-          </optgroup>
-        {/if}
-        {#if (read?.decks.length ?? 0) > 0}
-          <optgroup label={t.views.decks}>
-            {#each read?.decks ?? [] as deck (deck.id)}
-              <option value={`deck:${deck.id}`}>{deck.name}</option>
-            {/each}
-          </optgroup>
-        {/if}
-      </select>
+      <div class="decks-stats-scope">
+        <ScopePicker tree={read?.tree ?? null} {scope} {recent} {holdEscape} onPick={pickScope} />
+      </div>
       <div class="decks-stats-chips" role="group" aria-label={t.statistics.timeframe}>
         {#each TIMEFRAMES as option (option.value)}
           <button
@@ -1087,7 +1107,8 @@
   }
 
   .decks-stats-scope {
-    max-width: 260px;
+    width: 340px;
+    max-width: 100%;
   }
 
   .decks-stats-chips {

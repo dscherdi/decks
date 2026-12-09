@@ -119,10 +119,11 @@ describe("statistics card filters", () => {
       makeCard({ id: "fine", lapses: 2 }),
       makeCard({ id: "other", deckId: "deck_2", lapses: 9 }),
     ];
-    const rules = [...scopeRules("tag:#bio"), ...LEECH_RULES];
+    const rules = [...scopeRules("tag:#bio", ["deck_1"]), ...LEECH_RULES];
     const matched = cards.filter((card) => evaluateFilter(card, { version: 1, logic: "AND", rules }, ctx));
     expect(matched.map((card) => card.id)).toEqual(["leech"]);
-    expect(scopeRules("deck:deck_2")).toEqual([{ field: "deckId", operator: "equals", value: "deck_2" }]);
-    expect(scopeRules("all")).toEqual([]);
+    expect(scopeRules("deck:deck_2", ["deck_2"])).toEqual([{ field: "deckId", operator: "equals", value: "deck_2" }]);
+    expect(scopeRules("folder:Bio", ["deck_1", "deck_2"])).toEqual([{ field: "deckId", operator: "in", value: "deck_1,deck_2" }]);
+    expect(scopeRules("all", ["deck_1", "deck_2"])).toEqual([]);
   });
 });

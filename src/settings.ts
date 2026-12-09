@@ -96,6 +96,8 @@ export interface DecksSettings {
     // Branch (section / folder / tag-folder) node ids the user has collapsed
     // in the unified deck tree. Synced across devices via data.json.
     collapsedDeckNodeIds: string[];
+    // Latest statistics scopes picked, newest first.
+    statisticsRecentScopes: string[];
     // Per-column widths (in pixels) for the flashcard manager table.
     // Empty object means use defaults from the grid template.
     managerColumnWidths: Record<string, number>;
@@ -247,6 +249,7 @@ export const DEFAULT_SETTINGS: DecksSettings = {
     deckListView: "tree",
     minDeckCardCount: 0,
     collapsedDeckNodeIds: [],
+    statisticsRecentScopes: [],
     managerColumnWidths: {},
     lastSeenVersion: "",
     showReleaseNotesOnUpdate: true,

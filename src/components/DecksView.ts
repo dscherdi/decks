@@ -234,7 +234,7 @@ export class DecksView extends ItemView {
         examCapable,
         customDeckService: this.customDeckService,
         onRefresh: () => this.refresh(),
-        openStatisticsModal: () => this.openStatisticsModal(),
+        openStatisticsModal: (scope?: string) => this.openStatisticsModal(scope),
         openProfilesManagerModal: () => this.openProfilesManagerModal(),
         openSrMigrationModal: () => this.openSrMigrationModal(),
         openAnkiImportModal: () => this.openAnkiImport?.(),
@@ -307,6 +307,7 @@ export class DecksView extends ItemView {
       this.db,
       this.settings,
       this.logger,
+      this.saveSettings,
       deckFilter,
       (filter) => this.openFlashcardManager(filter)
     ).open();

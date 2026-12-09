@@ -94,7 +94,7 @@ export interface DeckListPanelConstructor {
       app: App;
       onDeckClick: (deck: Deck) => void;
       onRefresh: () => Promise<void>;
-      openStatisticsModal: () => void;
+      openStatisticsModal: (scope?: string) => void;
     };
   }): DeckListPanelComponent;
 }

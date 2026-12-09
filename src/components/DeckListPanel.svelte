@@ -22,6 +22,7 @@
     directoryPackageIdFromPath,
     directoryPackageGroup,
     directoryPackageRefOfNode,
+    scopeOfTreeNode,
     directoryPackageLabel,
     directoryRecordRef,
     packageExamDeckId,
@@ -115,7 +116,7 @@
   export let app: App;
 
   export let onRefresh: () => Promise<void>;
-  export let openStatisticsModal: () => void;
+  export let openStatisticsModal: (scope?: string) => void;
   export let openProfilesManagerModal: () => void;
   export let openSrMigrationModal: () => void = () => {};
   export let openAnkiImportModal: () => void = () => {};
@@ -792,6 +793,7 @@
     if (groupExamEnabled && onExamDeckGroup) dropdown.appendChild(examOption);
     if (groupExamEnabled && onReviewDeckGroup) dropdown.appendChild(reviewOption);
     dropdown.appendChild(browseOption);
+    dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`tag:${group.tag}`)));
     if (onCramDeckGroup) dropdown.appendChild(cramOption);
     dropdown.appendChild(exportOption);
     dropdown.appendChild(configOption);
@@ -949,6 +951,7 @@
     if (deckExamEnabled && onExamDeck) dropdown.appendChild(examOption);
     if (deckExamEnabled && onReviewDeck) dropdown.appendChild(reviewOption);
     dropdown.appendChild(browseOption);
+    dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`deck:${deck.id}`)));
     if (onCramDeck) dropdown.appendChild(cramOption);
     // A directory deck has no note to open and is not the user's to re-export.
     const fromDirectory = isDirectoryDeckPath(deck.filepath);
@@ -1348,6 +1351,10 @@
     dropdown.appendChild(
       buildDropdownOption(t.deckList.browseAllCards, () => onBrowseDeckGroup(group)),
     );
+    const statsScope = scopeOfTreeNode(node);
+    if (statsScope) {
+      dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(statsScope)));
+    }
     if (onCramDeckGroup) {
       const cramOption = buildDropdownOption(t.deckList.cram, () =>
         onCramDeckGroup?.(group),
