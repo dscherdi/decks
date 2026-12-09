@@ -324,7 +324,7 @@
     const review = settings.review;
     const cap = review.hasGlobalReviewCap && review.globalReviewCapAmount > 0 ? review.globalReviewCapAmount : Infinity;
     const fresh = read?.fresh ?? [];
-    return dueAhead.map((count, day) => (day === 0 ? today.fresh : Math.min(fresh[day] ?? 0, Math.max(0, cap - count))));
+    return dueAhead.map((count, day) => (day === 0 ? Math.min(today.fresh, fresh[0] ?? 0) : Math.min(fresh[day] ?? 0, Math.max(0, cap - count))));
   });
   const dayKeys = $derived(read ? studyDayKeys(AHEAD_DAYS, read.now, nextDayStartsAt) : []);
 
@@ -1578,11 +1578,13 @@
   }
 
   /* Planned new cards are outlined: a plan, not cards already due. */
+  /* Dashes drawn as backgrounds: iOS WebKit drops the sides of a tall dashed border. */
   .decks-stats-seg-new {
-    box-sizing: border-box;
-    border: 1.5px dashed var(--color-blue);
-    border-bottom: none;
-    background: var(--background-primary);
+    background:
+      repeating-linear-gradient(90deg, var(--color-blue) 0 4px, transparent 4px 7px) top / 100% 1.5px no-repeat,
+      repeating-linear-gradient(180deg, var(--color-blue) 0 4px, transparent 4px 7px) left / 1.5px 100% no-repeat,
+      repeating-linear-gradient(180deg, var(--color-blue) 0 4px, transparent 4px 7px) right / 1.5px 100% no-repeat,
+      var(--background-primary);
   }
 
   /* An unlabelled column keeps the label's height, so every bar stands on the same line. */

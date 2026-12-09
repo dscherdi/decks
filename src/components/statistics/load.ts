@@ -1,6 +1,7 @@
 import {
   MATURITY_LEVEL_DAYS,
   limitDeckStatRows,
+  newCardLimit,
   planNewCards,
   studyDayStart,
   toLocalDateString,
@@ -177,7 +178,7 @@ export async function todayLoad(db: LoadDatabase, settings: DecksSettings, deckI
   return { due: cappedDue, fresh: Math.min(fresh, Math.max(0, remaining - cappedDue)) };
 }
 
-/** New cards planned on each of `days` study days from today: a deck's daily limit, else its recent pace. */
+/** New cards planned on each of `days` study days from today: a deck's recent pace, never above its daily limit. */
 export async function newCardsAhead(
   db: LoadDatabase,
   settings: DecksSettings,
@@ -199,11 +200,10 @@ export async function newCardsAhead(
   for (const row of raw) {
     const profile = profiles.get(row.deckId);
     if (!wanted.has(row.deckId) || !profile) continue;
-    const perDay = pace.get(row.deckId) ?? 0;
-    const limited = profile.hasNewCardsLimitEnabled && profile.newCardsPerDay >= 0;
-    const today = limited
-      ? (offered.get(row.deckId) ?? 0)
-      : Math.min(row.newCount, Math.max(0, Math.round(perDay) - (studiedToday.get(row.deckId) ?? 0)));
+    // The recent pace, never above the limit; a limited deck's offer already has today's learning taken off.
+    const perDay = Math.min(pace.get(row.deckId) ?? 0, newCardLimit(profile));
+    const available = Number.isFinite(newCardLimit(profile)) ? (offered.get(row.deckId) ?? 0) : row.newCount;
+    const today = Math.min(available, Math.max(0, Math.round(perDay) - (studiedToday.get(row.deckId) ?? 0)));
     if (out.length > 0) out[0] += today;
     plans.push({ remaining: row.newCount - today, profile, pace: perDay });
   }
