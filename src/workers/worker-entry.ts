@@ -28,6 +28,7 @@ import {
   ensureDirectoryTables,
   ensureAddedColumns,
   ensureKeptReviewSums,
+  foldDeckSpellings,
   importDpkgContent,
   DROP_DIRECTORY_PROFILES_SQL,
   materialiseChangedAnything,
@@ -513,12 +514,25 @@ class SimpleDatabaseWorker {
       this.mergeAppendOnly(remoteDb, "ai_source_concepts");
       this.mergeAppendOnly(remoteDb, "ai_source_extractions");
       this.mergeDirectory(remoteDb);
+      // A copy can bring back a deck under another spelling of its note's path.
+      this.foldSpellings();
 
       this.db.exec("COMMIT");
       self.postMessage({ type: "dbg", message: "Sync with disk completed" });
     } catch (err) {
       this.db.exec("ROLLBACK");
       throw err;
+    }
+  }
+
+  /** Moves decks stored under a non-NFC path onto their NFC deck; a failure leaves them for the next run. */
+  foldSpellings(): number {
+    if (!this.db) return 0;
+    try {
+      return foldDeckSpellings(this.db);
+    } catch (error) {
+      self.postMessage({ type: "dbg", message: `Deck paths not normalized: ${(error as Error).message}` });
+      return 0;
     }
   }
 
@@ -979,6 +993,8 @@ self.onmessage = async (event: MessageEvent<DatabaseWorkerMessage>) => {
           } catch (directoryError) {
             self.postMessage({ type: "dbg", message: `Directory decks not rebuilt: ${(directoryError as Error).message}` });
           }
+          const folded = worker.foldSpellings();
+          if (folded > 0) self.postMessage({ type: "dbg", message: `Moved ${folded} decks to their normalized paths` });
           self.postMessage({ type: "ready" });
           return;
         } else {

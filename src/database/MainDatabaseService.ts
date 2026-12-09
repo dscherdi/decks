@@ -14,6 +14,7 @@ import {
   ensureAddedColumns,
   ensureKeptReviewSums,
   FlashcardSynchronizer,
+  foldDeckSpellings,
   importDpkgContent,
   materialiseDirectoryDecks,
   mergeDirectoryTables,
@@ -132,6 +133,7 @@ export class MainDatabaseService extends BaseDatabaseService {
       }
       ensureAddedColumns(this.db);
       ensureKeptReviewSums(this.db);
+      this.foldSpellings();
 
       this.debugLog("MainDatabaseService initialized successfully");
     } catch (error) {
@@ -1241,6 +1243,7 @@ export class MainDatabaseService extends BaseDatabaseService {
       }
 
       this.mergeDirectoryFrom(diskBuffer);
+      this.foldSpellings();
 
       // Update our lastKnownModified to the disk file's timestamp
       if (stat) {
@@ -1249,6 +1252,16 @@ export class MainDatabaseService extends BaseDatabaseService {
     } catch (error) {
       console.error("Failed to sync with disk:", error);
       throw error;
+    }
+  }
+
+  // A failure leaves the decks for the next run.
+  private foldSpellings(): void {
+    if (!this.db) return;
+    try {
+      foldDeckSpellings(this.db);
+    } catch (error) {
+      this.debugLog("Deck paths not normalized:", error);
     }
   }
 
