@@ -84,28 +84,24 @@ describe("Statistics across the night the clocks go back", () => {
     expect(forecast.find((f) => f.date === day)?.dueCount).toBe(1);
   });
 
-  it("simulates one day per calendar day, starting just after midnight on the long day", async () => {
+  it("simulates one study day per calendar day across the long day", async () => {
+    // 00:30 is before the 04:00 rollover, so today's study day is the 24th.
     const now = new Date(2026, 9, 25, 0, 30);
     for (let i = 0; i < 4; i++) await reviewCardDue(`due-${i}`, new Date(2026, 9, 25 + i, 4));
 
-    const dates = (await stats.simulateMaturityProgression([deck.id], 4, now)).dailySnapshots.map(
-      (snapshot) => snapshot.date,
-    );
-    expect(dates.slice(0, 3)).toEqual(["2026-10-25", "2026-10-26", "2026-10-27"]);
+    const { days } = await stats.simulateStudy([deck.id], 4, now, 1);
+    expect(days.map((day) => day.date)).toEqual(["2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27"]);
+    expect(days[0].reviews).toBe(0);
+    for (const day of days.slice(1)) expect(day.reviews).toBeGreaterThanOrEqual(1);
   });
 
-  it("starts the simulation at now during the repeated hour", async () => {
-    // 01:30 UTC is 02:30 CET, the second time 02:30 comes round that night.
+  it("reviews a card due later in now's study day during the repeated hour", async () => {
+    // 01:30 UTC is 02:30 CET, the second time 02:30 comes round that night; 03:00 is still the 24th's study day.
     const now = new Date(Date.UTC(2026, 9, 25, 1, 30));
-    await db.createFlashcard(
-      DatabaseTestUtils.createTestFlashcard(deck.id, {
-        id: "new-due",
-        state: "new",
-        dueDate: new Date(now.getTime() - 30 * 60000).toISOString(),
-      })
-    );
+    await reviewCardDue("due-soon", new Date(Date.UTC(2026, 9, 25, 2, 0)));
 
-    const [first] = (await stats.simulateMaturityProgression([deck.id], 2, now)).dailySnapshots;
-    expect(first.newCards).toBe(0);
+    const [first] = (await stats.simulateStudy([deck.id], 2, now, 1)).days;
+    expect(first.date).toBe("2026-10-24");
+    expect(first.reviews).toBe(1);
   });
 });

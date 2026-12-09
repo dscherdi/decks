@@ -22,7 +22,7 @@
   import CardRetrievabilityChart from "./CardRetrievabilityChart.svelte";
   import ReviewIntervalsChart from "./ReviewIntervalsChart.svelte";
   import CardsAddedChart from "./CardsAddedChart.svelte";
-  import MaturityProgressionChart from "./MaturityProgressionChart.svelte";
+  import StudySimulationChart from "./StudySimulationChart.svelte";
   import { initChartTheme } from "./chartTheme";
   import {
     AHEAD_DAYS,
@@ -413,13 +413,17 @@
 
   async function loadMore(): Promise<void> {
     if (!read) return;
-    initChartTheme();
     const deckIds = read.deckIds;
-    more = {
-      stability: await statisticsService.getStabilityDistribution(deckIds),
-      hours: await statisticsService.getReviewsByHour(deckIds),
-      success: await statisticsService.getSuccessRatesByHour(deckIds),
-    };
+    try {
+      initChartTheme();
+      more = {
+        stability: await statisticsService.getStabilityDistribution(deckIds),
+        hours: await statisticsService.getReviewsByHour(deckIds),
+        success: await statisticsService.getSuccessRatesByHour(deckIds),
+      };
+    } catch (error) {
+      logger.error("[StatisticsUI] Error loading more charts:", error);
+    }
   }
 
   const STABILITY_BUCKETS = ["0-1d", "1-3d", "3-7d", "1-2w", "2-4w", "1-3m", "3-6m", "6m-1y", "1y+"] as const;
@@ -1014,7 +1018,7 @@
                     <CardsAddedChart {logger} {statisticsService} selectedDeckIds={read.deckIds} />
                   </div>
                   <div class="decks-stats-legacy-chart decks-stats-span">
-                    <MaturityProgressionChart {logger} {statisticsService} selectedDeckIds={read.deckIds} />
+                    <StudySimulationChart {logger} {statisticsService} selectedDeckIds={read.deckIds} />
                   </div>
                 </div>
               {/if}

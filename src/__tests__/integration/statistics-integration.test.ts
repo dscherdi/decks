@@ -917,646 +917,122 @@ describe("StatisticsService Integration Tests", () => {
     });
   });
 
-  describe("simulateMaturityProgression", () => {
-    it("should project card maturity over time", async () => {
-      // Create 5 new cards with staggered due dates (due in 1-5 days)
-      for (let i = 0; i < 5; i++) {
-        const futureDate = new Date(Date.now() + (i + 1) * 86400000); // Due in 1-5 days
-        const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: `card-new-${i}`,
-          front: `New Card ${i}`,
-          state: "new",
-          interval: 0,
-          dueDate: futureDate.toISOString(),
-        });
-        await db.createFlashcard(card);
-      }
+  describe("simulateStudy", () => {
+    const DAY = 86400000;
 
-      // Create 3 learning cards (interval < 21 days)
-      for (let i = 0; i < 3; i++) {
-        const futureDate = new Date(Date.now() + (i + 1) * 86400000);
-        const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: `card-learning-${i}`,
-          front: `Learning Card ${i}`,
-          state: "review",
-          dueDate: futureDate.toISOString(),
-          interval: 1440 * (i + 1),
-          stability: 5,
-          repetitions: 1,
-        });
-        await db.createFlashcard(card);
-      }
-
-      // Create 2 mature cards (interval >= 21 days)
-      for (let i = 0; i < 2; i++) {
-        const futureDate = new Date(Date.now() + (30 + i * 10) * 86400000);
-        const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: `card-mature-${i}`,
-          front: `Mature Card ${i}`,
-          state: "review",
-          dueDate: futureDate.toISOString(),
-          interval: 30240 + 1440 * i * 10,
-          stability: 50,
-          difficulty: 3,
-          repetitions: 5,
-        });
-        await db.createFlashcard(card);
-      }
-
-      const progression = await statsService.simulateMaturityProgression(
-        [testDeck.id],
-        90
-      );
-
-      expect(progression.dailySnapshots.length).toBeGreaterThan(0);
-
-      // First day should have all cards
-      const firstDay = progression.dailySnapshots[0];
-      expect(
-        firstDay.newCards + firstDay.learningCards + firstDay.matureCards
-      ).toBe(10);
-
-      // As days progress, new cards should decrease
-      let previousNewCount = firstDay.newCards;
-      let foundProgression = false;
-
-      for (
-        let i = 1;
-        i < Math.min(progression.dailySnapshots.length, 30);
-        i++
-      ) {
-        const day = progression.dailySnapshots[i];
-        // Total should remain constant
-        expect(day.newCards + day.learningCards + day.matureCards).toBe(10);
-
-        // New cards should decrease or stay same
-        expect(day.newCards).toBeLessThanOrEqual(previousNewCount);
-
-        if (day.newCards < previousNewCount) {
-          foundProgression = true;
-        }
-        previousNewCount = day.newCards;
-      }
-
-      expect(foundProgression).toBe(true);
+    it("returns no days for a deck without cards", async () => {
+      const simulation = await statsService.simulateStudy([testDeck.id], 30);
+      expect(simulation.days).toEqual([]);
     });
 
-    it("should stop early when all cards are mature", async () => {
-      // Create only mature cards with due dates far in the future
-      const futureDate = new Date(
-        Date.now() + 365 * 2 * 24 * 60 * 60 * 1000
-      ).toISOString(); // 2 years in future
-
-      for (let i = 0; i < 3; i++) {
-        const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: `card-mature-${i}`,
-          front: `Mature Card ${i}`,
-          state: "review",
-          interval: 100000, // Very long interval
-          stability: 200, // > 21 days = mature
-          difficulty: 3,
-          repetitions: 10,
-          dueDate: futureDate, // No reviews needed during simulation
-        });
-        await db.createFlashcard(card);
-      }
-
-      const progression = await statsService.simulateMaturityProgression(
-        [testDeck.id],
-        365
-      );
-
-      // Should stop early after 7+ idle days (all mature, no activity)
-      expect(progression.dailySnapshots.length).toBeLessThan(10);
-
-      const lastDay =
-        progression.dailySnapshots[progression.dailySnapshots.length - 1];
-      expect(lastDay.newCards).toBe(0);
-      expect(lastDay.learningCards).toBe(0);
-      expect(lastDay.matureCards).toBe(3);
-    });
-
-    it("should return empty array for empty deck", async () => {
-      const progression = await statsService.simulateMaturityProgression(
-        [testDeck.id],
-        90
-      );
-
-      expect(progression.dailySnapshots.length).toBe(0);
-    });
-
-    describe("FSRS Fidelity and Accuracy", () => {
-      it("should produce outcomes matching real Scheduler over multiple days", async () => {
-        // Create 10 cards with known FSRS state
-        const cards = [];
-        const now = new Date();
-
-        for (let i = 0; i < 10; i++) {
-          const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-            id: `card-${i}`,
-            front: `Card ${i}`,
-            state: i < 5 ? "new" : "review",
-            stability: i < 5 ? 1 : 5 + i,
-            difficulty: 5,
-            repetitions: i < 5 ? 0 : i - 4,
-            lapses: 0,
-            dueDate: now.toISOString(),
-            lastReviewed:
-              i < 5 ? null : new Date(now.getTime() - 86400000).toISOString(),
-          });
-          cards.push(card);
-          await db.createFlashcard(card);
-        }
-
-        // Add daily limits to ensure gradual progression
-        const profile = await db.getDefaultProfile();
-        if (profile) {
-          await db.updateProfile(profile.id, {
-            hasNewCardsLimitEnabled: true,
-            newCardsPerDay: 2, // Process 2 new cards per day
-          });
-        }
-
-        // Run simulation for 30 days
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          30
-        );
-
-        // Verify simulation produces expected behavior
-        expect(progression.dailySnapshots.length).toBeGreaterThan(0);
-        expect(progression.dailySnapshots.length).toBeLessThanOrEqual(30);
-
-        // First day should have all 10 cards
-        const firstDay = progression.dailySnapshots[0];
-        expect(
-          firstDay.newCards + firstDay.learningCards + firstDay.matureCards
-        ).toBe(10);
-
-        // Total should remain constant throughout
-        progression.dailySnapshots.forEach((day) => {
-          expect(day.newCards + day.learningCards + day.matureCards).toBe(10);
-        });
-
-        // New cards should decrease over time (as they get processed)
-        let foundDecreaseInNewCards = false;
-        for (let i = 1; i < progression.dailySnapshots.length; i++) {
-          if (
-            progression.dailySnapshots[i].newCards <
-            progression.dailySnapshots[i - 1].newCards
-          ) {
-            foundDecreaseInNewCards = true;
-            break;
-          }
-        }
-        expect(foundDecreaseInNewCards).toBe(true);
-
-        // Mature cards should increase over time
-        const lastDay =
-          progression.dailySnapshots[progression.dailySnapshots.length - 1];
-        expect(lastDay.matureCards).toBeGreaterThanOrEqual(
-          firstDay.matureCards
-        );
-      });
-
-      it("should use stability-based maturity classification (not interval)", async () => {
-        const now = new Date();
-
-        // Card 1: High stability (25 days), low interval (5 days) → should be MATURE
-        const card1 = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: "card-mature-by-stability",
-          front: "Mature by Stability",
-          state: "review",
-          stability: 25,
-          interval: 5 * 1440, // 5 days
-          difficulty: 5,
-          repetitions: 3,
-          dueDate: new Date(now.getTime() + 100000000).toISOString(), // Far future
-        });
-
-        // Card 2: Low stability (10 days), high interval (30 days) → should be LEARNING
-        const card2 = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: "card-learning-by-stability",
-          front: "Learning by Stability",
-          state: "review",
-          stability: 10,
-          interval: 30 * 1440, // 30 days
-          difficulty: 5,
-          repetitions: 3,
-          dueDate: new Date(now.getTime() + 100000000).toISOString(),
-        });
-
-        await db.createFlashcard(card1);
-        await db.createFlashcard(card2);
-
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          1
-        );
-
-        expect(progression.dailySnapshots).toHaveLength(1);
-        // Card 1 (stability=25) should be mature (≥21 days)
-        // Card 2 (stability=10) should be learning (<21 days)
-        expect(progression.dailySnapshots[0].matureCards).toBe(1);
-        expect(progression.dailySnapshots[0].learningCards).toBe(1);
-      });
-
-      it("should enforce daily new card limits correctly", async () => {
-        // Create 100 new cards
-        for (let i = 0; i < 100; i++) {
-          const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-            id: `card-${i}`,
-            front: `Card ${i}`,
+    async function addNewCards(count: number): Promise<void> {
+      for (let i = 0; i < count; i++) {
+        await db.createFlashcard(
+          DatabaseTestUtils.createTestFlashcard(testDeck.id, {
+            id: `card-new-${i}`,
+            front: `New Card ${i}`,
             state: "new",
             dueDate: new Date().toISOString(),
-          });
-          await db.createFlashcard(card);
-        }
-
-        // Update profile to limit new cards to 10/day
-        const profile = await db.getDefaultProfile();
-        if (profile) {
-          await db.updateProfile(profile.id, {
-            hasNewCardsLimitEnabled: true,
-            newCardsPerDay: 10,
-          });
-        }
-
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          20
+          })
         );
+      }
+    }
 
-        // Day 1: Should have 90 new cards remaining (100 - 10)
-        expect(progression.dailySnapshots[0].newCards).toBe(90);
-
-        // By day 10, all 100 cards should be processed (100 / 10 = 10 days)
-        const day10 = progression.dailySnapshots[9];
-        expect(day10.newCards).toBe(0);
-        expect(day10.learningCards + day10.matureCards).toBe(100);
-      });
-
-      it("should enforce daily review card limits correctly", async () => {
-        const now = new Date();
-
-        // Create 50 review cards (all due now)
-        for (let i = 0; i < 50; i++) {
-          const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-            id: `card-${i}`,
-            front: `Card ${i}`,
+    it("learns new cards at the deck's recent pace, never above its limit", async () => {
+      await addNewCards(10);
+      // 90 cards first studied over the last 30 days: a pace of 3 a day.
+      for (let i = 0; i < 90; i++) {
+        await db.createFlashcard(
+          DatabaseTestUtils.createTestFlashcard(testDeck.id, {
+            id: `card-studied-${i}`,
+            front: `Studied Card ${i}`,
             state: "review",
-            stability: 5,
+            stability: 300,
             difficulty: 5,
-            repetitions: 1,
-            dueDate: now.toISOString(),
-          });
-          await db.createFlashcard(card);
-        }
-
-        // Update profile to limit reviews to 5/day
-        const profile = await db.getDefaultProfile();
-        if (profile) {
-          await db.updateProfile(profile.id, {
-            hasReviewCardsLimitEnabled: true,
-            reviewCardsPerDay: 5,
-          });
-        }
-
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          15
+            lastReviewed: new Date(Date.now() - (1 + (i % 29)) * DAY).toISOString(),
+            dueDate: new Date(Date.now() + 300 * DAY).toISOString(),
+          })
         );
-
-        // Simulation should take approximately 10 days to process 50 cards at 5/day
-        expect(progression.dailySnapshots.length).toBeGreaterThanOrEqual(10);
-      });
-
-      it("should handle unlimited daily limits (Infinity)", async () => {
-        // Create 200 new cards
-        for (let i = 0; i < 200; i++) {
-          const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-            id: `card-${i}`,
-            front: `Card ${i}`,
-            state: "new",
-            dueDate: new Date().toISOString(),
-          });
-          await db.createFlashcard(card);
-        }
-
-        // Ensure profile has no limits (unlimited)
-        const profile = await db.getDefaultProfile();
-        if (profile) {
-          await db.updateProfile(profile.id, {
-            hasNewCardsLimitEnabled: false,
-          });
-        }
-
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          5
+        await db.createReviewLog(
+          DatabaseTestUtils.createTestReviewLog(`card-studied-${i}`, {
+            id: `log-studied-${i}`,
+            oldState: "new",
+            reviewedAt: new Date(Date.now() - (1 + (i % 29)) * DAY).toISOString(),
+          })
         );
+      }
+      const profile = await db.getDefaultProfile();
+      if (profile) await db.updateProfile(profile.id, { hasNewCardsLimitEnabled: true, newCardsPerDay: 2 });
 
-        // With unlimited, cards should be processed quickly (within FSRS scheduling constraints)
-        // Day 1 should process many cards (not artificially limited)
-        expect(progression.dailySnapshots[0].newCards).toBeLessThan(200);
-        expect(
-          progression.dailySnapshots[0].learningCards +
-            progression.dailySnapshots[0].matureCards
-        ).toBeGreaterThan(0);
-      });
+      const simulation = await statsService.simulateStudy([testDeck.id], 10);
+      expect(simulation.days).toHaveLength(10);
+      expect(simulation.newCards).toBe(10);
+      expect(simulation.days.map((day) => day.learned)).toEqual([2, 2, 2, 2, 2, 0, 0, 0, 0, 0]);
+    });
 
-      it("should verify maturity boundary at 21 days stability", async () => {
-        const now = new Date();
+    it("learns nothing new in a deck that wasn't studied lately, whatever its limit", async () => {
+      await addNewCards(10);
+      const profile = await db.getDefaultProfile();
+      if (profile) await db.updateProfile(profile.id, { hasNewCardsLimitEnabled: true, newCardsPerDay: 20 });
 
-        // Card just below threshold
-        const cardBelow = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: "card-20.9",
-          front: "Below Threshold",
-          state: "review",
-          stability: 20.9,
-          difficulty: 5,
-          repetitions: 3,
-          dueDate: new Date(now.getTime() + 100000000).toISOString(),
-        });
+      const simulation = await statsService.simulateStudy([testDeck.id], 10);
+      expect(simulation.days.every((day) => day.learned === 0)).toBe(true);
+    });
 
-        // Card exactly at threshold
-        const cardBoundary = DatabaseTestUtils.createTestFlashcard(
-          testDeck.id,
-          {
-            id: "card-21.0",
-            front: "At Threshold",
+    it("leaves due cards over the review limit waiting", async () => {
+      for (let i = 0; i < 10; i++) {
+        await db.createFlashcard(
+          DatabaseTestUtils.createTestFlashcard(testDeck.id, {
+            id: `card-due-${i}`,
+            front: `Due Card ${i}`,
             state: "review",
-            stability: 21.0,
+            stability: 40,
             difficulty: 5,
             repetitions: 3,
-            dueDate: new Date(now.getTime() + 100000000).toISOString(),
-          }
+            lastReviewed: new Date(Date.now() - 41 * DAY).toISOString(),
+            dueDate: new Date(Date.now() - DAY).toISOString(),
+          })
         );
+      }
+      const profile = await db.getDefaultProfile();
+      if (profile) await db.updateProfile(profile.id, { hasReviewCardsLimitEnabled: true, reviewCardsPerDay: 4 });
 
-        // Card above threshold
-        const cardAbove = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: "card-21.1",
-          front: "Above Threshold",
-          state: "review",
-          stability: 21.1,
-          difficulty: 5,
-          repetitions: 3,
-          dueDate: new Date(now.getTime() + 100000000).toISOString(),
-        });
-
-        await db.createFlashcard(cardBelow);
-        await db.createFlashcard(cardBoundary);
-        await db.createFlashcard(cardAbove);
-
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          1
-        );
-
-        expect(progression.dailySnapshots).toHaveLength(1);
-        // 20.9 < 21 → learning
-        expect(progression.dailySnapshots[0].learningCards).toBe(1);
-        // 21.0 ≥ 21 and 21.1 ≥ 21 → mature (boundary is inclusive)
-        expect(progression.dailySnapshots[0].matureCards).toBe(2);
-      });
-
-      it("should exit early when all cards mature with 7 idle days", async () => {
-        const now = new Date();
-
-        // Create 5 cards with high stability (all mature)
-        // Due date far in future so they won't be processed during simulation
-        for (let i = 0; i < 5; i++) {
-          const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-            id: `card-${i}`,
-            front: `Card ${i}`,
-            state: "review",
-            stability: 50,
-            difficulty: 3,
-            repetitions: 10,
-            dueDate: new Date(now.getTime() + 100 * 86400000).toISOString(), // Due 100 days in future
-          });
-          await db.createFlashcard(card);
-        }
-
-        // Run simulation with maxDays = 100
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          100
-        );
-
-        // Should exit early (way before 100 days) due to idle threshold
-        // No cards are due during the simulation, so should exit after MAX_IDLE_DAYS (7 days)
-        expect(progression.dailySnapshots.length).toBeLessThan(100);
-        // Should exit after approximately 7 idle days (MAX_IDLE_DAYS) + 1 for initial snapshot
-        expect(progression.dailySnapshots.length).toBeLessThan(20);
-
-        // All days should show all cards as mature
-        const finalDay =
-          progression.dailySnapshots[progression.dailySnapshots.length - 1];
-        expect(finalDay.newCards).toBe(0);
-        expect(finalDay.learningCards).toBe(0);
-        expect(finalDay.matureCards).toBe(5);
-      });
-
-      it("should handle mixed due dates with priority queue", async () => {
-        const now = new Date();
-
-        // Create cards with different due dates
-        const cardPast = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: "card-past",
-          front: "Past Due",
-          state: "review",
-          stability: 5,
-          difficulty: 5,
-          repetitions: 1,
-          dueDate: new Date(now.getTime() - 86400000 * 3).toISOString(), // 3 days ago
-        });
-
-        const cardToday = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: "card-today",
-          front: "Due Today",
-          state: "review",
-          stability: 5,
-          difficulty: 5,
-          repetitions: 1,
-          dueDate: now.toISOString(),
-        });
-
-        const cardTomorrow = DatabaseTestUtils.createTestFlashcard(
-          testDeck.id,
-          {
-            id: "card-tomorrow",
-            front: "Due Tomorrow",
-            state: "review",
-            stability: 5,
-            difficulty: 5,
-            repetitions: 1,
-            dueDate: new Date(now.getTime() + 86400000).toISOString(),
-          }
-        );
-
-        const cardFuture = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: "card-future",
-          front: "Due in 5 days",
-          state: "review",
-          stability: 5,
-          difficulty: 5,
-          repetitions: 1,
-          dueDate: new Date(now.getTime() + 86400000 * 5).toISOString(),
-        });
-
-        await db.createFlashcard(cardPast);
-        await db.createFlashcard(cardToday);
-        await db.createFlashcard(cardTomorrow);
-        await db.createFlashcard(cardFuture);
-
-        // Set limit to 1 card/day to force priority queue behavior
-        const profile = await db.getDefaultProfile();
-        if (profile) {
-          await db.updateProfile(profile.id, {
-            hasReviewCardsLimitEnabled: true,
-            reviewCardsPerDay: 1,
-          });
-        }
-
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          10
-        );
-
-        // Verify simulation processes cards (priority queue is working)
-        expect(progression).toBeDefined();
-        expect(progression.dailySnapshots.length).toBeGreaterThan(0);
-
-        // Cards should be processed in due date order (implicit in sorting logic)
-        // The past due cards should be handled first
-      });
-
-      it("should handle invalid stability values gracefully", async () => {
-        // Create cards with edge case stability values
-        const cardNegative = DatabaseTestUtils.createTestFlashcard(
-          testDeck.id,
-          {
-            id: "card-negative",
-            front: "Negative Stability",
-            state: "new",
-            stability: -5,
-          }
-        );
-
-        const cardZero = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-          id: "card-zero",
-          front: "Zero Stability",
-          state: "new",
-          stability: 0,
-        });
-
-        await db.createFlashcard(cardNegative);
-        await db.createFlashcard(cardZero);
-
-        // Should not crash with invalid stability values
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          1
-        );
-
-        // Verify simulation completes without crashing
-        expect(progression).toBeDefined();
-        expect(progression.dailySnapshots.length).toBeGreaterThan(0);
-
-        // Cards should be handled with default stability (1)
-        const firstDay = progression.dailySnapshots[0];
-        expect(
-          firstDay.newCards + firstDay.learningCards + firstDay.matureCards
-        ).toBe(2);
-      });
+      const simulation = await statsService.simulateStudy([testDeck.id], 5);
+      expect(simulation.days[0].reviews).toBe(4);
+      expect(simulation.days[0].backlog).toBe(6);
+      expect(simulation.days[2].backlog).toBe(0);
     });
 
-    describe("Performance and Large Deck Tests", () => {
-      it("should handle large deck simulation efficiently", async () => {
-        jest.setTimeout(10000); // 10 second timeout
+    it("counts a card that isn't due yet as remembered, and leaves suspended cards out", async () => {
+      await db.createFlashcard(
+        DatabaseTestUtils.createTestFlashcard(testDeck.id, {
+          id: "card-later",
+          front: "Later",
+          state: "review",
+          stability: 200,
+          difficulty: 3,
+          repetitions: 6,
+          lastReviewed: new Date(Date.now() - DAY).toISOString(),
+          dueDate: new Date(Date.now() + 150 * DAY).toISOString(),
+        })
+      );
+      await db.createFlashcard(
+        DatabaseTestUtils.createTestFlashcard(testDeck.id, {
+          id: "card-suspended",
+          front: "Suspended",
+          state: "review",
+          stability: 200,
+          difficulty: 3,
+          dueDate: new Date(Date.now() - DAY).toISOString(),
+        })
+      );
+      await db.updateFlashcard("card-suspended", { suspendedAt: new Date().toISOString() });
 
-        // Create 1,000 cards (reduced from 10k for integration test speed)
-        for (let i = 0; i < 1000; i++) {
-          const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-            id: `card-${i}`,
-            front: `Card ${i}`,
-            state: "new",
-          });
-          await db.createFlashcard(card);
-        }
-
-        const profile = await db.getDefaultProfile();
-        if (profile) {
-          await db.updateProfile(profile.id, {
-            hasNewCardsLimitEnabled: true,
-            newCardsPerDay: 50,
-          });
-        }
-
-        const startTime = Date.now();
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id],
-          90
-        );
-        const elapsedTime = Date.now() - startTime;
-
-        // Should complete in reasonable time (<5 seconds for 1000 cards)
-        expect(elapsedTime).toBeLessThan(5000);
-        expect(progression.dailySnapshots.length).toBeGreaterThan(0);
-        expect(progression.dailySnapshots.length).toBeLessThanOrEqual(90);
-      });
-
-      it("should handle multi-deck aggregation efficiently", async () => {
-        jest.setTimeout(10000);
-
-        // Create 3 decks with 200 cards each
-        const deck2 = DatabaseTestUtils.createTestDeck({
-          id: "deck-2",
-          name: "Deck 2",
-          filepath: "/test/deck2.md",
-          tag: "#deck2",
-        });
-        const deck3 = DatabaseTestUtils.createTestDeck({
-          id: "deck-3",
-          name: "Deck 3",
-          filepath: "/test/deck3.md",
-          tag: "#deck3",
-        });
-
-        await db.createDeck(deck2);
-        await db.createDeck(deck3);
-
-        const decks = [testDeck, deck2, deck3];
-
-        for (const deck of decks) {
-          for (let i = 0; i < 200; i++) {
-            const card = DatabaseTestUtils.createTestFlashcard(deck.id, {
-              id: `${deck.id}-card-${i}`,
-              front: `${deck.name} Card ${i}`,
-              state: "new",
-            });
-            await db.createFlashcard(card);
-          }
-        }
-
-        const startTime = Date.now();
-        const progression = await statsService.simulateMaturityProgression(
-          [testDeck.id, deck2.id, deck3.id],
-          30
-        );
-        const elapsedTime = Date.now() - startTime;
-
-        // Should complete efficiently (<3 seconds for 600 cards)
-        expect(elapsedTime).toBeLessThan(3000);
-        expect(progression.dailySnapshots.length).toBeGreaterThan(0);
-
-        // Should aggregate all 600 cards
-        const firstDay = progression.dailySnapshots[0];
-        expect(
-          firstDay.newCards + firstDay.learningCards + firstDay.matureCards
-        ).toBe(600);
-      });
+      const simulation = await statsService.simulateStudy([testDeck.id], 30);
+      expect(simulation.totalCards).toBe(1);
+      expect(simulation.days.every((day) => day.reviews === 0)).toBe(true);
+      expect(simulation.days[0].remembered).toBeGreaterThan(0.95);
+      expect(simulation.days[29].remembered).toBeLessThan(simulation.days[0].remembered);
     });
   });
 

@@ -1,4 +1,4 @@
-import { Chart } from "chart.js";
+import { Chart, Tooltip } from "chart.js";
 
 export const PALETTE = {
   blue: "--color-blue",
@@ -88,14 +88,15 @@ export function interpolateColor(
 
 export function initChartTheme(): void {
   if (initialized) return;
-  initialized = true;
-
+  // The tooltip's defaults exist only once its plugin is registered, and no chart may have mounted yet.
+  Chart.register(Tooltip);
   const fontFamily = readVar("--font-interface");
   if (fontFamily) {
     Chart.defaults.font.family = fontFamily;
   }
   Chart.defaults.color = getObsidianColor("--text-muted");
   Chart.defaults.plugins.tooltip.animation = false;
+  initialized = true;
 }
 
 export function getCategoryXAxis() {
