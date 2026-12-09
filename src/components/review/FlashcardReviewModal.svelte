@@ -450,12 +450,12 @@
     revealed: boolean
   ): string {
     const isSelected = (selected[item] ?? []).includes(fileIndex);
-    if (!revealed) return isSelected ? "selected" : "";
+    if (!revealed) return isSelected ? "decks-exam-option-selected" : "";
     const entry = mcqItems[item];
     const correct = entry?.kind === "choice" && entry.options[fileIndex]?.correct === true;
-    if (isSelected && correct) return "chosen-correct";
-    if (isSelected && !correct) return "chosen-wrong";
-    if (!isSelected && correct) return "missed-correct";
+    if (isSelected && correct) return "decks-exam-option-chosen-correct";
+    if (isSelected && !correct) return "decks-exam-option-chosen-wrong";
+    if (!isSelected && correct) return "decks-exam-option-missed-correct";
     return "";
   }
 
@@ -2193,13 +2193,17 @@
                         <button
                           class="decks-exam-option {mcqOptionState(itemIndex, fileIndex, mcqSelected, showAnswer)}"
                           type="button"
+                          aria-pressed={(mcqSelected[itemIndex] ?? []).includes(fileIndex)}
                           on:click={() => toggleMcqOption(itemIndex, fileIndex)}
                         >
-                          <span class="decks-exam-option-prefix">{displayPosition + 1})</span>
-                          <span
-                            class="decks-exam-option-text markdown-rendered"
-                            use:mcqRenderInto={item.options[fileIndex].text}
-                          ></span>
+                          <span class="decks-exam-option-mark" aria-hidden="true"></span>
+                          <span class="decks-exam-option-body">
+                            <span class="decks-exam-option-prefix">{displayPosition + 1})</span>
+                            <span
+                              class="decks-exam-option-text markdown-rendered"
+                              use:mcqRenderInto={item.options[fileIndex].text}
+                            ></span>
+                          </span>
                         </button>
                       {/each}
                     {:else if item.kind === "cloze"}

@@ -539,11 +539,11 @@
     isRevealed: boolean
   ): string {
     const isSelected = selected.includes(fileIndex);
-    if (!isRevealed || !verdict) return isSelected ? "selected" : "";
+    if (!isRevealed || !verdict) return isSelected ? "decks-exam-option-selected" : "";
     const correct = target.options?.[fileIndex]?.correct === true;
-    if (isSelected && correct) return "chosen-correct";
-    if (isSelected && !correct) return "chosen-wrong";
-    if (!isSelected && correct) return "missed-correct";
+    if (isSelected && correct) return "decks-exam-option-chosen-correct";
+    if (isSelected && !correct) return "decks-exam-option-chosen-wrong";
+    if (!isSelected && correct) return "decks-exam-option-missed-correct";
     return "";
   }
 
@@ -691,14 +691,18 @@
                         {#each order as fileIndex, displayPosition (fileIndex)}
                           <button
                             class="decks-exam-option {optionState(q, fileIndex, qOutcome, picked, qRevealed)}"
+                            aria-pressed={picked.includes(fileIndex)}
                             disabled={qLocked && !qRevealed}
                             on:click={() => toggleOptionAt(qi, fileIndex)}
                           >
-                            <span class="decks-exam-option-prefix">{optionPrefix(displayPosition)}</span>
-                            <span
-                              class="decks-exam-option-text markdown-rendered"
-                              use:renderBlock={q.options?.[fileIndex]?.text ?? ""}
-                            ></span>
+                            <span class="decks-exam-option-mark" aria-hidden="true"></span>
+                            <span class="decks-exam-option-body">
+                              <span class="decks-exam-option-prefix">{optionPrefix(displayPosition)}</span>
+                              <span
+                                class="decks-exam-option-text markdown-rendered"
+                                use:renderBlock={q.options?.[fileIndex]?.text ?? ""}
+                              ></span>
+                            </span>
                           </button>
                         {/each}
                       </div>

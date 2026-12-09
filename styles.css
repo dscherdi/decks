@@ -1510,10 +1510,11 @@ div.decks-card-content
   --callout-icon: lucide-book-open;
 }
 .decks-exam-option {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: baseline;
   justify-content: flex-start;
-  gap: var(--size-4-2);
   text-align: left;
   white-space: normal;
   height: auto;
@@ -1529,33 +1530,75 @@ div.decks-card-content
 .decks-exam-option:hover {
   background: var(--interactive-hover);
 }
-/* Rings are drawn inside: the scrolling exam body would clip anything outside the option. */
-.decks-exam-option.selected {
-  border-color: var(--interactive-accent);
-  background: var(--background-modifier-hover);
-  box-shadow: inset 0 0 0 1px var(--interactive-accent);
-}
 .decks-exam-option:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: -3px;
+  box-shadow: none;
 }
-.decks-exam-option.chosen-correct {
+/* Themes restyle buttons with selectors this file can't outrank, so layout and state marks sit on child spans. */
+.decks-exam-option-body {
+  display: flex;
+  align-items: baseline;
+  gap: var(--size-4-2);
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+}
+/* Rings are drawn inside: the scrolling exam body would clip anything outside the option. */
+.decks-exam-option-mark {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 2px solid transparent;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.decks-exam-option.decks-exam-option-selected {
+  background: var(--background-modifier-hover);
+}
+/* Fallbacks cover themes that leave the accent undefined until configured. */
+.decks-exam-option-selected .decks-exam-option-mark {
+  border-color: var(--interactive-accent, var(--text-normal));
+}
+.decks-exam-option.decks-exam-option-chosen-correct,
+.decks-exam-option.decks-exam-option-chosen-wrong,
+.decks-exam-option.decks-exam-option-missed-correct {
+  background: transparent;
+}
+.decks-exam-option-chosen-correct .decks-exam-option-mark {
   border-color: var(--color-green);
   background: rgba(var(--color-green-rgb), 0.15);
 }
-.decks-exam-option.chosen-wrong {
+.decks-exam-option-chosen-wrong .decks-exam-option-mark {
   border-color: var(--color-red);
   background: rgba(var(--color-red-rgb), 0.15);
 }
-.decks-exam-option.missed-correct {
+.decks-exam-option-missed-correct .decks-exam-option-mark {
   border-color: var(--color-green);
   border-style: dashed;
   background: rgba(var(--color-green-rgb), 0.15);
 }
 .decks-exam-option-prefix {
   flex: none;
+  padding: 0 0.3em;
+  margin: 0 -0.3em;
+  border-radius: var(--radius-s);
   font-weight: 600;
   color: var(--text-muted);
+}
+/* A filled label marks the chosen options without relying on the ring colour. */
+.decks-exam-option-selected .decks-exam-option-prefix {
+  background: var(--interactive-accent, var(--text-normal));
+  color: var(--text-on-accent, var(--background-primary));
+}
+.decks-exam-option-chosen-correct .decks-exam-option-prefix {
+  background: var(--color-green);
+  color: var(--text-on-accent, var(--background-primary));
+}
+.decks-exam-option-chosen-wrong .decks-exam-option-prefix {
+  background: var(--color-red);
+  color: var(--text-on-accent, var(--background-primary));
 }
 .decks-exam-option-text {
   min-width: 0;
