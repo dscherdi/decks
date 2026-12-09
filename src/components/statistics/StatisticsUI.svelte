@@ -16,6 +16,7 @@
     type MaturityLevel,
     deckNamesOf,
     findScope,
+    isCustomSelection,
     rememberScope,
   } from "@decks/core";
   import DocInfoButton from "../DocInfoButton.svelte";
@@ -161,6 +162,9 @@
     });
   }
 
+  // The card browser filters by deck; it cannot show a custom deck's cards alone.
+  const canOpenCards = $derived(!!onOpenCards && !!read && !isCustomSelection(read.selection));
+
   function openCards(rules: FilterRule[]): void {
     onOpenCards?.({ version: 1, logic: "AND", rules: [...scopeRules(loadedScope, read?.deckIds ?? []), ...rules] });
   }
@@ -180,7 +184,7 @@
     if (start >= shown.countsFrom) return shown.screen.activity;
     // A day more than the calendar count, so the window starts before the year's first midnight.
     const days = daysIn({ from: start, to: toLocalDateString(new Date()) }) + 1;
-    return statisticsService.getReviewCountsByDate(days, shown.deckIds);
+    return statisticsService.getReviewCountsByDate(days, shown.selection);
   }
 
   function toggle(key: string): void {
@@ -447,13 +451,13 @@
 
   async function loadMore(): Promise<void> {
     if (!read) return;
-    const deckIds = read.deckIds;
+    const chosen = read.selection;
     try {
       initChartTheme();
       more = {
-        stability: await statisticsService.getStabilityDistribution(deckIds),
-        hours: await statisticsService.getReviewsByHour(deckIds),
-        success: await statisticsService.getSuccessRatesByHour(deckIds),
+        stability: await statisticsService.getStabilityDistribution(chosen),
+        hours: await statisticsService.getReviewsByHour(chosen),
+        success: await statisticsService.getSuccessRatesByHour(chosen),
       };
     } catch (error) {
       logger.error("[StatisticsUI] Error loading more charts:", error);
@@ -558,12 +562,12 @@
         <ul class="decks-stats-list">
           {#each levelRows as row (row.level)}
             <li>
-              <button class="decks-stats-level-row" type="button" disabled={!onOpenCards} onclick={() => openCards(levelRules(row.level))}>
+              <button class="decks-stats-level-row" type="button" disabled={!canOpenCards} onclick={() => openCards(levelRules(row.level))}>
                 <span class="decks-stats-dot decks-stats-level-{row.level}"></span>
                 <span class="decks-stats-level-name">{LEVEL_LABELS[row.level]} <span class="decks-stats-hint">{LEVEL_HINTS[row.level]}</span></span>
                 <span class="decks-stats-count">{formatCount(row.count)}</span>
                 <span class="decks-stats-share">{formatPercent(share(row.count, levelCount))}</span>
-                {#if onOpenCards}
+                {#if canOpenCards}
                   <svg class="decks-stats-go" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg>
                 {/if}
               </button>
@@ -902,7 +906,7 @@
                   </li>
                 {/each}
               </ul>
-              {#if onOpenCards}
+              {#if canOpenCards}
                 <button class="decks-stats-link" type="button" onclick={() => openCards(LEECH_RULES)}
                   >{fill(s.troubleSeeAll, { count: trouble.total })}</button
                 >
@@ -1026,19 +1030,19 @@
                 </div>
                 <div class="decks-stats-legacy">
                   <div class="decks-stats-legacy-chart">
-                    <CardDifficultyChart {logger} {statisticsService} selectedDeckIds={read.deckIds} />
+                    <CardDifficultyChart {logger} {statisticsService} selection={read.selection} />
                   </div>
                   <div class="decks-stats-legacy-chart">
-                    <CardRetrievabilityChart {logger} {statisticsService} selectedDeckIds={read.deckIds} />
+                    <CardRetrievabilityChart {logger} {statisticsService} selection={read.selection} />
                   </div>
                   <div class="decks-stats-legacy-chart">
-                    <ReviewIntervalsChart {logger} {statisticsService} selectedDeckIds={read.deckIds} />
+                    <ReviewIntervalsChart {logger} {statisticsService} selection={read.selection} />
                   </div>
                   <div class="decks-stats-legacy-chart">
-                    <CardsAddedChart {logger} {statisticsService} selectedDeckIds={read.deckIds} />
+                    <CardsAddedChart {logger} {statisticsService} selection={read.selection} />
                   </div>
                   <div class="decks-stats-legacy-chart decks-stats-span">
-                    <StudySimulationChart {logger} {statisticsService} selectedDeckIds={read.deckIds} />
+                    <StudySimulationChart {logger} {statisticsService} selection={read.selection} />
                   </div>
                 </div>
               {/if}

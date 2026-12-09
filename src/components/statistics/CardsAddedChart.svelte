@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { StatisticsSelection } from "@decks/core";
+  import { hasDecks } from "./load";
   import { onMount, onDestroy } from "svelte";
   import {
     Chart,
@@ -41,7 +43,7 @@
     Legend
   );
 
-  export let selectedDeckIds: string[] = [];
+  export let selection: StatisticsSelection = [];
   export let statisticsService: StatisticsService;
   export let logger: Logger;
 
@@ -54,7 +56,7 @@
 
   onMount(async () => {
     createChart();
-    if (selectedDeckIds.length > 0) {
+    if (hasDecks(selection)) {
       await loadData();
       updateChart();
     }
@@ -70,7 +72,7 @@
   async function loadData() {
     try {
       const days = getTimeframeDays();
-      cardsAddedData = await statisticsService.getCardsAddedByDate(days, selectedDeckIds);
+      cardsAddedData = await statisticsService.getCardsAddedByDate(days, selection);
       logger.debug("[CardsAddedChart] Loaded cards added data:", cardsAddedData.size);
     } catch (error) {
       logger.error("[CardsAddedChart] Error loading cards added data:", error);
@@ -210,11 +212,11 @@
 
 <h3>{t.statistics.cardsAddedOverTime}</h3>
 <p class="decks-chart-subtitle">
-  {#if selectedDeckIds.length === 0}
+  {#if !hasDecks(selection)}
     <span class="decks-loading-indicator">{t.statistics.selectDeckCardsAdded}</span>
   {/if}
 </p>
-{#if selectedDeckIds.length > 0}
+{#if hasDecks(selection)}
   <div class="decks-chart-controls">
     <label>
       {t.statistics.timeframeLabel}

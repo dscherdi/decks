@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { StatisticsSelection } from "@decks/core";
+  import { hasDecks } from "./load";
   import { onMount, onDestroy } from "svelte";
   import {
     Chart,
@@ -37,7 +39,7 @@
     Legend
   );
 
-  export let selectedDeckIds: string[] = [];
+  export let selection: StatisticsSelection = [];
   export let statisticsService: StatisticsService;
   export let logger: Logger;
 
@@ -50,7 +52,7 @@
 
   onMount(async () => {
     createChart();
-    if (selectedDeckIds.length > 0) {
+    if (hasDecks(selection)) {
       await loadData();
       updateChart();
     }
@@ -65,7 +67,7 @@
 
   async function loadData() {
     try {
-      difficultyData = await statisticsService.getDifficultyDistribution(selectedDeckIds);
+      difficultyData = await statisticsService.getDifficultyDistribution(selection);
       logger.debug("[CardDifficultyChart] Loaded difficulty data:", difficultyData.size);
     } catch (error) {
       logger.error("[CardDifficultyChart] Error loading difficulty data:", error);
@@ -216,7 +218,7 @@
 
 <h3>{t.statistics.cardDifficultyDistribution}</h3>
 <p class="decks-chart-subtitle">
-  {#if selectedDeckIds.length === 0}
+  {#if !hasDecks(selection)}
     <span class="decks-loading-indicator">{t.statistics.selectDeckCardDifficulty}</span>
   {:else}
     <span class="decks-chart-description">

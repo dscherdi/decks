@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { StatisticsSelection } from "@decks/core";
+  import { hasDecks } from "./load";
   import { onDestroy } from "svelte";
   import {
     Chart,
@@ -28,12 +30,12 @@
   Chart.register(CategoryScale, LinearScale, LineElement, LineController, PointElement, Filler, Tooltip, Legend);
 
   interface Props {
-    selectedDeckIds: string[];
+    selection: StatisticsSelection;
     statisticsService: StatisticsService;
     logger: Logger;
   }
 
-  const { selectedDeckIds, statisticsService, logger }: Props = $props();
+  const { selection, statisticsService, logger }: Props = $props();
 
   const t = I18n.t;
   const HORIZONS = [
@@ -57,10 +59,10 @@
   let request = 0;
 
   $effect(() => {
-    const deckIds = selectedDeckIds;
+    const chosen = selection;
     const span = days;
     const mine = ++request;
-    if (deckIds.length === 0) {
+    if (!hasDecks(chosen)) {
       simulation = null;
       loading = false;
       return;
@@ -68,7 +70,7 @@
     loading = true;
     // Today and the span after it: the chart starts tomorrow, as the screen's top already covers today.
     statisticsService
-      .simulateStudy(deckIds, span + 1)
+      .simulateStudy(chosen, span + 1)
       .then(
         (result) => {
           if (mine === request) simulation = result;
@@ -194,7 +196,7 @@
 <div class="decks-simulation-chart">
   <h3>{t.statistics.simulationTitle}</h3>
   <p class="decks-chart-subtitle">
-    {#if selectedDeckIds.length === 0}
+    {#if !hasDecks(selection)}
       <span class="decks-loading-indicator">{t.statistics.simulationSelectDeck}</span>
     {:else}
       {t.statistics.simulationSubtitle}
@@ -214,7 +216,7 @@
       {/if}
     {/if}
   </p>
-  {#if selectedDeckIds.length > 0}
+  {#if hasDecks(selection)}
     <div class="decks-chart-controls">
       <label>
         {t.statistics.timeframeLabel}

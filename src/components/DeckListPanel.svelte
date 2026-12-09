@@ -1120,6 +1120,7 @@
     dropdown.appendChild(pinOption);
     if (examCapable && onExamCustomDeck) dropdown.appendChild(examOption);
     dropdown.appendChild(browseOption);
+    dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`custom:${customDeck.id}`)));
     if (onCramCustomDeck) dropdown.appendChild(cramOption);
     dropdown.appendChild(editOption);
     dropdown.appendChild(exportOption);

@@ -8,6 +8,7 @@
     scopeLocation,
     scopePickerGroups,
     scopePickerPath,
+    scopeSize,
     type ScopeKind,
     type ScopeNode,
     type ScopeRow,
@@ -33,6 +34,7 @@
     tag: "tag",
     package: "library",
     deck: "layers",
+    custom: "list-filter",
   };
 
   let open = $state(false);
@@ -49,11 +51,13 @@
   function iconOf(node: ScopeNode): string {
     if (node.scope === "section:tags") return "tag";
     if (node.scope === "section:directory") return "library";
+    if (node.scope === "section:custom") return "list-filter";
     return ICONS[node.kind];
   }
 
   function count(node: ScopeNode): string {
-    return node.kind === "deck" ? fill(s.scopeCards, { count: node.cards }) : fill(s.scopeDecks, { count: node.deckIds.length });
+    const size = scopeSize(node);
+    return fill(size.unit === "cards" ? s.scopeCards : s.scopeDecks, { count: size.count });
   }
 
   function nameOf(row: ScopeRow): string {
