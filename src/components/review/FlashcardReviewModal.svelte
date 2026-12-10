@@ -2865,40 +2865,32 @@
     }
   }
 
-  /* A wide review sizes the card area to a 4:3 card: a dialog hugs it, a taller pane centres it with the buttons. */
+  /* In the review dialog the card area is sized to a 4:3 card, so the dialog hugs it. */
   @container decks-review (min-width: 520px) {
-    .decks-review-modal > .decks-card-content {
+    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > .decks-card-content {
       flex: 0 1 auto;
       box-sizing: content-box;
       width: auto;
       height: calc(min(var(--decks-review-column), 100cqw - 2 * var(--decks-review-gutter)) * 0.75);
-      margin-top: auto;
     }
 
     /* These take the card area's place, at its height including its 16px + 4px padding. */
-    .decks-review-modal > :global(.decks-scratchpad-panel.decks-scratchpad-open),
-    .decks-review-modal > :global(.decks-report),
-    .decks-review-modal > .decks-empty-state {
+    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > :global(.decks-scratchpad-panel.decks-scratchpad-open),
+    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > :global(.decks-report),
+    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > .decks-empty-state {
       flex: 0 1 auto;
       height: calc(min(var(--decks-review-column), 100cqw - 2 * var(--decks-review-gutter)) * 0.75 + 20px);
-      margin-top: auto;
     }
 
     /* Like a card, the report sits centred in that space and scrolls if it is longer. */
-    .decks-review-modal > :global(.decks-report) {
+    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > :global(.decks-report) {
       display: flex;
       flex-direction: column;
     }
 
-    .decks-review-modal > :global(.decks-report) > :global(.decks-report-card) {
+    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > :global(.decks-report) > :global(.decks-report-card) {
       width: 100%;
       margin-block: auto;
-    }
-
-    .decks-review-modal > .decks-empty-state,
-    .decks-review-modal > :global(.decks-report-actions),
-    .decks-review-modal > .decks-action-buttons {
-      margin-bottom: auto;
     }
   }
 
