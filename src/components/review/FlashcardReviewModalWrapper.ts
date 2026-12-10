@@ -198,7 +198,7 @@ export class FlashcardReviewModalWrapper extends Modal {
     const { contentEl } = this;
     contentEl.empty();
 
-    this.responsiveHandle = makeModalResponsive(this);
+    this.responsiveHandle = makeModalResponsive(this, ["decks-review-dialog"]);
 
     contentEl.addClass("decks-review-modal-container");
 

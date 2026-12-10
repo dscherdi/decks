@@ -418,6 +418,15 @@
   height: 98%;
 }
 
+/* The review dialog hugs its header, card and buttons, up to the usual 85% of the window. */
+.decks-modal.decks-review-dialog:not(.decks-modal-mobile) {
+  height: auto;
+}
+
+.decks-review-dialog:not(.decks-modal-mobile) .decks-review-modal-container {
+  height: auto;
+}
+
 /* Tab-based review container */
 .decks-review-tab-container {
   height: 100%;
