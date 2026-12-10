@@ -418,9 +418,10 @@
   height: 98%;
 }
 
-/* The review dialog hugs its header, card and buttons, up to the usual 85% of the window. */
+/* The review dialog hugs its header, card and buttons: up to 85% of the window, and no wider than the 720px card column with its 20px gutters. */
 .decks-modal.decks-review-dialog:not(.decks-modal-mobile) {
   height: auto;
+  max-width: calc(760px + 2 * var(--size-4-4) + 2 * var(--modal-border-width));
 }
 
 .decks-review-dialog:not(.decks-modal-mobile) .decks-review-modal-container {
