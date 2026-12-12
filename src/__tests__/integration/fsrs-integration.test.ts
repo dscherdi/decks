@@ -671,6 +671,47 @@ describe("FSRS Algorithm Integration Tests", () => {
       expect(log?.fsrsWeightSetId).toBe(setId);
     });
 
+    it("passes over a newer set trained for a model this build does not schedule with", async () => {
+      const profile = await db.getProfileById(DEFAULT_PROFILE_ID);
+      await db.updateProfile(DEFAULT_PROFILE_ID, {
+        fsrs: { requestRetention: profile!.fsrs.requestRetention, profile: "TRAINED" },
+      });
+      const usable = await db.saveTrainedWeightSet({ ...baseSet, trainedAt: "2025-03-01T00:00:00.000Z" });
+      await db.saveTrainedWeightSet({
+        ...baseSet,
+        weights: Array.from({ length: 34 }, () => 0.5),
+        weightsVersion: "fsrs-7",
+        trainedAt: "2025-04-01T00:00:00.000Z",
+      });
+
+      expect((await db.getActiveTrainedWeightSet())?.id).toBe(usable);
+
+      const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, { id: "ws-card-7", state: "new" });
+      await db.createFlashcard(card);
+      await scheduler.rate(card.id, "good");
+      expect((await db.getLatestReviewLogForFlashcard(card.id))?.fsrsWeightSetId).toBe(usable);
+    });
+
+    it("logs the recall chance on the FSRS forgetting curve", async () => {
+      const lastReviewed = new Date(Date.now() - 30 * 86400000).toISOString();
+      const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
+        id: "r-card-1",
+        state: "review",
+        stability: 10,
+        difficulty: 5,
+        repetitions: 3,
+        interval: 14400,
+        lastReviewed,
+        dueDate: lastReviewed,
+      });
+      await db.createFlashcard(card);
+      await scheduler.rate(card.id, "good");
+
+      const log = await db.getLatestReviewLogForFlashcard(card.id);
+      expect(log?.retrievability).toBeCloseTo(new FSRS().forgettingCurve(30, 10), 3);
+      expect(log?.retrievability).toBeGreaterThan(0.8);
+    });
+
     it("leaves fsrsWeightSetId null for a STANDARD deck", async () => {
       const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
         id: "std-card-1",
