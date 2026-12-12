@@ -730,36 +730,59 @@ describe("StatisticsService Integration Tests", () => {
     });
   });
 
-  describe("getRetrievabilityDistribution", () => {
-    it("should bucket reviews by retrievability ranges", async () => {
-      const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
-        id: "card-1",
-        state: "review",
-      });
+  describe("getPredictionCheck", () => {
+    it("bands the chances logged at reviews a day or more apart against what was remembered", async () => {
+      const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, { id: "card-1", state: "review" });
       await db.createFlashcard(card);
-
-      // Create reviews with various retrievability values
-      const retrievabilities = [0.05, 0.15, 0.35, 0.55, 0.75, 0.95];
-
-      for (let i = 0; i < retrievabilities.length; i++) {
-        const log = DatabaseTestUtils.createTestReviewLog(card.id, {
-          id: `log-${i}`,
-          retrievability: retrievabilities[i],
-        });
-        await db.createReviewLog(log);
+      const reviews: [number, number][] = [[0.6, 1], [0.75, 3], [0.85, 3], [0.92, 1], [0.97, 4]];
+      for (let i = 0; i < reviews.length; i++) {
+        const [retrievability, rating] = reviews[i];
+        await db.createReviewLog(
+          DatabaseTestUtils.createTestReviewLog(card.id, {
+            id: `log-${i}`,
+            oldState: "review",
+            elapsedDays: 3,
+            retrievability,
+            rating,
+            fsrsWeightsVersion: "TRAINED-v7",
+          })
+        );
       }
+      // A return within the day says nothing about the prediction.
+      await db.createReviewLog(
+        DatabaseTestUtils.createTestReviewLog(card.id, { id: "log-same-day", oldState: "review", elapsedDays: 0.1, retrievability: 0.5 })
+      );
 
-      const distribution = await statsService.getRetrievabilityDistribution([
-        testDeck.id,
-      ]);
+      const check = await statsService.getPredictionCheck([testDeck.id], { start: null, end: new Date(Date.now() + 60_000) });
 
-      // Should have reviews in buckets: 0-10%, 10-20%, 30-40%, 50-60%, 70-80%, 90-100%
-      expect(distribution.get("0-10%")).toBe(1);
-      expect(distribution.get("10-20%")).toBe(1);
-      expect(distribution.get("30-40%")).toBe(1);
-      expect(distribution.get("50-60%")).toBe(1);
-      expect(distribution.get("70-80%")).toBe(1);
-      expect(distribution.get("90-100%")).toBe(1);
+      expect(check.reviews).toBe(5);
+      expect(check.bands.map((band) => [band.reviews, band.remembered])).toEqual([[1, 0], [1, 1], [1, 1], [1, 0], [1, 1]]);
+      expect(check.actual).toBeCloseTo(0.6, 10);
+      expect(check.expected).toBeCloseTo((0.6 + 0.75 + 0.85 + 0.92 + 0.97) / 5, 10);
+      expect(check.model).toEqual({ fsrs: 7, trained: true });
+    });
+  });
+
+  describe("getRecallToday", () => {
+    it("counts studied cards by their chance of recall now, leaving new ones out", async () => {
+      const now = new Date();
+      const reviewed = (daysAgo: number) => new Date(now.getTime() - daysAgo * 86400000).toISOString();
+      await db.createFlashcard(
+        DatabaseTestUtils.createTestFlashcard(testDeck.id, { id: "fresh", state: "review", stability: 100, lastReviewed: reviewed(0.01) })
+      );
+      await db.createFlashcard(
+        DatabaseTestUtils.createTestFlashcard(testDeck.id, { id: "old", state: "review", stability: 1, lastReviewed: reviewed(300) })
+      );
+      await db.createFlashcard(DatabaseTestUtils.createTestFlashcard(testDeck.id, { id: "unseen", state: "new" }));
+
+      const recall = await statsService.getRecallToday([testDeck.id], now);
+
+      // Just studied, it sits in the top band; long overdue, in one of the two lowest.
+      expect(recall.cards).toBe(2);
+      expect(recall.bands[4]).toBe(1);
+      expect(recall.bands[0] + recall.bands[1]).toBe(1);
+      expect(recall.expected).toBeGreaterThan(0.95);
+      expect(recall.expected).toBeLessThan(1.7);
     });
   });
 

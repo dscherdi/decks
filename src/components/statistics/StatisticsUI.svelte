@@ -5,7 +5,9 @@
     HELD_LEVELS,
     I18n,
     MATURITY_LEVELS,
+    PREDICTION_CHECK_MIN_REVIEWS,
     StatisticsService,
+    predictionFallsShort,
     stripAnchorTokens,
     stripInlineMarkdown,
     toLocalDateString,
@@ -14,6 +16,8 @@
     type HeldLevel,
     type KnowledgePoint,
     type MaturityLevel,
+    type RecallToday,
+    type StatisticsSelection,
     deckNamesOf,
     findScope,
     isCustomSelection,
@@ -25,7 +29,6 @@
   import YearHeatmap from "./YearHeatmap.svelte";
   import Sentence from "./Sentence.svelte";
   import CardDifficultyChart from "./CardDifficultyChart.svelte";
-  import CardRetrievabilityChart from "./CardRetrievabilityChart.svelte";
   import ReviewIntervalsChart from "./ReviewIntervalsChart.svelte";
   import CardsAddedChart from "./CardsAddedChart.svelte";
   import StudySimulationChart from "./StudySimulationChart.svelte";
@@ -103,6 +106,8 @@
   let picked = $state<DaySpan | null>(null);
   let forecastWindow = $state<ForecastWindow>(7);
   let read = $state.raw<StatisticsRead | null>(null);
+  let recall = $state.raw<RecallToday | null>(null);
+  let recallToken = 0;
   /** The scope the shown numbers were read for. */
   let loadedScope = "all";
   let loading = $state(false);
@@ -132,10 +137,12 @@
         scope = ALL_SCOPE;
         return;
       }
+      if (scopeValue !== loadedScope) recall = null;
       read = next;
       loadedScope = scopeValue;
       more = null;
       if (opened === "more") void loadMore();
+      void loadRecall(next.selection);
     } catch (error) {
       if (token !== loadToken) return;
       logger.error("[StatisticsUI] Error loading statistics:", error);
@@ -147,6 +154,17 @@
 
   function retry(): void {
     void load(scope, timeframe, picked);
+  }
+
+  /** Read after the screen: a deck on FSRS-7 replays every card's history first. */
+  async function loadRecall(selection: StatisticsSelection): Promise<void> {
+    const token = ++recallToken;
+    try {
+      const next = await statisticsService.getRecallToday(selection);
+      if (token === recallToken) recall = next;
+    } catch (error) {
+      logger.error("[StatisticsUI] Error loading recall today:", error);
+    }
   }
 
   function pickTimeframe(value: Timeframe): void {
@@ -300,6 +318,32 @@
   const retained = $derived(summary && summary.retention.all.total > 0 ? summary.retention.all.rate : null);
   /** Below the target by a whole point or more reads as short of it. */
   const below = (rate: number): boolean => target !== null && Math.round(rate) < Math.round(target);
+
+  // ── Recall today ────────────────────────────────────────────────────────
+
+  const RECALL_LABELS = [s.recallUnder50, s.recall50, s.recall70, s.recall85, s.recall95];
+  /** The two lowest bands read as at risk. */
+  const RECALL_AT_RISK = 2;
+  const recallPercent = $derived(recall && recall.cards > 0 ? (recall.expected / recall.cards) * 100 : null);
+  const recallRows = $derived(
+    recall ? RECALL_LABELS.map((label, band) => ({ band, label, count: recall?.bands[band] ?? 0 })).reverse() : []
+  );
+  const recallMax = $derived(Math.max(1, ...recallRows.map((row) => row.count)));
+
+  // ── Prediction check ────────────────────────────────────────────────────
+
+  const PREDICTION_LABELS = [s.predictionUnder70, s.prediction70, s.prediction80, s.prediction90, s.prediction95];
+  const prediction = $derived(read && read.prediction.reviews >= PREDICTION_CHECK_MIN_REVIEWS ? read.prediction : null);
+  const predictionRows = $derived(
+    prediction ? PREDICTION_LABELS.map((label, band) => ({ band, label, ...prediction.bands[band] })) : []
+  );
+  const lossLabel = $derived.by(() => {
+    const model = prediction?.model;
+    if (!model) return s.predictionLoss;
+    return fill(model.trained ? s.predictionTrained : s.predictionStandard, { model: `FSRS-${model.fsrs}` });
+  });
+  const formatLoss = (value: number | null): string =>
+    value === null ? "—" : value.toLocaleString(locale, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
   // ── Pace and volume ─────────────────────────────────────────────────────
 
@@ -663,6 +707,50 @@
           </div>
         </section>
 
+        <!-- Recall today: each studied card's chance of recall now -->
+        <section class="decks-stats-card">
+          {#snippet recallSentence()}
+            {#if !recall}
+              {t.statistics.calculating}
+            {:else if recallPercent !== null}
+              <Sentence
+                template={s.recallSentence}
+                params={{ expected: Math.round(recall.expected), cards: recall.cards, percent: formatPercent(recallPercent) }}
+                tones={{ percent: "due" }}
+              />
+            {:else}
+              {s.recallNone}
+            {/if}
+          {/snippet}
+          {#snippet recallSpark()}
+            {#if recall && recall.cards > 0}{@render sparkline(recall.bands, "accent", s.sparkRecall)}{/if}
+          {/snippet}
+          {@render head("recall", s.recallTitle, recallSentence, recallSpark)}
+          {#if shows("recall") && recall && recall.cards > 0}
+            <div class="decks-stats-body">
+              <p class="decks-stats-caption">{s.recallCaption}</p>
+              {#each recallRows as row (row.band)}
+                <div class="decks-stats-meter">
+                  <div class="decks-stats-meter-head">
+                    <span class="decks-stats-meter-name">{row.label}</span>
+                    <strong class="decks-stats-meter-value">{formatCount(row.count)}</strong>
+                  </div>
+                  <div class="decks-stats-track">
+                    {#if row.count > 0}
+                      <span
+                        class="decks-stats-fill"
+                        class:decks-stats-fill-accent={row.band >= RECALL_AT_RISK}
+                        class:decks-stats-fill-short={row.band < RECALL_AT_RISK}
+                        style="--decks-share: {share(row.count, recallMax)}%"
+                      ></span>
+                    {/if}
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+
         <!-- Knowledge -->
         <section class="decks-stats-card">
           {#snippet knowledgeSentence()}
@@ -754,6 +842,51 @@
                   </div>
                 </div>
               {/each}
+            </div>
+          {/if}
+        </section>
+
+        <!-- Prediction check: logged recall chances against what was remembered -->
+        <section class="decks-stats-card">
+          {#snippet predictionSentence()}
+            {#if prediction}
+              <Sentence
+                template={s.predictionSentence}
+                params={{ expected: formatPercent(prediction.expected * 100), actual: formatPercent(prediction.actual * 100) }}
+                tones={{ actual: predictionFallsShort(prediction) ? "warning" : "due" }}
+              />
+            {:else}
+              {s.predictionNone}
+            {/if}
+          {/snippet}
+          {@render head("prediction", s.predictionTitle, predictionSentence)}
+          {#if shows("prediction") && prediction}
+            <div class="decks-stats-body">
+              <p class="decks-stats-caption">{s.predictionCaption}</p>
+              <table class="decks-stats-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{s.predictionExpected}</th>
+                    <th scope="col" class="decks-stats-table-num">{s.predictionReviews}</th>
+                    <th scope="col" class="decks-stats-table-num">{s.predictionRemembered}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each predictionRows as row (row.band)}
+                    <tr>
+                      <th scope="row">{row.label}</th>
+                      <td class="decks-stats-table-num">{formatCount(row.reviews)}</td>
+                      <td class="decks-stats-table-num decks-stats-table-strong"
+                        >{row.reviews > 0 ? formatPercent(share(row.remembered, row.reviews)) : "—"}</td
+                      >
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+              <div class="decks-stats-loss">
+                <span>{lossLabel}</span>
+                <span class="decks-stats-loss-value">{formatLoss(prediction.logLoss)}</span>
+              </div>
             </div>
           {/if}
         </section>
@@ -1033,12 +1166,9 @@
                     <CardDifficultyChart {logger} {statisticsService} selection={read.selection} />
                   </div>
                   <div class="decks-stats-legacy-chart">
-                    <CardRetrievabilityChart {logger} {statisticsService} selection={read.selection} />
-                  </div>
-                  <div class="decks-stats-legacy-chart">
                     <ReviewIntervalsChart {logger} {statisticsService} selection={read.selection} />
                   </div>
-                  <div class="decks-stats-legacy-chart">
+                  <div class="decks-stats-legacy-chart decks-stats-span">
                     <CardsAddedChart {logger} {statisticsService} selection={read.selection} />
                   </div>
                   <div class="decks-stats-legacy-chart decks-stats-span">
@@ -1513,12 +1643,71 @@
     background: var(--color-blue);
   }
 
+  .decks-stats-fill.decks-stats-fill-accent {
+    background: var(--interactive-accent);
+  }
+
   .decks-stats-target {
     position: absolute;
     inset-block: -3px;
     inset-inline-start: var(--decks-share);
     width: 2px;
     background: var(--text-normal);
+  }
+
+  .decks-stats-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    border-radius: var(--radius-m);
+    background: var(--background-secondary);
+    overflow: hidden;
+    font-size: var(--font-ui-small);
+  }
+
+  .decks-stats-table th,
+  .decks-stats-table td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--background-modifier-border);
+    text-align: start;
+    font-weight: normal;
+  }
+
+  .decks-stats-table tbody tr:last-child > * {
+    border-bottom: none;
+  }
+
+  .decks-stats-table thead th {
+    font-size: var(--font-ui-smaller);
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .decks-stats-table th:first-child {
+    width: 100%;
+  }
+
+  .decks-stats-table tbody th,
+  .decks-stats-table .decks-stats-table-strong {
+    font-weight: 600;
+  }
+
+  .decks-stats-table .decks-stats-table-num {
+    text-align: end;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .decks-stats-loss {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+  }
+
+  .decks-stats-loss-value {
+    font-variant-numeric: tabular-nums;
   }
 
   .decks-stats-segmented {

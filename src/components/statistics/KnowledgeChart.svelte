@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HELD_LEVELS, type KnowledgePoint } from "@decks/core";
+  import { HELD_LEVELS, I18n, type KnowledgePoint } from "@decks/core";
 
   /** Reviewed cards at each level over time, stacked from learning up to mastered. */
   interface Props {
@@ -62,8 +62,8 @@
       {/each}
       <line class="decks-know-base" x1="0" x2={WIDTH} y1={HEIGHT} y2={HEIGHT} />
     </svg>
-    <span class="decks-know-tick" style="--decks-tick: {1 - step / top}">{step.toLocaleString()}</span>
-    <span class="decks-know-tick" style="--decks-tick: 0">{top.toLocaleString()}</span>
+    <span class="decks-know-tick" style="--decks-tick: {1 - step / top}">{step.toLocaleString(I18n.code)}</span>
+    <span class="decks-know-tick" style="--decks-tick: 0">{top.toLocaleString(I18n.code)}</span>
   </div>
   <div class="decks-know-axis" aria-hidden="true">
     {#each axis as text, i (i)}<span>{text}</span>{/each}

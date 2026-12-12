@@ -47,6 +47,7 @@ export interface StatisticsRead {
   screen: ScreenResult;
   knowledge: Result<"getKnowledgeOverTime">;
   summary: Result<"getPeriodSummary">;
+  prediction: Result<"getPredictionCheck">;
   trouble: Result<"getTroubleCards">;
   due: Result<"getDueForecast">;
   levels: Record<MaturityLevel, number>;
@@ -99,11 +100,9 @@ export async function readStatistics(
   const countsFrom = toLocalDateString(new Date(now.getTime() - (activityDays - 1) * DAY_MS));
   const screen = await stats.getStatisticsScreen(selection, range, reach, activityDays, now);
   if (stale()) return null;
-  const summary = await stats.getPeriodSummary(
-    selection,
-    { start: timeframe === "all" ? null : range.start, end: range.end },
-    now
-  );
+  const period = { start: timeframe === "all" ? null : range.start, end: range.end };
+  const summary = await stats.getPeriodSummary(selection, period, now);
+  const prediction = await stats.getPredictionCheck(selection, period);
   const levels = await stats.getLevelsNow(selection, now);
   if (stale()) return null;
   const trouble = await stats.getTroubleCards(selection, settings.review.leechThreshold, TROUBLE_SHOWN);
@@ -124,6 +123,7 @@ export async function readStatistics(
     screen,
     knowledge,
     summary,
+    prediction,
     trouble,
     due,
     levels,
