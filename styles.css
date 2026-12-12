@@ -949,6 +949,15 @@ div.decks-card-content
   font-size: 0.9em;
 }
 
+/* The optimise dialog holds a few lines, so it takes its content's height. */
+.decks-modal.decks-fsrs-optimize-modal:not(.decks-modal-mobile) {
+  height: auto;
+}
+
+.decks-fsrs-optimize-modal > .modal-content {
+  height: auto;
+}
+
 .decks-fsrs-older {
   padding: 8px 10px;
   border-radius: var(--radius-m);

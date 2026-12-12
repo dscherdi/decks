@@ -8,7 +8,7 @@
   } from "../../database/types";
   import { isDeckGroup, isCustomDeck } from "../../database/types";
   import type { DecksSettings } from "../../settings";
-  import { type RatingLabel, type CramRating } from "@decks/core";
+  import { type RatingLabel, type CramRating, type SchedulingCard } from "@decks/core";
   import type {
     Scheduler,
     SchedulingPreview,
@@ -1289,14 +1289,16 @@
     }
   }
 
-  function getIntervalDisplay(minutes: number): string {
+  /** A rating's interval: minutes or hours below a day, else the study days until the card is due. */
+  function getIntervalDisplay(outcome: SchedulingCard): string {
+    const minutes = outcome.interval;
     if (minutes < 60) {
       return `${Math.round(minutes)}m`;
     } else if (minutes < 1440) {
       const hours = Math.round(minutes / 60);
       return `${hours}h`;
     } else {
-      const days = Math.ceil(minutes / 1440);
+      const days = outcome.dueInDays ?? Math.ceil(minutes / 1440);
       return `${days}d`;
     }
   }
@@ -2406,7 +2408,7 @@
           >
             <div class="decks-button-label">{r.again}</div>
             <div class="decks-interval">
-              {getIntervalDisplay(schedulingInfo.again.interval)}
+              {getIntervalDisplay(schedulingInfo.again)}
             </div>
             <kbd class="decks-shortcut">{displayShortcutKey(shortcuts.again)}</kbd>
           </button>
@@ -2420,7 +2422,7 @@
           >
             <div class="decks-button-label">{r.hard}</div>
             <div class="decks-interval">
-              {getIntervalDisplay(schedulingInfo.hard.interval)}
+              {getIntervalDisplay(schedulingInfo.hard)}
             </div>
             <kbd class="decks-shortcut">{displayShortcutKey(shortcuts.hard)}</kbd>
           </button>
@@ -2433,7 +2435,7 @@
           >
             <div class="decks-button-label">{r.good}</div>
             <div class="decks-interval">
-              {getIntervalDisplay(schedulingInfo.good.interval)}
+              {getIntervalDisplay(schedulingInfo.good)}
             </div>
             <kbd class="decks-shortcut">{displayShortcutKey(shortcuts.good)}</kbd>
           </button>
@@ -2446,7 +2448,7 @@
           >
             <div class="decks-button-label">{r.easy}</div>
             <div class="decks-interval">
-              {getIntervalDisplay(schedulingInfo.easy.interval)}
+              {getIntervalDisplay(schedulingInfo.easy)}
             </div>
             <kbd class="decks-shortcut">{displayShortcutKey(shortcuts.easy)}</kbd>
           </button>

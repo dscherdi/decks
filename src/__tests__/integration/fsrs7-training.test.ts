@@ -19,6 +19,7 @@ import {
 import { MainDatabaseService } from "../../database/MainDatabaseService";
 import { Deck } from "../../database/types";
 import { DatabaseTestUtils, setupTestDatabase, teardownTestDatabase } from "./database-test-utils";
+import { DEFAULT_PROFILE_ID } from "../../database/types";
 
 const DAY = 86_400_000;
 const w = [...FSRS7_DEFAULT_WEIGHTS];
@@ -145,3 +146,89 @@ describe("Cards an import brought in", () => {
     expect(log?.retrievability).toBeGreaterThan(0.9);
   });
 });
+
+describe("Rating buttons a day or more out", () => {
+  let db: MainDatabaseService;
+  let scheduler: Scheduler;
+  let deck: Deck;
+
+  beforeEach(async () => {
+    db = await setupTestDatabase();
+    const settings = {
+      review: { nextDayStartsAt: 4, showProgress: true, enableKeyboardShortcuts: true, sessionDuration: 25 },
+      backup: { enableAutoBackup: false, maxBackups: 3 },
+      debug: { enableLogging: false, performanceLogs: false },
+    } as never;
+    scheduler = new Scheduler(db, settings, { createBackup: jest.fn() } as never);
+    deck = DatabaseTestUtils.createTestDeck();
+    await db.createDeck(deck);
+  });
+
+  afterEach(async () => {
+    await teardownTestDatabase();
+  });
+
+  it("keeps Hard, Good and Easy on different days, and rating keeps the previewed day", async () => {
+    for (const [i, stability] of [0.4, 1.2, 4].entries()) {
+      const last = new Date(Date.now() - stability * DAY).toISOString();
+      const card = DatabaseTestUtils.createTestFlashcard(deck.id, {
+        id: `young-${i}`,
+        state: "review",
+        stability,
+        difficulty: 5,
+        repetitions: 2,
+        lastReviewed: last,
+        dueDate: last,
+      });
+      await db.createFlashcard(card);
+      const preview = (await scheduler.preview(card.id))!;
+      const days = (["hard", "good", "easy"] as const)
+        .filter((r) => preview[r].interval >= 1440)
+        .map((r) => preview[r].dueInDays!);
+      for (let k = 1; k < days.length; k++) expect(days[k]).toBeGreaterThan(days[k - 1]);
+      const rated = await scheduler.rate(card.id, "good");
+      expect(rated.dueDate).toBe(preview.good.dueDate);
+    }
+  });
+
+  it("spaces them a day apart where the model would put them on the same day", async () => {
+    // No Hard penalty or Easy bonus and the smallest difficulty step: the three intervals nearly match.
+    const even = [...FSRS7_DEFAULT_WEIGHTS];
+    even[6] = 0.1;
+    even[13] = 1;
+    even[14] = 1;
+    even[21] = 1;
+    even[22] = 1;
+    await db.saveTrainedWeightSet({
+      weights: even,
+      trainedAt: new Date().toISOString(),
+      reviewsTrained: 500,
+      cardsTrained: 50,
+      beforeLogLoss: null,
+      afterLogLoss: null,
+      steps: 0,
+      durationMs: 0,
+      weightsVersion: FSRS7_SET_VERSION,
+    });
+    const profile = await db.getProfileById(DEFAULT_PROFILE_ID);
+    await db.updateProfile(DEFAULT_PROFILE_ID, { fsrs: { ...profile!.fsrs, profile: "TRAINED" } });
+    const last = new Date(Date.now() - 3 * DAY).toISOString();
+    const card = DatabaseTestUtils.createTestFlashcard(deck.id, {
+      id: "even-1",
+      state: "review",
+      stability: 3,
+      difficulty: 5,
+      repetitions: 2,
+      lastReviewed: last,
+      dueDate: last,
+    });
+    await db.createFlashcard(card);
+
+    const preview = (await scheduler.preview(card.id))!;
+    expect(preview.hard.interval).toBeGreaterThanOrEqual(1440);
+    expect(preview.good.dueInDays).toBe(preview.hard.dueInDays! + 1);
+    expect(preview.easy.dueInDays).toBe(preview.hard.dueInDays! + 2);
+    expect(preview.easy.interval).toBeGreaterThan(preview.good.interval);
+  });
+});
+

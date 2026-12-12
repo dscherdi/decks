@@ -26,7 +26,7 @@ export class OptimizeFsrsModal extends Modal {
   }
 
   onOpen(): void {
-    this.responsiveHandle = makeModalResponsive(this);
+    this.responsiveHandle = makeModalResponsive(this, ["decks-fsrs-optimize-modal"]);
     this.titleEl.setText(I18n.t.modals.optimizeFsrs.title);
     this.runTraining().catch((err) => {
       this.logger?.error?.("FSRS optimization failed", err);
