@@ -2,6 +2,7 @@ export interface EmbeddedAssets {
   workerCode: string;
   sqlWasmBase64: string;
   sqlJsCode: string;
+  fsrsTrainerBase64?: string;
 }
 
 // This placeholder gets replaced by the build script with actual asset data

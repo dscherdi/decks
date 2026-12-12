@@ -23,7 +23,7 @@ import type { Logger } from "../utils/logging";
 import { DeviceLocalState } from "./DeviceLocalState";
 import { hlcReceive, hlcSend, hlcParse, type HLCValue } from "@decks/core";
 import { applyOp, KNOWN_OP_TYPES_V1, type SyncLogEntry, type SyncOpV1 } from "@decks/core";
-import { helloOp, olderDevices, type DeviceLog } from "@decks/core";
+import { helloOp, olderDevices, type DeviceLog, type HelloCheck } from "@decks/core";
 import { safeRename } from "../utils/adapter";
 import { fileMark, type VaultLocalStorage } from "../utils/device-marks";
 
@@ -88,8 +88,8 @@ export class SyncLog {
     this.append(helloOp());
   }
 
-  /** Other devices active in the last month that never announced id-carrying tokens. */
-  async olderDevices(): Promise<string[]> {
+  /** Other devices active in the last month that never announced what `announces` checks (id-carrying tokens by default). */
+  async olderDevices(announces?: HelloCheck): Promise<string[]> {
     const logs: DeviceLog[] = [];
     for (const log of await this.listOtherDeviceLogPaths()) {
       if (log.isConflict) continue;
@@ -101,7 +101,7 @@ export class SyncLog {
         text: () => this.adapter.read(log.path),
       });
     }
-    return olderDevices(logs, Date.now());
+    return olderDevices(logs, Date.now(), announces);
   }
 
   /**

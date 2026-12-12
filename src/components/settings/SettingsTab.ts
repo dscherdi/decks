@@ -46,6 +46,8 @@ import {
   validateInlineDelimiters,
   type InlineDelimiterReason,
   type InlineDelimiters,
+  currentModel,
+  FSRS7_SET_VERSION,
 } from "@decks/core";
 
 export class DecksSettingTab extends PluginSettingTab {
@@ -703,8 +705,11 @@ export class DecksSettingTab extends PluginSettingTab {
           .onClick(() => window.open(docUrl("reviewing/optimizer"), "_blank"))
       );
 
-    const active = await this.db.getActiveTrainedWeightSet();
-    const desc = this.formatFsrsDescription(active);
+    const model = await currentModel(this.db);
+    const active = model.setId
+      ? await this.db.getActiveTrainedWeightSet(model.model === "fsrs-7" ? FSRS7_SET_VERSION : undefined)
+      : null;
+    const desc = this.formatFsrsDescription(active, model.model === "fsrs-6");
 
     const setting = new Setting(containerEl)
       .setName(I18n.t.settings.fsrs.optimize)
@@ -715,8 +720,13 @@ export class DecksSettingTab extends PluginSettingTab {
         .setButtonText(I18n.t.settings.fsrs.optimizeButton)
         .setCta()
         .onClick(() => {
-          new OptimizeFsrsModal(this.app, this.db, this.logger, () =>
-            this.display()
+          new OptimizeFsrsModal(
+            this.app,
+            this.db,
+            this.settings.review.nextDayStartsAt,
+            this.logger,
+            () => this.display(),
+            () => this.plugin.devicesWithoutFsrs7()
           ).open();
         })
     );
@@ -728,6 +738,7 @@ export class DecksSettingTab extends PluginSettingTab {
           .setWarning()
           .onClick(async () => {
             await this.db.clearTrainedWeights();
+            await this.db.clearTrainedWeights(FSRS7_SET_VERSION);
             new Notice(I18n.t.notices.trainedParamsCleared);
             this.display();
           })
@@ -735,13 +746,14 @@ export class DecksSettingTab extends PluginSettingTab {
     }
   }
 
-  private formatFsrsDescription(active: FsrsWeightSet | null): string {
+  private formatFsrsDescription(active: FsrsWeightSet | null, legacy: boolean): string {
     if (!active) {
       return I18n.t.settings.fsrs.descUntrained;
     }
     const when = active.trainedAt
       ? new Date(active.trainedAt).toLocaleString()
       : I18n.t.settings.fsrs.descTrainedUnknownWhen;
+    if (legacy) return I18n.format(I18n.t.settings.fsrs.descLegacy, { when });
     const before =
       active.beforeLogLoss?.toFixed(4) ?? I18n.t.settings.fsrs.descTrainedMissingMetric;
     const after =

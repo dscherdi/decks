@@ -949,6 +949,13 @@ div.decks-card-content
   font-size: 0.9em;
 }
 
+.decks-fsrs-older {
+  padding: 8px 10px;
+  border-radius: var(--radius-m);
+  background: rgba(var(--color-orange-rgb), 0.12);
+  font-size: 0.9em;
+}
+
 .decks-fsrs-error {
   background: var(--background-secondary);
   padding: 8px;

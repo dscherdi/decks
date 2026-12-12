@@ -1,8 +1,6 @@
-import EmbeddedAssetsSingleton from "./EmbeddedAssetsSingleton";
+import EmbeddedAssetsSingleton, { type EmbeddedAssets } from "./EmbeddedAssetsSingleton";
 
-export function getEmbeddedAssets():
-  | { workerCode: string; sqlWasmBase64: string; sqlJsCode: string }
-  | null {
+export function getEmbeddedAssets(): EmbeddedAssets | null {
   return EmbeddedAssetsSingleton.getInstance();
 }
 

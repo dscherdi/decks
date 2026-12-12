@@ -1,37 +1,32 @@
 import { App, Modal, Notice, Setting } from "obsidian";
 import type { IDatabaseService } from "../../database/DatabaseFactory";
-import { FsrsOptimizationService } from "@decks/core";
-import type { TrainingResult } from "@decks/core";
+import { applyModelChoice, I18n, trainModels } from "@decks/core";
+import type { ModelChoice } from "@decks/core";
 import type { Logger } from "../../utils/logging";
-import { I18n } from "@decks/core";
+import { loadPluginTrainer } from "../../services/fsrs-trainer";
+import { makeModalResponsive, type ResponsiveModalHandle } from "../../utils/responsive-modal";
 
 /**
- * Train-then-confirm FSRS weight optimization modal.
- * 1) Loads review history for STANDARD-profile decks
- * 2) Runs Adam over BCE for ~100 steps
- * 3) Shows before/after LogLoss + review count, Apply / Discard buttons
+ * Train-then-confirm FSRS optimisation: trains FSRS-7 (FSRS-6 alongside for older devices) on the whole review
+ * history, scores it against the weights in use on the same reviews, and applies it only on request.
  */
 export class OptimizeFsrsModal extends Modal {
-  private db: IDatabaseService;
-  private onApplied?: () => void;
-  private logger?: Logger;
-
-  private result: TrainingResult | null = null;
   private aborted = false;
+  private responsiveHandle: ResponsiveModalHandle | null = null;
 
   constructor(
     app: App,
-    db: IDatabaseService,
-    logger?: Logger,
-    onApplied?: () => void
+    private readonly db: IDatabaseService,
+    private readonly nextDayStartsAt: number,
+    private readonly logger?: Logger,
+    private readonly onApplied?: () => void,
+    private readonly devicesWithoutFsrs7?: () => Promise<number>
   ) {
     super(app);
-    this.db = db;
-    this.logger = logger;
-    this.onApplied = onApplied;
   }
 
   onOpen(): void {
+    this.responsiveHandle = makeModalResponsive(this);
     this.titleEl.setText(I18n.t.modals.optimizeFsrs.title);
     this.runTraining().catch((err) => {
       this.logger?.error?.("FSRS optimization failed", err);
@@ -41,39 +36,32 @@ export class OptimizeFsrsModal extends Modal {
 
   onClose(): void {
     this.aborted = true;
+    this.responsiveHandle?.dispose();
+    this.responsiveHandle = null;
     this.contentEl.empty();
   }
 
   private async runTraining(): Promise<void> {
     this.renderProgress(0, 0, I18n.t.modals.optimizeFsrs.loadingHistory);
-    const service = new FsrsOptimizationService(this.db, this.logger);
-
-    // Warm-start from the active trained weight set when present. This makes
-    // "before LogLoss" reflect the user's actual current scheduling (not shipped
-    // defaults) and avoids re-discovering the same optimum on every retrain.
-    const active = await this.db.getActiveTrainedWeightSet();
-    const startOptions = active ? { initial: active.weights.slice() } : undefined;
-
-    const result = await service.run((p) => {
-      if (this.aborted) return;
-      this.renderProgress(
-        p.step,
-        p.totalSteps,
-        I18n.format(I18n.t.modals.optimizeFsrs.trainingStep, {
-          step: p.step,
-          total: p.totalSteps,
-        })
-      );
-    }, startOptions);
-
+    const trainer = await loadPluginTrainer();
+    // Let the dialog paint before the compiled trainer holds the thread.
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+    const choice = await trainModels(this.db, trainer, {
+      nextDayStartsAt: this.nextDayStartsAt,
+      logger: this.logger,
+      onProgress: (fraction) => {
+        if (this.aborted) return;
+        const step = Math.round(fraction * 100);
+        this.renderProgress(step, 100, I18n.format(I18n.t.modals.optimizeFsrs.trainingStep, { step, total: 100 }));
+      },
+    });
     if (this.aborted) return;
-    this.result = result;
-
-    if (!result.ok) {
-      this.renderInsufficientData(result);
+    if (!choice.fsrs6.result.ok) {
+      this.renderInsufficientData(choice);
       return;
     }
-    this.renderResult(result);
+    const older = choice.best === "fsrs-7" ? ((await this.devicesWithoutFsrs7?.()) ?? 0) : 0;
+    if (!this.aborted) this.renderResult(choice, older);
   }
 
   private renderProgress(step: number, total: number, label: string): void {
@@ -90,16 +78,16 @@ export class OptimizeFsrsModal extends Modal {
     }
   }
 
-  private renderInsufficientData(result: TrainingResult): void {
+  private renderInsufficientData(choice: ModelChoice): void {
     const c = this.contentEl;
     c.empty();
     c.createEl("p", {
-      text: result.reason ?? I18n.t.modals.optimizeFsrs.notEnough,
+      text: choice.fsrs6.result.reason ?? I18n.t.modals.optimizeFsrs.notEnough,
     });
     c.createEl("p", {
       cls: "decks-fsrs-muted",
       text: I18n.format(I18n.t.modals.optimizeFsrs.reviewsAvailable, {
-        count: result.reviewsTrained,
+        count: choice.reviews,
       }),
     });
     new Setting(c).addButton((b) =>
@@ -107,19 +95,20 @@ export class OptimizeFsrsModal extends Modal {
     );
   }
 
-  private renderResult(result: TrainingResult): void {
+  private renderResult(choice: ModelChoice, olderDevices: number): void {
     const c = this.contentEl;
     c.empty();
 
-    const before = result.beforeLogLoss;
-    const after = result.afterLogLoss;
+    const trained = choice.fsrs7 ?? choice.fsrs6;
+    const before = choice.current.logLoss;
+    const after = trained.logLoss;
     const improvedPct = before > 0 ? ((before - after) / before) * 100 : 0;
 
     c.createEl("p", {
       text: I18n.format(I18n.t.modals.optimizeFsrs.trainedSummary, {
-        reviews: result.reviewsTrained.toLocaleString(),
-        cards: result.cardsTrained.toLocaleString(),
-        seconds: (result.durationMs / 1000).toFixed(1),
+        reviews: choice.reviews.toLocaleString(),
+        cards: choice.cards.toLocaleString(),
+        seconds: (choice.durationMs / 1000).toFixed(1),
       }),
     });
 
@@ -128,10 +117,17 @@ export class OptimizeFsrsModal extends Modal {
     this.renderStat(stats, I18n.t.modals.optimizeFsrs.logLossAfter, after.toFixed(4));
     this.renderStat(stats, I18n.t.modals.optimizeFsrs.improvement, `${improvedPct.toFixed(2)} %`);
 
-    if (improvedPct < 0.01) {
+    if (choice.best === null) {
+      c.createEl("p", { cls: "decks-fsrs-muted", text: I18n.t.modals.optimizeFsrs.noImprovement });
+      new Setting(c).addButton((b) =>
+        b.setButtonText(I18n.t.modals.optimizeFsrs.close).setCta().onClick(() => this.close())
+      );
+      return;
+    }
+    if (olderDevices > 0) {
       c.createEl("p", {
-        cls: "decks-fsrs-muted",
-        text: I18n.t.modals.optimizeFsrs.noImprovement,
+        cls: "decks-fsrs-older",
+        text: I18n.format(I18n.t.modals.optimizeFsrs.olderDevices, { count: olderDevices }),
       });
     }
 
@@ -144,7 +140,7 @@ export class OptimizeFsrsModal extends Modal {
         .setButtonText(I18n.t.modals.optimizeFsrs.apply)
         .setCta()
         .onClick(async () => {
-          await this.applyResult(result);
+          await this.applyChoice(choice);
         })
     );
   }
@@ -165,18 +161,8 @@ export class OptimizeFsrsModal extends Modal {
     );
   }
 
-  private async applyResult(result: TrainingResult): Promise<void> {
-    await this.db.saveTrainedWeightSet({
-      weights: result.weights,
-      trainedAt: new Date().toISOString(),
-      reviewsTrained: result.reviewsTrained,
-      cardsTrained: result.cardsTrained,
-      beforeLogLoss: result.beforeLogLoss,
-      afterLogLoss: result.afterLogLoss,
-      steps: result.steps,
-      durationMs: result.durationMs,
-      weightsVersion: "fsrs-6",
-    });
+  private async applyChoice(choice: ModelChoice): Promise<void> {
+    await applyModelChoice(this.db, choice);
     new Notice(I18n.t.modals.optimizeFsrs.applied);
     this.onApplied?.();
     this.close();

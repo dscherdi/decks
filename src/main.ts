@@ -66,7 +66,7 @@ import {
   sha256Hex,
 } from "@decks/core";
 import { EXAMS_PROFILE_ID, getExamDeckTag } from "@decks/core";
-import { AnchorUpgrader, parseHeaderLevels } from "@decks/core";
+import { AnchorUpgrader, parseHeaderLevels, schedulesFsrs7 } from "@decks/core";
 import { locateCardHost, parseOptionsFor, type ParseOptions } from "@decks/core";
 import { canvasNodeText, type InlineEditSource } from "./utils/inline-edit";
 import { forwardCard } from "./utils/reverse-card";
@@ -1373,6 +1373,16 @@ export default class DecksPlugin extends Plugin {
       if (this.settings?.ui?.enableNotices !== false) {
         new Notice(I18n.t.notices.loadFailed);
       }
+    }
+  }
+
+  /** Other devices active in the last month that would keep scheduling with FSRS-6; 0 when unknown. */
+  async devicesWithoutFsrs7(): Promise<number> {
+    try {
+      return (await this.syncLog.olderDevices(schedulesFsrs7)).length;
+    } catch (error) {
+      this.logger.debug("Reading other devices' logs failed", error);
+      return 0;
     }
   }
 

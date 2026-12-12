@@ -151,6 +151,11 @@ Promise.all([esbuild.build(workerBuildOptions), esbuild.build(buildOptions)])
     // Convert WASM to base64
     const sqlWasmBase64 = sqlWasmBuffer.toString("base64");
 
+    // The FSRS trainer (SIMD build), compiled in decks-core from wasm/fsrs-trainer
+    const fsrsTrainerBase64 = fs
+      .readFileSync(path.join(__dirname, "node_modules/@decks/core/assets/fsrs-trainer-simd.wasm"))
+      .toString("base64");
+
     // Read the built main.js
     const mainJsPath = path.join(outDir, "main.js");
     let mainJsContent = fs.readFileSync(mainJsPath, "utf8");
@@ -159,7 +164,8 @@ Promise.all([esbuild.build(workerBuildOptions), esbuild.build(buildOptions)])
     const embeddedAssetsJson = JSON.stringify({
       workerCode: workerCode,
       sqlWasmBase64: sqlWasmBase64,
-      sqlJsCode: sqlJsCode
+      sqlJsCode: sqlJsCode,
+      fsrsTrainerBase64: fsrsTrainerBase64
     });
 
     // Replace the placeholder string in the bundled code. Use a function

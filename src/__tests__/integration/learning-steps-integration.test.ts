@@ -318,10 +318,10 @@ describe("Learning Steps Integration Tests", () => {
       expect(firstReview.interval).toBe(1);
       expect(firstReview.state).toBe("review");
 
-      // Make card due again
-      await db.updateFlashcard(card.id, {
-        dueDate: new Date(Date.now() - 60 * 1000).toISOString(),
-      });
+      // Make card due again, a minute later as the step says
+      const minuteAgo = new Date(Date.now() - 60 * 1000).toISOString();
+      await db.updateFlashcard(card.id, { dueDate: minuteAgo, lastReviewed: minuteAgo });
+      await db.executeSql("UPDATE review_logs SET reviewed_at = ? WHERE flashcard_id = ?", [minuteAgo, card.id]);
 
       // Second review: Good → FSRS interval (card is now review state)
       const secondReview = await scheduler.rate(card.id, "good");

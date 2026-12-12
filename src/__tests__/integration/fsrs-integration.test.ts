@@ -268,13 +268,12 @@ describe("FSRS Algorithm Integration Tests", () => {
         await db.createFlashcard(card);
         await scheduler.rate(card.id, "good");
 
+        // No history: FSRS-7's defaults start from the card's stored stability.
+        const w = [...FSRS7_DEFAULT_WEIGHTS];
+        const seeded = fsrs7FromS90(5.0, card.difficulty, w);
         const reviewLog = await db.getLatestReviewLogForFlashcard(card.id);
-        expect(reviewLog!.retrievability).toBeGreaterThanOrEqual(
-          testCase.expectedRetrievability.min
-        );
-        expect(reviewLog!.retrievability).toBeLessThanOrEqual(
-          testCase.expectedRetrievability.max
-        );
+        expect(reviewLog!.retrievability).toBeCloseTo(fsrs7Recall(seeded, testCase.elapsedDays, w), 3);
+        expect(reviewLog!.retrievability).toBeGreaterThanOrEqual(testCase.expectedRetrievability.min);
       }
     });
   });
@@ -766,14 +765,16 @@ describe("FSRS Algorithm Integration Tests", () => {
       expect(log?.fsrsWeightsVersion).toBe("TRAINED-v7");
     });
 
-    it("keeps standard decks on FSRS-6 while an FSRS-7 set is active", async () => {
+    it("schedules standard decks with FSRS-7's default weights", async () => {
       await db.saveTrainedWeightSet(fsrs7Set);
       const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, { id: "f7-card-3", state: "new" });
       await db.createFlashcard(card);
       await scheduler.rate(card.id, "good");
       const log = await db.getLatestReviewLogForFlashcard(card.id);
-      expect(log?.fsrsWeightsVersion).toBe("STANDARD-v6");
+      const w = [...FSRS7_DEFAULT_WEIGHTS];
+      expect(log?.fsrsWeightsVersion).toBe("STANDARD-v7");
       expect(log?.fsrsWeightSetId ?? null).toBeNull();
+      expect(log?.newStability).toBeCloseTo(fsrs7S90(fsrs7Init(3, w), w), 6);
     });
 
     it("resets each model's sets on its own", async () => {
@@ -795,7 +796,9 @@ describe("FSRS Algorithm Integration Tests", () => {
       expect(rows.every((row) => row.deleted_at !== HIDDEN_LIVE_SET)).toBe(true);
     });
 
-    it("logs the recall chance on the FSRS forgetting curve", async () => {
+    it("keeps a deck trained before FSRS-7 on its FSRS-6 weights and curve", async () => {
+      await useTrainedProfile();
+      const setId = await db.saveTrainedWeightSet({ ...baseSet, trainedAt: "2025-03-01T00:00:00.000Z" });
       const lastReviewed = new Date(Date.now() - 30 * 86400000).toISOString();
       const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
         id: "r-card-1",
@@ -811,8 +814,10 @@ describe("FSRS Algorithm Integration Tests", () => {
       await scheduler.rate(card.id, "good");
 
       const log = await db.getLatestReviewLogForFlashcard(card.id);
-      expect(log?.retrievability).toBeCloseTo(new FSRS().forgettingCurve(30, 10), 3);
-      expect(log?.retrievability).toBeGreaterThan(0.8);
+      const fsrs6 = new FSRS({ profile: "TRAINED", weights: baseSet.weights });
+      expect(log?.fsrsWeightsVersion).toBe("TRAINED-v6");
+      expect(log?.fsrsWeightSetId).toBe(setId);
+      expect(log?.retrievability).toBeCloseTo(fsrs6.forgettingCurve(30, 10), 3);
     });
 
     it("leaves fsrsWeightSetId null for a STANDARD deck", async () => {
