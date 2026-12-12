@@ -10,6 +10,17 @@ import {
 import { Deck, Flashcard } from "../../database/types";
 import { DEFAULT_PROFILE_ID } from "../../database/types";
 import { DEFAULT_FSRS_PARAMETERS } from "@decks/core";
+import {
+  FSRS7_DEFAULT_WEIGHTS,
+  FSRS7_SET_VERSION,
+  HIDDEN_LIVE_SET,
+  fsrs7FromS90,
+  fsrs7Init,
+  fsrs7IntervalDays,
+  fsrs7Recall,
+  fsrs7S90,
+  fsrs7Step,
+} from "@decks/core";
 
 describe("FSRS Algorithm Integration Tests", () => {
   let db: MainDatabaseService;
@@ -671,25 +682,117 @@ describe("FSRS Algorithm Integration Tests", () => {
       expect(log?.fsrsWeightSetId).toBe(setId);
     });
 
-    it("passes over a newer set trained for a model this build does not schedule with", async () => {
+    const fsrs7Set = {
+      ...baseSet,
+      weights: [...FSRS7_DEFAULT_WEIGHTS],
+      weightsVersion: FSRS7_SET_VERSION,
+      trainedAt: "2025-04-01T00:00:00.000Z",
+    };
+
+    async function useTrainedProfile(): Promise<void> {
       const profile = await db.getProfileById(DEFAULT_PROFILE_ID);
       await db.updateProfile(DEFAULT_PROFILE_ID, {
         fsrs: { requestRetention: profile!.fsrs.requestRetention, profile: "TRAINED" },
       });
+    }
+
+    it("keeps FSRS-7 sets out of the FSRS-6 query and out of older builds' query", async () => {
       const usable = await db.saveTrainedWeightSet({ ...baseSet, trainedAt: "2025-03-01T00:00:00.000Z" });
-      await db.saveTrainedWeightSet({
-        ...baseSet,
-        weights: Array.from({ length: 34 }, () => 0.5),
-        weightsVersion: "fsrs-7",
-        trainedAt: "2025-04-01T00:00:00.000Z",
-      });
+      const set7 = await db.saveTrainedWeightSet(fsrs7Set);
 
       expect((await db.getActiveTrainedWeightSet())?.id).toBe(usable);
+      expect((await db.getActiveTrainedWeightSet(FSRS7_SET_VERSION))?.id).toBe(set7);
+      const older = await db.querySql<{ id: string }>(
+        "SELECT id FROM fsrs_weight_sets WHERE deleted_at IS NULL ORDER BY trained_at DESC LIMIT 1",
+        [],
+        { asObject: true }
+      );
+      expect(older[0]?.id).toBe(usable);
+    });
 
-      const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, { id: "ws-card-7", state: "new" });
+    it("schedules a trained deck with the active FSRS-7 set", async () => {
+      await useTrainedProfile();
+      await db.saveTrainedWeightSet({ ...baseSet, trainedAt: "2025-03-01T00:00:00.000Z" });
+      const set7 = await db.saveTrainedWeightSet(fsrs7Set);
+      const w = fsrs7Set.weights;
+      const retention = (await db.getProfileById(DEFAULT_PROFILE_ID))!.fsrs.requestRetention;
+
+      const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, { id: "f7-card-1", state: "new" });
       await db.createFlashcard(card);
       await scheduler.rate(card.id, "good");
-      expect((await db.getLatestReviewLogForFlashcard(card.id))?.fsrsWeightSetId).toBe(usable);
+
+      const first = await db.getLatestReviewLogForFlashcard(card.id);
+      const init = fsrs7Init(3, w);
+      expect(first?.fsrsWeightSetId).toBe(set7);
+      expect(first?.fsrsWeightsVersion).toBe("TRAINED-v7");
+      expect(first?.retrievability).toBe(1);
+      expect(first?.newStability).toBeCloseTo(fsrs7S90(init, w), 6);
+      expect(first?.newIntervalMinutes).toBeCloseTo(fsrs7IntervalDays(init, retention, w) * 1440, 3);
+
+      // Move the first review five days back, then review again.
+      const fiveDaysAgo = new Date(Date.now() - 5 * 86400000).toISOString();
+      await db.executeSql("UPDATE review_logs SET reviewed_at = ? WHERE id = ?", [fiveDaysAgo, first!.id]);
+      await db.updateFlashcard(card.id, { lastReviewed: fiveDaysAgo });
+      await scheduler.rate(card.id, "good");
+
+      const second = await db.getLatestReviewLogForFlashcard(card.id);
+      expect(second?.retrievability).toBeCloseTo(fsrs7Recall(init, 5, w), 3);
+      expect(second?.newStability).toBeCloseTo(fsrs7S90(fsrs7Step(init, 5, 3, w), w), 2);
+      expect((await db.getFlashcardById(card.id))?.stability).toBeCloseTo(second!.newStability, 6);
+    });
+
+    it("seeds a reviewed card with no history from its stored stability", async () => {
+      await useTrainedProfile();
+      await db.saveTrainedWeightSet(fsrs7Set);
+      const w = fsrs7Set.weights;
+      const lastReviewed = new Date(Date.now() - 10 * 86400000).toISOString();
+      const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
+        id: "f7-card-2",
+        state: "review",
+        stability: 12,
+        difficulty: 6,
+        repetitions: 4,
+        interval: 17280,
+        lastReviewed,
+        dueDate: lastReviewed,
+      });
+      await db.createFlashcard(card);
+      await scheduler.rate(card.id, "good");
+
+      const log = await db.getLatestReviewLogForFlashcard(card.id);
+      const seeded = fsrs7FromS90(12, 6, w);
+      expect(fsrs7S90(seeded, w)).toBeCloseTo(12, 3);
+      expect(log?.retrievability).toBeCloseTo(fsrs7Recall(seeded, 10, w), 3);
+      expect(log?.fsrsWeightsVersion).toBe("TRAINED-v7");
+    });
+
+    it("keeps standard decks on FSRS-6 while an FSRS-7 set is active", async () => {
+      await db.saveTrainedWeightSet(fsrs7Set);
+      const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, { id: "f7-card-3", state: "new" });
+      await db.createFlashcard(card);
+      await scheduler.rate(card.id, "good");
+      const log = await db.getLatestReviewLogForFlashcard(card.id);
+      expect(log?.fsrsWeightsVersion).toBe("STANDARD-v6");
+      expect(log?.fsrsWeightSetId ?? null).toBeNull();
+    });
+
+    it("resets each model's sets on its own", async () => {
+      const usable = await db.saveTrainedWeightSet({ ...baseSet, trainedAt: "2025-03-01T00:00:00.000Z" });
+      await db.saveTrainedWeightSet(fsrs7Set);
+
+      await db.clearTrainedWeights();
+      expect(await db.getActiveTrainedWeightSet()).toBeNull();
+      expect(await db.getActiveTrainedWeightSet(FSRS7_SET_VERSION)).not.toBeNull();
+
+      await db.clearTrainedWeights(FSRS7_SET_VERSION);
+      expect(await db.getActiveTrainedWeightSet(FSRS7_SET_VERSION)).toBeNull();
+      const rows = await db.querySql<{ id: string; deleted_at: string | null }>(
+        "SELECT id, deleted_at FROM fsrs_weight_sets",
+        [],
+        { asObject: true }
+      );
+      expect(rows.find((row) => row.id === usable)?.deleted_at).not.toBeNull();
+      expect(rows.every((row) => row.deleted_at !== HIDDEN_LIVE_SET)).toBe(true);
     });
 
     it("logs the recall chance on the FSRS forgetting curve", async () => {

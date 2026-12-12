@@ -31,7 +31,7 @@ import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
 import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, reviewCardDaysSQL, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
 import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed } from "@decks/core";
-import { normalizeProfile, profileParsingChanged } from "@decks/core";
+import { FSRS6_WEIGHTS_VERSION, liveSetDeletedAt, normalizeProfile, profileParsingChanged } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
 import {
   directoryPackageProfileOf,
@@ -2015,6 +2015,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     const id = `ws_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
     const now = this.getCurrentTimestamp();
     const weightsJson = JSON.stringify(input.weights);
+    const deletedAt = liveSetDeletedAt(input.weightsVersion);
     await this.executeSql(SQL_QUERIES.INSERT_WEIGHT_SET, [
       id,
       weightsJson,
@@ -2028,6 +2029,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       input.weightsVersion,
       now,
       now,
+      deletedAt,
     ]);
 
     this.emitSyncOp({
@@ -2045,17 +2047,18 @@ export abstract class BaseDatabaseService implements IDatabaseService {
         weightsVersion: input.weightsVersion,
         created: now,
         modified: now,
-        deletedAt: null,
+        deletedAt,
       },
     });
 
     return id;
   }
 
-  async getActiveTrainedWeightSet(): Promise<FsrsWeightSet | null> {
+  async getActiveTrainedWeightSet(weightsVersion: string = FSRS6_WEIGHTS_VERSION): Promise<FsrsWeightSet | null> {
+    const hidden = liveSetDeletedAt(weightsVersion) !== null;
     const results = await this.querySql<SqlRecord>(
-      SQL_QUERIES.GET_ACTIVE_WEIGHT_SET,
-      [],
+      hidden ? SQL_QUERIES.GET_LIVE_HIDDEN_WEIGHT_SETS : SQL_QUERIES.GET_ACTIVE_WEIGHT_SET,
+      hidden ? [weightsVersion] : [],
       { asObject: true }
     );
     return results.length > 0 ? this.parseWeightSetRow(results[0]) : null;
@@ -2071,11 +2074,17 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   }
 
   /** Reset to defaults: soft-delete every live weight set (TRAINED decks then use shipped weights). */
-  async clearTrainedWeights(): Promise<void> {
-    const live = await this.getAllTrainedWeightSets();
+  async clearTrainedWeights(weightsVersion: string = FSRS6_WEIGHTS_VERSION): Promise<void> {
+    const hidden = liveSetDeletedAt(weightsVersion) !== null;
+    const live = hidden
+      ? (await this.querySql<SqlRecord>(SQL_QUERIES.GET_LIVE_HIDDEN_WEIGHT_SETS, [weightsVersion], { asObject: true })).map(
+          (row) => this.parseWeightSetRow(row)
+        )
+      : await this.getAllTrainedWeightSets();
     if (live.length === 0) return;
     const now = this.getCurrentTimestamp();
-    await this.executeSql(SQL_QUERIES.CLEAR_WEIGHT_SETS, [now, now]);
+    if (hidden) await this.executeSql(SQL_QUERIES.CLEAR_HIDDEN_WEIGHT_SETS, [now, now, weightsVersion]);
+    else await this.executeSql(SQL_QUERIES.CLEAR_WEIGHT_SETS, [now, now]);
     for (const set of live) {
       this.emitSyncOp({
         o: "weight_set_upsert",
