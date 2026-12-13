@@ -68,6 +68,7 @@ export class DecksSettingTab extends PluginSettingTab {
   // Tracks when the user explicitly chose "Custom…" in the model picker so the
   // free-text field stays open even while the typed id matches no preset.
   private aiModelCustom = false;
+  private fsrsSection: HTMLElement | null = null;
   private resyncTemplates: () => Promise<void>;
 
   constructor(
@@ -137,8 +138,8 @@ export class DecksSettingTab extends PluginSettingTab {
     this.addBackupSettings(containerEl);
 
     // FSRS optimization (async: reads the active trained weight set from the DB)
-    const fsrsContainer = containerEl.createDiv();
-    this.addFsrsOptimizationSettings(fsrsContainer).catch((e) =>
+    this.fsrsSection = containerEl.createDiv();
+    this.addFsrsOptimizationSettings(this.fsrsSection).catch((e) =>
       this.logger?.error?.("Failed to render FSRS settings", e)
     );
 
@@ -694,6 +695,17 @@ export class DecksSettingTab extends PluginSettingTab {
       );
   }
 
+  // Built off the page and swapped in whole, so the tab keeps its scroll position.
+  private refreshFsrsSection(): void {
+    const old = this.fsrsSection;
+    if (!old) return;
+    const fresh = activeDocument.createElement("div");
+    this.fsrsSection = fresh;
+    this.addFsrsOptimizationSettings(fresh)
+      .then(() => old.replaceWith(fresh))
+      .catch((e) => this.logger?.error?.("Failed to render FSRS settings", e));
+  }
+
   private async addFsrsOptimizationSettings(containerEl: HTMLElement): Promise<void> {
     new Setting(containerEl)
       .setName(I18n.t.settings.fsrs.heading)
@@ -725,7 +737,7 @@ export class DecksSettingTab extends PluginSettingTab {
             this.db,
             this.settings.review.nextDayStartsAt,
             this.logger,
-            () => this.display(),
+            () => this.refreshFsrsSection(),
             () => this.plugin.devicesWithoutFsrs7()
           ).open();
         })
@@ -740,7 +752,7 @@ export class DecksSettingTab extends PluginSettingTab {
             await this.db.clearTrainedWeights();
             await this.db.clearTrainedWeights(FSRS7_SET_VERSION);
             new Notice(I18n.t.notices.trainedParamsCleared);
-            this.display();
+            this.refreshFsrsSection();
           })
       );
     }

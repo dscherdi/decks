@@ -87,9 +87,6 @@ function createMockDatabase() {
     countNewCardsToday: jest.fn().mockResolvedValue(0),
     countReviewCardsToday: jest.fn().mockResolvedValue(0),
 
-    // Forecast operations
-    countReviewCardDays: jest.fn().mockResolvedValue(0),
-
     // Optimized review log queries for statistics
     getReviewLogsByDeck: jest.fn().mockResolvedValue([]),
     getReviewLogsByDecks: jest.fn().mockResolvedValue([]),

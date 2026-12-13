@@ -29,7 +29,7 @@ import type {
 import type { ConceptCard, RubricCode, SessionCounts } from "@decks/core";
 import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
-import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, reviewCardDaysSQL, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
+import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
 import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed } from "@decks/core";
 import { FSRS6_WEIGHTS_VERSION, liveSetDeletedAt, normalizeProfile, profileParsingChanged } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
@@ -66,7 +66,6 @@ import type {
   SqlJsValue,
   ReviewLogRow,
   CountResult,
-  BacklogRow,
   SqlRecord,
   SqlRow,
 } from "@decks/core";
@@ -1537,7 +1536,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   }
 
   // COUNT OPERATIONS. Queue counts exclude suspended + actively-buried cards;
-  // total/maturity counts (countTotalCards, GET_CARD_STATS) include them.
+  // total/maturity counts (countTotalCards, countMatureCards) include them.
   async countNewCards(deckId: string): Promise<number> {
     const now = this.getCurrentTimestamp();
     const sql =
@@ -1579,11 +1578,10 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     return results[0]?.count || 0;
   }
 
-  // Mature = review state with stability of 21 days or more.
   async countMatureCards(deckId: string): Promise<number> {
     const results = await this.querySql<CountResult>(
-      "SELECT COUNT(*) as count FROM flashcards WHERE deck_id = ? AND state = 'review' AND stability >= 21",
-      [deckId],
+      "SELECT COUNT(*) as count FROM flashcards WHERE deck_id = ? AND state = 'review' AND stability >= ?",
+      [deckId, MATURE_STABILITY_DAYS],
       { asObject: true }
     );
     return results[0]?.count || 0;
@@ -1604,7 +1602,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
                  AND (buried_until IS NULL OR buried_until <= ?) THEN 1 ELSE 0 END) AS new_count,
         SUM(CASE WHEN state = 'review' AND due_date <= ? AND suspended_at IS NULL
                  AND (buried_until IS NULL OR buried_until <= ?) THEN 1 ELSE 0 END) AS due_count,
-        SUM(CASE WHEN state = 'review' AND stability >= 21 THEN 1 ELSE 0 END) AS mature_count
+        SUM(CASE WHEN state = 'review' AND stability >= ${MATURE_STABILITY_DAYS} THEN 1 ELSE 0 END) AS mature_count
       FROM flashcards
       GROUP BY deck_id`;
     const rows = await this.querySql<{
@@ -1649,20 +1647,6 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       newCount: r.new_count ?? 0,
       reviewCount: r.review_count ?? 0,
     }));
-  }
-
-  async countReviewCardDays(
-    deckId: string,
-    startDate: string,
-    endDate: string,
-    nextDayStartsAt: number
-  ): Promise<number> {
-    const results = await this.querySql<BacklogRow>(
-      reviewCardDaysSQL(nextDayStartsAt),
-      [deckId, startDate, endDate],
-      { asObject: true }
-    );
-    return results[0]?.n || 0;
   }
 
   // Today's reviews first, then their cards: probing each of a deck's cards reads all over a long history.

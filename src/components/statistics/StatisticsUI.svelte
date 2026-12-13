@@ -1286,7 +1286,16 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    /* Reaches into the side padding so an overlay scrollbar, hovered too, sits beside the cards. */
+    margin-inline-end: -14px;
+    padding-inline-end: 14px;
     padding-bottom: 12px;
+  }
+
+  /* Styled scrollbars take their own width, so they need no room. */
+  :global(body.styled-scrollbars) .decks-stats-scroll {
+    margin-inline-end: 0;
+    padding-inline-end: 0;
   }
 
   .decks-stats-state {
@@ -1984,6 +1993,11 @@
   @media (max-width: 480px) {
     .decks-stats-root {
       padding: 12px 12px 0;
+    }
+
+    .decks-stats-scroll {
+      margin-inline-end: -10px;
+      padding-inline-end: 10px;
     }
 
     .decks-stats-actions {

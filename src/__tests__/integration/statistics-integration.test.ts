@@ -18,6 +18,7 @@ import {
   REVIEW_TOTALS_TRIGGERS,
   reviewTotalsState,
   studyDayKey,
+  studyDayStart,
   toLocalDateString,
   type SchemaEntry,
 } from "@decks/core";
@@ -285,7 +286,7 @@ describe("StatisticsService Integration Tests", () => {
 
       const month = await statsService.getOverallStatistics([testDeck.id], "30days", now);
       expect(month.answerButtons.good).toBe(1);
-      expect(statsService.getTimeframeStats(month, 365, now).reviews).toBe(2);
+      expect(month.dailyStats.reduce((sum, day) => sum + day.reviews, 0)).toBe(2);
     });
   });
 
@@ -340,8 +341,11 @@ describe("StatisticsService Integration Tests", () => {
         }
 
         const stats = await statsService.getOverallStatistics([testDeck.id]);
-        expect(statsService.getDueToday(stats)).toBe(2);
-        expect(statsService.getDueTomorrow(stats)).toBe(1);
+        const start = studyDayStart(now, NEXT_DAY_STARTS_AT);
+        const tomorrow = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 12);
+        const dueOn = (day: Date) => stats.forecast.find((f) => f.date === forecastDay(day))?.dueCount ?? 0;
+        expect(dueOn(now)).toBe(2);
+        expect(dueOn(tomorrow)).toBe(1);
       });
     });
   });
@@ -636,8 +640,8 @@ describe("StatisticsService Integration Tests", () => {
   });
 
   describe("getDifficultyDistribution", () => {
-    it("should bucket cards by difficulty ranges", async () => {
-      const difficultyValues = [1.5, 3.2, 5.5, 7.8, 9.2];
+    it("buckets FSRS's 1–10 difficulty in tenths, 1 in the lowest and 10 in the highest", async () => {
+      const difficultyValues = [1, 1.5, 3.2, 5.6, 7.8, 9.2, 10];
 
       for (let i = 0; i < difficultyValues.length; i++) {
         const card = DatabaseTestUtils.createTestFlashcard(testDeck.id, {
@@ -653,13 +657,13 @@ describe("StatisticsService Integration Tests", () => {
         testDeck.id,
       ]);
 
-      expect(distribution.size).toBeGreaterThan(0);
-      // Each difficulty value should be bucketed
-      const totalCards = Array.from(distribution.values()).reduce(
-        (sum, count) => sum + count,
-        0
-      );
-      expect(totalCards).toBe(difficultyValues.length);
+      expect(Object.fromEntries(distribution)).toEqual({
+        "0-10%": 2,
+        "20-30%": 1,
+        "50-60%": 1,
+        "70-80%": 1,
+        "90-100%": 2,
+      });
     });
   });
 
@@ -783,6 +787,22 @@ describe("StatisticsService Integration Tests", () => {
       expect(recall.bands[0] + recall.bands[1]).toBe(1);
       expect(recall.expected).toBeGreaterThan(0.95);
       expect(recall.expected).toBeLessThan(1.7);
+    });
+
+    it("gives the same cards remembered as the study simulation's today", async () => {
+      const now = new Date();
+      const at = (days: number) => new Date(now.getTime() + days * 86400000).toISOString();
+      for (const [id, stability, last, due] of [["overdue", 3, -12, -6], ["today", 8, -0.2, 9], ["later", 40, -20, 30]] as const) {
+        await db.createFlashcard(
+          DatabaseTestUtils.createTestFlashcard(testDeck.id, { id, state: "review", stability, lastReviewed: at(last), dueDate: at(due) })
+        );
+      }
+
+      const recall = await statsService.getRecallToday([testDeck.id], now);
+      const simulation = await statsService.simulateStudy([testDeck.id], 10, now);
+
+      expect(recall.cards).toBe(3);
+      expect(simulation.days[0].remembered).toBeCloseTo(recall.expected, 6);
     });
   });
 
