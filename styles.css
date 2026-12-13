@@ -483,6 +483,7 @@
   max-height: 100vh !important;
   width: 100% !important;
   max-width: 100vw !important;
+  min-width: 0;
   padding: var(--safe-area-inset-top) var(--safe-area-inset-right) var(--safe-area-inset-bottom)
     var(--safe-area-inset-left);
 }

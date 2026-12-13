@@ -2019,4 +2019,21 @@
       width: 100%;
     }
   }
+
+  /* A mouse widens the overlay scrollbar on hover, so the end side keeps the wide layout's 14px. */
+  @media (max-width: 480px) and (hover: hover) {
+    .decks-stats-root {
+      padding-inline-end: 14px;
+    }
+
+    .decks-stats-scroll {
+      margin-inline-end: -14px;
+      padding-inline-end: 14px;
+    }
+
+    .decks-stats-actions {
+      margin-inline-end: -14px;
+      padding-inline-end: 14px;
+    }
+  }
 </style>
