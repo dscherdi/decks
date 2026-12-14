@@ -14,9 +14,6 @@ jobs:
   build-and-release:
     runs-on: ubuntu-latest
 
-    outputs:
-      version: ${{ steps.tag.outputs.value }}
-
     steps:
       - name: Resolve tag
         id: tag
@@ -144,67 +141,3 @@ jobs:
             apps/obsidian-plugin/dist/LICENSE
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # The website builds its changelog from this repository's releases, and only
-  # does so at build time — so a release is invisible there until the site
-  # rebuilds. Nothing else triggers that.
-  #
-  # Separate from the release job on purpose. The deploy hook is an environment
-  # secret, and naming an environment subjects the job to that environment's
-  # protection rules; on the release job, a required reviewer would hold up the
-  # release itself. Here it can only hold up a website rebuild.
-  rebuild-website:
-    needs: build-and-release
-    runs-on: ubuntu-latest
-    environment: Release
-    # The release is already published by now, so nothing here is worth failing
-    # the run over. Every step warns instead.
-    continue-on-error: true
-
-    steps:
-      - name: Trigger a rebuild
-        id: rebuild
-        env:
-          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
-        run: |
-          if [[ -z "$HOOK" ]]; then
-            echo "::warning::VERCEL_DEPLOY_HOOK is not set — the changelog will not show this release until the site is rebuilt."
-            exit 0
-          fi
-          if curl -fsS -X POST "$HOOK" > /dev/null; then
-            echo "triggered=true" >> "$GITHUB_OUTPUT"
-            echo "Rebuild triggered."
-          else
-            echo "::warning::Deploy hook failed; rebuild the website manually."
-          fi
-
-      # Waits for the rebuild rather than assuming it, so the URL exists before
-      # anything is told to go and look at it.
-      - name: Tell IndexNow about the new release
-        if: steps.rebuild.outputs.triggered == 'true'
-        env:
-          VERSION: ${{ needs.build-and-release.outputs.version }}
-          # Public by design — it is served at https://decksmd.app/<key>.txt and
-          # must keep matching that file in the decks-landing repository.
-          IDN_KEY: e5f06cd0d0114e8e8d2d0ea14963256b
-        run: |
-          URL="https://decksmd.app/changelog/$VERSION/"
-
-          echo "Waiting for $URL"
-          for _ in $(seq 1 60); do
-            if [[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL")" == "200" ]]; then
-              published=1; break
-            fi
-            sleep 10
-          done
-
-          if [[ -z "${published:-}" ]]; then
-            echo "::warning::$URL did not appear within 10 minutes; skipping IndexNow."
-            exit 0
-          fi
-
-          curl -fsS -X POST https://api.indexnow.org/indexnow \
-            -H 'Content-Type: application/json; charset=utf-8' \
-            -d "{\"host\":\"decksmd.app\",\"key\":\"$IDN_KEY\",\"keyLocation\":\"https://decksmd.app/$IDN_KEY.txt\",\"urlList\":[\"$URL\",\"https://decksmd.app/changelog/\"]}" \
-            && echo "Submitted $URL to IndexNow." \
-            || echo "::warning::IndexNow submission failed."
