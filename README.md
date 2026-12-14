@@ -352,14 +352,14 @@ Open the migrator from the deck panel toolbar (the cube icon) or run the **"Migr
 5. **Nested structure is flattened into context.** SR treats ancestor headings and nested list bullets as a card's context. Decks captures that whole path into the card's front — e.g. a deeply nested `Function :: Powerhouse` becomes `Cell Anatomy > Mitochondria > … > Function` — rendered at your profile's single header level (a lone note-title H1 is omitted). Pick any level via the preinstalled **Heading 1–6** profiles.
 6. **Smart auto-routing picks the best layout.** Short single-line cards become rows in a compact **table** (no endless scrolling for vocabulary); multi-line cards — with code blocks, lists, or math — become **headers** so their formatting survives. You can override this to *all headers* or *all tables* in the dialog.
 7. **Whole-note reviews migrate too.** Notes you reviewed as a whole (the `#review` tag) become Decks **title-mode** cards (filename = front, the whole note = back) under a dedicated `…/review` profile. Their schedule is read from the note's `sr-*` frontmatter or its end-of-file marker.
-8. **Your scheduling state is translated to FSRS-6.** Decks reads the legacy `<!--SR:-->` metadata — SM-2 (`due, interval, ease`) or already FSRS — and maps it to a stability/difficulty/due state. Reversed cards keep **two separate** histories (reading vs. recall), exactly as the original plugin stored them.
+8. **Your scheduling state carries over.** Decks reads the legacy `<!--SR:-->` metadata — SM-2 (`due, interval, ease`) or already FSRS — and maps it to a stability/difficulty/due state that FSRS-7 continues from. Reversed cards keep **two separate** histories (reading vs. recall), exactly as the original plugin stored them.
 9. **A review log is written for every migrated card**, so the moment the cards appear in Decks they're already due on the right date with the right interval — you resume, you don't restart.
 
 Pick a profile in the dialog (or use the default) — its header level and scheduling settings are applied to the migrated decks.
 
 ## Coming from Anki
 
-Switching from Anki? You can bring your whole collection into Decks **without losing cards, media, or review history** — and keep studying with FSRS-6.
+Switching from Anki? You can bring your whole collection into Decks **without losing cards, media, or review history** — and keep studying with FSRS-7.
 
 In Anki, export your deck (or whole collection) as a **`.apkg`** (**File → Export**, format *Anki Deck Package*, with **Include media** and **Include scheduling information** checked). Then open the importer from the deck panel toolbar or run the **"Import from Anki"** command, pick the file and a target folder, and import. Both legacy and modern (compressed) `.apkg` exports work.
 
@@ -370,7 +370,7 @@ In Anki, export your deck (or whole collection) as a **`.apkg`** (**File → Exp
 1. **Pick the `.apkg` and a target folder.** Decks unzips it in memory, reads the embedded Anki collection (legacy or the newer compressed format), and copies every referenced media file into a `media/` folder in your vault. The original Anki deck hierarchy (`Parent::Child`) is preserved as folders.
 2. **Every note type becomes a clean Decks card.** Basic notes auto-route between a compact **table** and **headers** (the same smart layout as the rest of Decks); **cloze** deletions become `==…==` highlights — including clozes written inside `$…$` MathJax; **multi-field / templated** notes get an auto-generated template so they render the way you designed them; and Anki **image-occlusion** cards come across as native Decks occlusion.
 3. **Media, math, and tags carry over.** Audio and images are embedded and play / render in review; images keep their original size instead of being blown up; LaTeX/MathJax is preserved; your Anki tags are grouped and sorted into readable sections.
-4. **Your scheduling state is translated to FSRS-6.** Each card's due date, interval, and ease — plus its full Anki review history — are mapped to a stability/difficulty/due state and written as a review log, so cards appear **already due on the right date with the right interval**. You resume, you don't restart.
+4. **Your scheduling state carries over.** Each card's full Anki review history is imported, and FSRS-7 rebuilds the card's memory from it; a card with no review rows starts from its due date, interval, and ease. Cards appear **already due on the right date with the right interval**. You resume, you don't restart.
 5. **Big, media-heavy decks stay smooth.** A large deck is automatically split into capped, subfoldered files — by both card count and number of media embeds — so a deck with thousands of audio clips still opens quickly in Obsidian. Smaller decks stay a single file.
 6. **You watch it happen.** A progress bar tracks each phase — reading the collection, writing decks, copying media, syncing, and importing review history — so even a large import never looks stuck.
 
