@@ -233,6 +233,7 @@
   $: cancelSpeechOnChange(currentCard?.id, showAnswer);
 
   function getBreadcrumbParts(card: Flashcard): string[] {
+    if (settings.review.showBreadcrumbs === false) return [];
     const parts = card.breadcrumb ? card.breadcrumb.split(" > ") : [];
     // A session over several notes names each card's note first; a one-note deck already has it in the title.
     const note = isDirectoryDeckPath(card.sourceFile)

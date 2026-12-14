@@ -913,6 +913,18 @@ export class DecksSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName(I18n.t.settings.review.showBreadcrumbs)
+      .setDesc(I18n.t.settings.review.showBreadcrumbsDesc)
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.settings.review.showBreadcrumbs)
+          .onChange(async (value) => {
+            this.settings.review.showBreadcrumbs = value;
+            await this.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName(I18n.t.settings.review.sessionDuration)
       .setDesc(I18n.t.settings.review.sessionDurationDesc)
       .addText((text) =>

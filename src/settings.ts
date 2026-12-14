@@ -42,6 +42,7 @@ export interface DecksSettings {
   // Review Session Settings
   review: {
     showProgress: boolean;
+    showBreadcrumbs: boolean; // The headings a card sits under, above it in review and cram
     enableKeyboardShortcuts: boolean;
     shortcuts: ReviewShortcuts; // Customizable review keys (4 ratings + reveal)
     sessionDuration: number; // Session duration in minutes (1-60, default 25)
@@ -213,6 +214,7 @@ export interface DecksSettings {
 export const DEFAULT_SETTINGS: DecksSettings = {
   review: {
     showProgress: true,
+    showBreadcrumbs: true,
     enableKeyboardShortcuts: true,
     shortcuts: { ...DEFAULT_REVIEW_SHORTCUTS },
     sessionDuration: 25,
