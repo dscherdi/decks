@@ -1,4 +1,24 @@
-import { PROVIDER_MODELS, type AiModelOption, type AiProviderId } from "@decks/core";
+import { I18n, PROVIDER_MODELS, type AiModelOption, type AiProviderId } from "@decks/core";
+
+/** Providers reached with the user's own key or server, in the order settings and the AI tab list them. */
+export const OWN_KEY_PROVIDERS = ["gemini", "openai", "claude", "openai-compatible"] as const;
+export type OwnKeyProvider = (typeof OWN_KEY_PROVIDERS)[number];
+
+export function providerLabel(provider: AiProviderId): string {
+  const s = I18n.t.settings.ai;
+  switch (provider) {
+    case "gemini":
+      return s.providerGemini;
+    case "openai":
+      return s.providerOpenai;
+    case "claude":
+      return s.providerClaude;
+    case "openai-compatible":
+      return s.providerLocal;
+    case "decks-pro":
+      return s.providerDecksPro;
+  }
+}
 
 /**
  * Options for the per-prompt model picker: the curated models for the provider

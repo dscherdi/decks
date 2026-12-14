@@ -22,6 +22,7 @@
   import type { Flashcard } from "../../database/types";
   import { listenOnHostWindow } from "../../utils/host-window";
   import DocInfoButton from "../DocInfoButton.svelte";
+  import BackButton from "../../dashboard/BackButton.svelte";
 
   export let attempt: ExamAttempt;
   export let deckName: string;
@@ -38,6 +39,8 @@
   export let onRetake: () => void;
   export let onComplete: () => void;
   export let isActive: (() => boolean) | undefined = undefined;
+  /** A back arrow before the title that quits as the Quit button does. */
+  export let showBack = false;
   /** Where the missed cards came from, and how many cards each page carries.
    *  Absent when the workbench never wrote these cards. */
   export let missOrigins:
@@ -612,6 +615,9 @@
 <div class="decks-exam" bind:this={rootEl}>
   <div class="decks-exam-header">
     <div class="decks-exam-title-row">
+      {#if showBack}
+        <BackButton onclick={() => void requestQuit()} />
+      {/if}
       <h3 class="decks-exam-title">
         <span>{deckName}</span>
         <span class="decks-exam-mode">{I18n.t.views.exam}</span>

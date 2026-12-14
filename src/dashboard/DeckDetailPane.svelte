@@ -1,6 +1,7 @@
 <script lang="ts">
   import { I18n, readinessPercent, type TreeNode } from "@decks/core";
   import type { DeckDetail } from "./types";
+  import MasteryRing from "./MasteryRing.svelte";
 
   interface Props {
     onStudy: (node: TreeNode) => void;
@@ -60,21 +61,24 @@
 
     {#if detail.exam || detail.mastery}
       <div class="decks-dash-ring-row">
-        <svg class="decks-dash-ring" width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
-          <circle class="decks-dash-ring-track" cx="28" cy="28" r="23" fill="none" stroke-width="5"></circle>
-          <circle
-            class="decks-dash-ring-fill"
-            class:decks-dash-ring-exam={detail.exam !== null}
-            cx="28"
-            cy="28"
-            r="23"
-            fill="none"
-            stroke-width="5"
-            stroke-dasharray="{(ringPercent / 100) * RING} {RING}"
-            transform="rotate(-90 28 28)"
-          ></circle>
-          <text x="28" y="32" text-anchor="middle" class="decks-dash-ring-text">{ringPercent}%</text>
-        </svg>
+        {#if detail.exam}
+          <svg class="decks-dash-ring" width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
+            <circle class="decks-dash-ring-track" cx="28" cy="28" r="23" fill="none" stroke-width="5"></circle>
+            <circle
+              class="decks-dash-ring-fill decks-dash-ring-exam"
+              cx="28"
+              cy="28"
+              r="23"
+              fill="none"
+              stroke-width="5"
+              stroke-dasharray="{(ringPercent / 100) * RING} {RING}"
+              transform="rotate(-90 28 28)"
+            ></circle>
+            <text x="28" y="32" text-anchor="middle" class="decks-dash-ring-text">{ringPercent}%</text>
+          </svg>
+        {:else if detail.mastery}
+          <MasteryRing levels={detail.mastery.levels} size={56} />
+        {/if}
         <div class="decks-dash-ring-text-col">
           {#if detail.exam}
             {@const exam = detail.exam}

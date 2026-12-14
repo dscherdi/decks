@@ -35,6 +35,7 @@
   import ReviewSessionReport from "./ReviewSessionReport.svelte";
   import { SessionLog, buildSessionReport, type SessionReport } from "@decks/core";
   import DocInfoButton from "../DocInfoButton.svelte";
+  import BackButton from "../../dashboard/BackButton.svelte";
   import { listenOnHostWindow, windowOf } from "../../utils/host-window";
   import {
     DEFAULT_REVIEW_SHORTCUTS,
@@ -100,6 +101,8 @@
   export let isActive: (() => boolean) | undefined = undefined;
   /** Told the id of a review session when its report shows, and null when another round starts. */
   export let onSessionReport: ((sessionId: string | null) => void) | undefined = undefined;
+  /** Shown before the title when the screen fills its tab. */
+  export let onBack: (() => void) | undefined = undefined;
   let rootEl: HTMLDivElement;
   let stopHostListeners: (() => void) | null = null;
   /** Re-read and repair for a card that keeps lapsing. Null when the workbench
@@ -1768,6 +1771,9 @@
 <div class="decks-review-modal" bind:this={rootEl}>
   <div class="decks-modal-header">
     <div class="decks-modal-title-row">
+      {#if onBack}
+        <BackButton onclick={onBack} />
+      {/if}
       <h3>
         <span class="decks-review-title-text">{deckOrGroup.name}</span>
         {#if browseMode}

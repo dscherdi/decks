@@ -23,7 +23,7 @@ import type { IDatabaseService } from "@/database/DatabaseFactory";
 import type { FsrsWeightSet } from "@/database/types";
 import { Logger } from "@/utils/logging";
 import { OptimizeFsrsModal } from "./OptimizeFsrsModal";
-import { resolveModelId } from "@/utils/ai-model-options";
+import { OWN_KEY_PROVIDERS, providerLabel, resolveModelId } from "@/utils/ai-model-options";
 import { docUrl } from "../../utils/docs";
 import { createAppBanner } from "../store-badges";
 import { richText, setCodeText } from "../../utils/rich-text";
@@ -242,11 +242,7 @@ export class DecksSettingTab extends PluginSettingTab {
       .setDesc(s.providerDesc)
       .addDropdown((dd) =>
         dd
-          .addOption("gemini", s.providerGemini)
-          .addOption("openai", s.providerOpenai)
-          .addOption("claude", s.providerClaude)
-          .addOption("openai-compatible", s.providerLocal)
-          .addOption("decks-pro", s.providerDecksPro)
+          .addOptions(Object.fromEntries([...OWN_KEY_PROVIDERS, "decks-pro" as const].map((id) => [id, providerLabel(id)])))
           .setValue(provider)
           .onChange(async (value) => {
             if (value === this.settings.ai.provider) return;

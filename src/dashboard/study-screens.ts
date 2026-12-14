@@ -132,6 +132,7 @@ export class ReviewScreen {
         onSessionReport: (sessionId: string | null) => {
           if (!this.closing) this.onSessionReport(sessionId);
         },
+        onBack: () => host.onDone(),
         onComplete: (event: CompleteEventDetail) => {
           if (this.closing) return;
           const ended = !browseMode && !cramMode && event.reason !== "cram-complete";
@@ -271,6 +272,7 @@ export class ExamScreen {
             : Promise.resolve(true),
         confirmQuit: () => confirmDialog(host.app, t.quitConfirmTitle, t.quitConfirmBody),
         onQuit: () => host.onDone(),
+        showBack: true,
         onRetake: () => {
           host.onDone();
           onRetake();

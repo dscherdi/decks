@@ -27,6 +27,14 @@ export async function buildAiConfig(
   };
 }
 
+/** Whether AI is on and its provider has what a call needs: a key, a local server URL, or a Pro credential. */
+export async function isAiReady(settings: DecksSettings, keyStore: Pick<AiKeyStore, "get">): Promise<boolean> {
+  if (!settings.ai.enabled) return false;
+  const provider = settings.ai.provider;
+  if (provider === "openai-compatible") return settings.ai.localBaseUrl.trim().length > 0;
+  return (await keyStore.get(provider)).trim().length > 0;
+}
+
 function resolveBaseUrl(
   settings: DecksSettings,
   provider: AiProviderConfig["provider"],

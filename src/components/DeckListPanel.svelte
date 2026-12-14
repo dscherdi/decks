@@ -32,13 +32,14 @@
     nodeOpensExam,
     readinessPercent,
     NO_EXAM_DATA,
+    sumNodeLevels,
+    levelTotal,
   } from "@decks/core";
-  import type { DeckTree, DirectoryDeckRecord, TreeNode, FlatRow, ExamData, ExamNumbers } from "@decks/core";
+  import type { DeckTree, DirectoryDeckRecord, TreeNode, FlatRow, ExamData, ExamNumbers, DeckLevels } from "@decks/core";
 
-  import ReviewHeatmap from "./statistics/ReviewHeatmap.svelte";
   import DocInfoButton from "./DocInfoButton.svelte";
+  import MasteryRing from "../dashboard/MasteryRing.svelte";
   import { DeckResetModal } from "./DeckResetModal";
-  import type { StatisticsService } from "@decks/core";
   import type { DeckSynchronizer } from "@/services/DeckSynchronizer";
   import type { IDatabaseService } from "@/database/DatabaseFactory";
   import type { TagGroupService } from "@decks/core";
@@ -48,7 +49,7 @@
   import { ConfirmModal } from "./ConfirmModal";
   import { Notice, setIcon } from "obsidian";
   import type { App } from "obsidian";
-  import type { DeckListSortMode, DeckListView } from "@/settings";
+  import type { DeckListSortColumn, DeckListSortMode, DeckListView } from "@/settings";
   import { windowOf } from "../utils/host-window";
 
   const t = I18n.t;
@@ -57,18 +58,10 @@
   const cardsLabel = (count: number): string =>
     count === 1 ? t.deckList.cardsCountOne : I18n.format(t.deckList.cardsCount, { count });
 
-  let tableBodyWidth = 0;
-  let panelWidth = 0;
-  let headerOverflowOpen = false;
-
-  // Collapse the action icons into the "…" overflow menu below this width — the
-  // inline toolbar has enough buttons (incl. Anki import) to crowd a narrow panel.
-  $: isHeaderCompact = panelWidth > 0 && panelWidth < 450;
-
+  let rowsWidth = 0;
   let allDecks: DeckWithProfile[] = [];
   let stats = new Map<string, DeckStats>();
   let filterText = "";
-  let heatmapComponent: ReviewHeatmap;
   let activeDropdown: HTMLElement | null = null;
   /** The window the open menu is in, so closing it removes the listeners from the right one. */
   let dropdownWindow: Window = window;
@@ -83,7 +76,6 @@
   let customDeckGroups: CustomDeckGroup[] = [];
   let customDeckStats = new Map<string, DeckStats>();
 
-  export let statisticsService: StatisticsService;
   export let deckSynchronizer: DeckSynchronizer;
   export let db: IDatabaseService;
   export let tagGroupService: TagGroupService;
@@ -125,15 +117,8 @@
 
   export let onRefresh: () => Promise<void>;
   export let openStatisticsModal: (scope?: string) => void;
-  export let openProfilesManagerModal: () => void;
-  export let openSrMigrationModal: () => void = () => {};
-  export let openAnkiImportModal: () => void = () => {};
   export let openDeckConfigModal: (deck: DeckWithProfile) => void;
-  export let openFlashcardManager: () => void;
-  export let openAiWorkbench: () => void = () => {};
-  export let openDirectoryBrowser: () => void = () => {};
   export let onExportAnki: (deck: Deck, deckIds: string[] | undefined, scope: { kind: string; id: string }) => void = () => {};
-  export let aiEnabled = false;
   export let customDeckService: CustomDeckService;
   export let deckTag = "#decks";
   // Synced via data.json — pin/unpin on one device shows up on all others
@@ -157,16 +142,6 @@
     pinnedDeckIds = ids;
   }
 
-  // Global daily review cap status ({done, cap}) or null when disabled.
-  // Pushed by the parent alongside stat refreshes.
-  export let globalReviewToday: { done: number; cap: number } | null = null;
-
-  export function updateGlobalReviewToday(
-    v: { done: number; cap: number } | null
-  ): void {
-    globalReviewToday = v;
-  }
-
   // Active sort + size filter — both synced through data.json. The panel
   // owns rendering and re-sort; the parent owns persistence.
   export let deckListSort: DeckListSortMode = "name-asc";
@@ -187,7 +162,7 @@
     deckListView = view;
   }
 
-  function setDeckListView(view: DeckListView): void {
+  export function setListView(view: DeckListView): void {
     if (view !== deckListView) void onChangeDeckListView(view);
   }
 
@@ -296,7 +271,7 @@
 
   // One button that collapses everything, or expands everything when the tree
   // is already fully collapsed. Operates on the transient set while searching.
-  function toggleCollapseAll(): void {
+  export function collapseAll(): void {
     const branchIds = allBranchIds(tree);
     if (filtering) {
       const allCollapsed = branchIds.every((id) => searchCollapsed.has(id));
@@ -309,44 +284,11 @@
     void onSetCollapsedIds(next);
   }
 
-  // Push the AI-enabled toggle in after a settings change so the generate
-  // button enables/disables without remounting the panel.
-  export function updateAiEnabled(enabled: boolean): void {
-    aiEnabled = enabled;
-  }
-
-  /**
-   * Click handler for sortable column headers. Cycles asc/desc on the same
-   * column, otherwise starts fresh at ascending. Calls into the parent so
-   * the choice is persisted to settings.
-   */
-  async function clickSortColumn(column: "name" | "new" | "due") {
-    const ascMode = `${column}-asc` as DeckListSortMode;
-    const descMode = `${column}-desc` as DeckListSortMode;
-    const nextMode = deckListSort === ascMode ? descMode : ascMode;
-    await onChangeSortMode(nextMode);
-  }
-
-  function sortArrowIcon(column: "name" | "new" | "due", mode: DeckListSortMode): string {
-    if (mode === `${column}-asc`) return "arrow-up";
-    if (mode === `${column}-desc`) return "arrow-down";
-    return "chevrons-up-down";
-  }
-  $: nameArrow = sortArrowIcon("name", deckListSort);
-  $: newArrow = sortArrowIcon("new", deckListSort);
-  $: dueArrow = sortArrowIcon("due", deckListSort);
-  $: nameSortActive = deckListSort === "name-asc" || deckListSort === "name-desc";
-  $: newSortActive = deckListSort === "new-asc" || deckListSort === "new-desc";
-  $: dueSortActive = deckListSort === "due-asc" || deckListSort === "due-desc";
-
-  function sortIconAction(el: HTMLElement, iconName: string) {
-    setIcon(el, iconName);
-    return {
-      update(name: string) {
-        el.empty();
-        setIcon(el, name);
-      },
-    };
+  /** Sorts by a column: ascending first, then flips on the same column. */
+  export async function sortBy(column: DeckListSortColumn): Promise<void> {
+    const ascMode: DeckListSortMode = `${column}-asc`;
+    const descMode: DeckListSortMode = `${column}-desc`;
+    await onChangeSortMode(deckListSort === ascMode ? descMode : ascMode);
   }
 
   function buildPinDropdownOption(id: string): HTMLDivElement {
@@ -378,69 +320,7 @@
     };
   }
 
-  const getReviewCounts = async (days: number) => {
-    if (!statisticsService) {
-      console.error("StatisticsService is not available");
-      return new Map();
-    }
-    return await statisticsService.getReviewCountsByDate(days);
-  };
-  const getStudyStats = async () => {
-    if (!statisticsService) {
-      console.error("StatisticsService is not available");
-      return {
-        totalHours: 0,
-        pastMonthHours: 0,
-        pastWeekHours: 0,
-        todayCards: 0,
-        todayHours: 0,
-        todayPaceSeconds: 0,
-      };
-    }
-    const baseStats = await statisticsService.getStudyStats();
-    return {
-      totalHours: baseStats.totalHours,
-      pastMonthHours: baseStats.pastMonthHours,
-      pastWeekHours: baseStats.pastWeekHours,
-      todayCards: 0,
-      todayHours: 0,
-      todayPaceSeconds: 0,
-    };
-  };
-  const onOpenStatistics = () => {
-    openStatisticsModal();
-  };
-  const onOpenProfilesManager = () => {
-    openProfilesManagerModal();
-  };
-  const onOpenSrMigration = () => {
-    openSrMigrationModal();
-  };
-  const onOpenAnkiImport = () => {
-    openAnkiImportModal();
-  };
-
-  let isRefreshing = false;
-  // Distinct from isRefreshing: this fires when a background sync runs
-  // outside the user's manual refresh button click (modal open, focus
-  // event, etc.). Both flags share the same spinning-icon visual via
-  // `decks-refreshing` so the user always sees "sync in flight" feedback
-  // regardless of how the sync was triggered.
-  let isSyncing = false;
   let isUpdatingStats = false;
-  let studyStats = {
-    totalHours: 0,
-    pastMonthHours: 0,
-    pastWeekHours: 0,
-    todayCards: 0,
-    todayHours: 0,
-    todayPaceSeconds: 0,
-  };
-
-  // Track last event to prevent double execution
-  let lastEventTime = 0;
-  let lastEventType = "";
-
   function getDeckStats(deckId: string): DeckStats {
     return (
       stats.get(deckId) ?? customDeckStats.get(deckId) ?? {
@@ -453,25 +333,14 @@
     );
   }
 
-  async function handleRefresh() {
-    isRefreshing = true;
+  /** Syncs the vault and reloads the list, as the header's refresh button asks. */
+  export async function refreshList(): Promise<void> {
     try {
       await onRefresh();
-      refreshHeatmap();
-      await loadStudyStats();
       await loadCustomDecks();
     } catch (error) {
       console.error("Error during refresh:", error);
-    } finally {
-      isRefreshing = false;
     }
-  }
-
-  // Called by DecksView when a non-user-initiated sync
-  // is in flight. Bound to the same spinning-icon visual as the manual
-  // refresh button so the user always sees consistent feedback.
-  export function setSyncing(value: boolean): void {
-    isSyncing = value;
   }
 
   export function updateStatsById(deckId: string, newStats: DeckStats) {
@@ -479,7 +348,6 @@
     stats.set(deckId, newStats);
     // eslint-disable-next-line no-self-assign -- self-assignment triggers Svelte reactivity
     stats = stats;
-    loadStudyStats().catch(console.error);
     isUpdatingStats = false;
   }
 
@@ -596,6 +464,17 @@
     }
   }
 
+  let deckLevels: ReadonlyMap<string, DeckLevels> | null = null;
+
+  export function setDeckLevels(levels: ReadonlyMap<string, DeckLevels>): void {
+    deckLevels = levels;
+  }
+
+  function masteryOf(node: TreeNode, levels: ReadonlyMap<string, DeckLevels> | null, exams: ReadonlySet<string>): DeckLevels | null {
+    const sum = levels ? sumNodeLevels(levels, node, exams) : null;
+    return sum && levelTotal(sum) > 0 ? sum : null;
+  }
+
   function examOf(node: TreeNode, data: ExamData): ExamNumbers | null {
     return nodeOpensExam(node) ? examNumbersFor(node, data, examDeckIds) : null;
   }
@@ -688,30 +567,26 @@
     }
   }
 
-  // Row icon: emoji for tags/custom, a Lucide glyph for folders/sections.
-  function rowIcon(node: TreeNode): { emoji?: string; lucide?: string } | null {
+  // Row icon: a Lucide glyph for every row kind, as in the app.
+  function rowIcon(node: TreeNode): string {
     if (node.kind === "section") {
-      if (node.section === "tags") return { emoji: "🏷️" };
-      if (node.section === "custom") return { emoji: "📋" };
-      if (node.section === "pinned") return { lucide: "pin" };
-      if (node.section === "directory") return { lucide: "package" };
-      return { lucide: "folder-tree" };
+      if (node.section === "tags") return "tag";
+      if (node.section === "custom") return "layers";
+      if (node.section === "pinned") return "pin";
+      if (node.section === "directory") return "package";
+      return "folder-tree";
     }
     if (node.kind === "folder") {
-      if (directoryPackageRefOfNode(node)) return { lucide: "package" };
-      return node.id.startsWith("tag:") ? { emoji: "🏷️" } : { lucide: "folder" };
+      if (directoryPackageRefOfNode(node)) return "package";
+      return node.id.startsWith("tag:") ? "tag" : "folder";
     }
-    if (node.group) return { emoji: "🏷️" };
-    if (node.customDeck) {
-      return node.customDeck.deckType === "filter" ? { emoji: "🔍" } : { emoji: "📋" };
-    }
+    if (node.group) return "tag";
+    if (node.customDeck) return node.customDeck.deckType === "filter" ? "filter" : "layers";
     if (node.fileDeck) {
-      if (isDirectoryDeckPath(node.fileDeck.filepath)) return { lucide: "package" };
-      return node.fileDeck.filepath.endsWith(".canvas")
-        ? { lucide: "layout-dashboard" }
-        : { lucide: "file-text" };
+      if (isDirectoryDeckPath(node.fileDeck.filepath)) return "package";
+      return node.fileDeck.filepath.endsWith(".canvas") ? "layout-dashboard" : "file-text";
     }
-    return null;
+    return "file-text";
   }
 
   function sectionMeta(node: TreeNode): string {
@@ -754,6 +629,54 @@
     return nodeProfile(node)?.hasReviewCardsLimitEnabled ?? false;
   }
 
+  /** The count beside a row's name: a section's size, a tag's files, a deck's cards. */
+  function rowMeta(node: TreeNode): string {
+    if (node.kind === "section") return sectionMeta(node);
+    if (node.id.startsWith("tag:")) return filesLabel(node.deckIds.length);
+    if (node.customDeck) {
+      return cardsLabel(
+        node.customDeck.deckType === "filter"
+          ? getDeckStats(node.customDeck.id).totalCount
+          : node.customDeck.flashcardIds.length
+      );
+    }
+    if (node.fileDeck) {
+      const total = getDeckStats(node.fileDeck.id).totalCount;
+      return total > 0 ? cardsLabel(total) : "";
+    }
+    return "";
+  }
+
+  function rowTitle(node: TreeNode): string {
+    if (node.kind === "section") return node.name;
+    return node.kind === "leaf"
+      ? I18n.format(t.deckList.clickToReview, { name: node.name })
+      : I18n.format(t.deckList.reviewAllUnder, { name: node.name });
+  }
+
+  function studyLabel(node: TreeNode): string {
+    const counts = [
+      node.dueCount > 0 ? `${node.dueCount} ${t.dashboard.due}` : "",
+      node.newCount > 0 ? `${node.newCount} ${t.dashboard.new}` : "",
+    ].filter(Boolean);
+    return `${t.deckList.review}: ${node.name}, ${counts.join(", ")}`;
+  }
+
+  /** Whether a row opens or closes its section's surface; section headings sit outside it. */
+  function groupEdge(rows: FlatRow[], index: number): { first: boolean; last: boolean } {
+    const row = rows[index];
+    if (!row || row.node.kind === "section") return { first: false, last: false };
+    const before = rows[index - 1];
+    const after = rows[index + 1];
+    return { first: !before || before.node.kind === "section", last: !after || after.node.kind === "section" };
+  }
+
+  function onRowKey(event: KeyboardEvent, node: TreeNode): void {
+    if (event.target !== event.currentTarget || event.key !== "Enter") return;
+    event.preventDefault();
+    handleRowStudy(node);
+  }
+
   export function updateDecks(newDecks: DeckWithProfile[]) {
     allDecks = newDecks;
     if (newDecks.some((deck) => isDirectoryDeckPath(deck.filepath))) {
@@ -774,22 +697,9 @@
       .catch(console.error);
   }
 
-  function clearFilter() {
-    filterText = "";
-  }
-
-  function handleSearchKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      clearFilter();
-      (event.target as HTMLInputElement).blur();
-    }
-  }
-
-  export function refreshHeatmap() {
-    if (heatmapComponent) {
-      heatmapComponent.refresh();
-    }
+  /** The dashboard header owns the filter box and pushes its text in. */
+  export function setFilterText(text: string): void {
+    filterText = text;
   }
 
   async function loadCustomDecks() {
@@ -799,32 +709,6 @@
     } catch (e) {
       console.error("Failed to load custom decks:", e);
     }
-  }
-
-  async function loadStudyStats() {
-    if (getStudyStats && statisticsService) {
-      try {
-        const newStats = await getStudyStats();
-        studyStats = {
-          totalHours: newStats?.totalHours ?? 0,
-          pastMonthHours: newStats?.pastMonthHours ?? 0,
-          pastWeekHours: newStats?.pastWeekHours ?? 0,
-          todayCards: newStats?.todayCards ?? 0,
-          todayHours: newStats?.todayHours ?? 0,
-          todayPaceSeconds: newStats?.todayPaceSeconds ?? 0,
-        };
-      } catch (error) {
-        console.error("Error loading study stats:", error);
-      }
-    }
-  }
-
-  function formatHours(hours: number | undefined): string {
-    return (hours ?? 0).toFixed(2) + " hrs";
-  }
-
-  function formatPace(seconds: number | undefined): string {
-    return (seconds ?? 0).toFixed(2) + "s/card";
   }
 
   /**
@@ -839,8 +723,6 @@
    * Updates performed:
    * - Deck list (if newDecks provided)
    * - Deck statistics (if newStats or single deck stats provided)
-   * - Review heatmap (always)
-   * - Study statistics (always)
    */
   export async function updateAll(
     newDecks?: DeckWithProfile[],
@@ -859,15 +741,11 @@
       // single-deck update: skip the global dashboard recompute below
       if (!newDecks && !newStats) return;
     }
-    refreshHeatmap();
-    await loadStudyStats();
     await loadCustomDecks();
   }
 
-  // Load study stats and custom decks on component mount
   onMount(() => {
     void loadCustomDecks();
-    void loadStudyStats();
   });
 
   function handleGroupConfigClick(group: DeckGroup, event: Event) {
@@ -1652,215 +1530,10 @@
     }
   }
 
-  function handleTouchClick(callback: () => void, event: Event) {
-    const now = Date.now();
-    const eventType = event.type;
-
-    // Prevent double execution within 100ms
-    if (now - lastEventTime < 100 && lastEventType !== eventType) {
-      return;
-    }
-
-    lastEventTime = now;
-    lastEventType = eventType;
-
-    callback();
-  }
-
-  onMount(() => {
-    // Initial load
-    // handleRefresh();
-  });
 </script>
 
-<svelte:window on:click={() => { headerOverflowOpen = false; }} />
-
-<div class="decks-deck-list-panel" bind:clientWidth={panelWidth}>
-  <div class="decks-panel-header">
-    <div class="decks-panel-title-row">
-      <div class="decks-panel-title">{t.deckList.title}</div>
-      <DocInfoButton path="getting-started/interface" />
-    </div>
-    <div class="decks-header-buttons">
-      {#if !isHeaderCompact}
-        <button
-          class="clickable-icon"
-          on:click={onOpenProfilesManager}
-          title={t.deckList.profiles}
-          aria-label={t.deckList.profiles}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-        </button>
-        <button
-          class="clickable-icon"
-          on:click={openFlashcardManager}
-          title={t.deckList.openManager}
-          aria-label={t.deckList.openManager}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
-        </button>
-        <button
-          class="clickable-icon"
-          on:click={onOpenSrMigration}
-          title={t.deckList.srMigration}
-          aria-label={t.deckList.srMigration}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="7.5 4.21 12 6.81 16.5 4.21"></polyline><polyline points="7.5 19.79 7.5 14.6 3 12"></polyline><polyline points="21 12 16.5 14.6 16.5 19.79"></polyline><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
-        </button>
-        <button
-          class="clickable-icon"
-          on:click={onOpenAnkiImport}
-          title={t.deckList.ankiImport}
-          aria-label={t.deckList.ankiImport}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="m8 11 4 4 4-4"></path><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"></path></svg>
-        </button>
-        <button
-          class="clickable-icon"
-          on:click={onOpenStatistics}
-          title={t.deckList.statistics}
-          aria-label={t.deckList.statistics}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M18 17V9"></path><path d="M13 17V5"></path><path d="M8 17v-3"></path></svg>
-        </button>
-      {/if}
-      <button
-        class="clickable-icon"
-        on:click={() => openAiWorkbench()}
-        disabled={!aiEnabled}
-        title={t.commands.openAiWorkbench}
-        aria-label={t.commands.openAiWorkbench}
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4V2"></path><path d="M15 16v-2"></path><path d="M8 9h2"></path><path d="M20 9h2"></path><path d="M17.8 11.8 19 13"></path><path d="M15 9h.01"></path><path d="M17.8 6.2 19 5"></path><path d="m3 21 9-9"></path><path d="M12.2 6.2 11 5"></path></svg>
-      </button>
-      <button
-        class="clickable-icon"
-        on:click={() => openDirectoryBrowser()}
-        title={t.directory.browseOpen}
-        aria-label={t.directory.browseOpen}
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"></path><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"></path><path d="M2 7h20"></path><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"></path></svg>
-      </button>
-      <button
-        class="clickable-icon"
-        class:decks-refreshing={isRefreshing || isSyncing}
-        on:click={() => void handleRefresh()}
-        disabled={isRefreshing}
-        title={isSyncing ? t.deckList.syncing : t.deckList.refresh}
-        aria-label={t.deckList.refresh}
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"></path><path d="M1 20v-6h6"></path><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
-      </button>
-      {#if isHeaderCompact}
-        <div class="decks-overflow-container">
-          <button
-            class="clickable-icon"
-            on:click|stopPropagation={() => (headerOverflowOpen = !headerOverflowOpen)}
-            title={t.deckList.moreActions ?? "More actions"}
-            aria-label={t.deckList.moreActions ?? "More actions"}
-            aria-expanded={headerOverflowOpen}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
-          </button>
-          {#if headerOverflowOpen}
-            <div class="decks-overflow-menu decks-overflow-menu-header">
-              <button
-                class="decks-overflow-item"
-                on:click={() => { onOpenProfilesManager(); headerOverflowOpen = false; }}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                {t.deckList.profiles}
-              </button>
-              <button
-                class="decks-overflow-item"
-                on:click={() => { openFlashcardManager(); headerOverflowOpen = false; }}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
-                {t.deckList.openManager}
-              </button>
-              <button
-                class="decks-overflow-item"
-                on:click={() => { onOpenSrMigration(); headerOverflowOpen = false; }}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
-                {t.deckList.srMigration}
-              </button>
-              <button
-                class="decks-overflow-item"
-                on:click={() => { onOpenAnkiImport(); headerOverflowOpen = false; }}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="m8 11 4 4 4-4"></path><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"></path></svg>
-                {t.deckList.ankiImport}
-              </button>
-              <button
-                class="decks-overflow-item"
-                on:click={() => { onOpenStatistics(); headerOverflowOpen = false; }}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M18 17V9"></path><path d="M13 17V5"></path><path d="M8 17v-3"></path></svg>
-                {t.deckList.statistics}
-              </button>
-            </div>
-          {/if}
-        </div>
-      {/if}
-    </div>
-  </div>
-
+<div class="decks-deck-list-panel">
   <div class="decks-deck-content">
-    <div class="decks-filter-row">
-      <div class="decks-filter-input-wrapper">
-        <svg class="decks-filter-search-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-        <input
-          type="text"
-          class="decks-filter-input"
-          placeholder={t.deckList.filterPlaceholder}
-          bind:value={filterText}
-          on:keydown={handleSearchKeydown}
-        />
-        {#if filterText}
-          <button
-            class="clickable-icon decks-filter-clear-button"
-            aria-label={t.deckList.clearFilter}
-            on:click={clearFilter}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-          </button>
-        {/if}
-      </div>
-      <div class="decks-view-toggle" role="group" aria-label={t.deckList.viewToggle}>
-        <button
-          type="button"
-          class="decks-view-toggle-btn"
-          class:decks-view-toggle-active={deckListView === "tree"}
-          on:click={() => setDeckListView("tree")}
-          title={t.deckList.treeView}
-          aria-label={t.deckList.treeView}
-          aria-pressed={deckListView === "tree"}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12h-8"></path><path d="M21 6H8"></path><path d="M21 18h-8"></path><path d="M3 6v4c0 1.1.9 2 2 2h3"></path><path d="M3 10v6c0 1.1.9 2 2 2h3"></path></svg>
-        </button>
-        <button
-          type="button"
-          class="decks-view-toggle-btn"
-          class:decks-view-toggle-active={deckListView === "flat"}
-          on:click={() => setDeckListView("flat")}
-          title={t.deckList.flatView}
-          aria-label={t.deckList.flatView}
-          aria-pressed={deckListView === "flat"}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
-        </button>
-      </div>
-      <button
-        class="clickable-icon decks-collapse-all-button"
-        on:click={toggleCollapseAll}
-        title={t.deckList.collapseAll}
-        aria-label={t.deckList.collapseAll}
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
-      </button>
-    </div>
-
     {#if allDecks.length === 0 && customDeckGroups.length === 0}
       <div class="decks-empty-state">
         <p>{t.deckList.emptyNoDecks}</p>
@@ -1874,123 +1547,76 @@
         <p class="decks-help-text">{t.deckList.emptyFilterHint}</p>
       </div>
     {:else}
-      <div class="decks-deck-table">
-        <div
-          class="decks-table-body"
-          class:decks-table-compact={tableBodyWidth > 0 && tableBodyWidth < 250}
-          class:decks-stat-labels-trimmed={tableBodyWidth > 0 && tableBodyWidth < 420}
-          bind:clientWidth={tableBodyWidth}
-        >
-          <div class="decks-table-header">
-            <button
-              type="button"
-              class="decks-col-deck decks-col-sortable"
-              class:decks-col-sortable-active={nameSortActive}
-              on:click={() => void clickSortColumn("name")}
-              aria-label={t.deckList.sortByName}
-            >
-              <span>{t.deckList.columnDeck}</span>
-              <span class="decks-sort-arrow" use:sortIconAction={nameArrow}></span>
-            </button>
-            <button
-              type="button"
-              class="decks-col-stat decks-col-sortable"
-              class:decks-col-sortable-active={newSortActive}
-              on:click={() => void clickSortColumn("new")}
-              aria-label={t.deckList.sortByNewCardCount}
-            >
-              <span class="decks-col-stat-label">{t.deckList.columnNew}</span>
-              <span class="decks-sort-arrow" use:sortIconAction={newArrow}></span>
-            </button>
-            <button
-              type="button"
-              class="decks-col-stat decks-col-sortable"
-              class:decks-col-sortable-active={dueSortActive}
-              on:click={() => void clickSortColumn("due")}
-              aria-label={t.deckList.sortByDueCardCount}
-            >
-              <span class="decks-col-stat-label">{t.deckList.columnDue}</span>
-              <span class="decks-sort-arrow" use:sortIconAction={dueArrow}></span>
-            </button>
-            <div class="decks-col-config"></div>
-          </div>
-          {#each flattenedRows as row (row.node.id)}
-            {@const node = row.node}
-            {@const icon = rowIcon(node)}
-            <div
-              class="decks-deck-row decks-tree-row-{node.kind}"
-              class:decks-deck-row-pinned={node.pinned}
-              class:decks-deck-row-selected={selectable && node.id === selectedNodeId}
-              in:fade|global={{ duration: 120 }}
-            >
-              <div class="decks-col-deck">
-                <span class="decks-tree-indent" style="--decks-indent: {node.depth * 16}px;"></span>
-                <span class="decks-tree-chevron-slot">
-                  {#if node.kind !== "leaf"}
-                    <button
-                      class="decks-tree-chevron"
-                      class:decks-tree-chevron-open={row.expanded}
-                      on:click|stopPropagation={() => toggleCollapse(node.id)}
-                      aria-label={row.expanded ? t.deckList.collapse : t.deckList.expand}
-                      aria-expanded={row.expanded}
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                    </button>
-                  {:else}
-                    <span class="decks-tree-chevron decks-tree-chevron-hidden" aria-hidden="true">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                    </span>
-                  {/if}
-                </span>
-                <span class="decks-tree-icon-slot">
-                  {#if node.pinned}
-                    <span class="decks-pin-indicator" use:pinIconAction={"pin"} title={t.deckList.pinned}></span>
-                  {:else if icon?.emoji}
-                    <span class="decks-tag-group-icon">{icon.emoji}</span>
-                  {:else if icon?.lucide}
-                    <span class="decks-tree-folder-icon" use:pinIconAction={icon.lucide}></span>
-                  {/if}
-                </span>
-                <span
-                  class="decks-deck-name-link"
-                  on:click={(e) => handleTouchClick(() => handleRowPrimary(node), e)}
-                  on:touchend={(e) => handleTouchClick(() => handleRowPrimary(node), e)}
-                  on:dblclick={() => selectable && handleRowStudy(node)}
-                  on:keydown={(e) => e.key === "Enter" && handleRowStudy(node)}
-                  role="button"
-                  tabindex="0"
-                  title={node.kind === "leaf"
-                    ? I18n.format(t.deckList.clickToReview, { name: node.name })
-                    : node.kind === "section"
-                      ? node.name
-                      : I18n.format(t.deckList.reviewAllUnder, { name: node.name })}
-                >
-                  <span class="decks-deck-name-text">{node.name}</span>
-                  {#if node.kind === "section"}
-                    <span class="decks-tag-group-count">{sectionMeta(node)}</span>
-                    {#if node.section === "custom"}
-                      <DocInfoButton path="organizing/custom-decks" />
-                    {/if}
-                  {:else if node.id.startsWith("tag:")}
-                    <span class="decks-tag-group-count"
-                      >{filesLabel(node.deckIds.length)}</span
-                    >
-                  {:else if node.customDeck && node.customDeck.deckType === "filter"}
-                    <span class="decks-tag-group-count"
-                      >{cardsLabel(getDeckStats(node.customDeck.id).totalCount)}</span
-                    >
-                  {:else if node.customDeck}
-                    <span class="decks-tag-group-count"
-                      >{cardsLabel(node.customDeck.flashcardIds.length)}</span
-                    >
-                  {/if}
-                </span>
-              </div>
-              {#if examOf(node, examData)}
-                {@const exam = examOf(node, examData)}
+      <div
+        class="decks-deck-rows"
+        class:decks-rows-narrow={rowsWidth > 0 && rowsWidth < 430}
+        bind:clientWidth={rowsWidth}
+      >
+        {#each flattenedRows as row, index (row.node.id)}
+          {@const node = row.node}
+          {@const icon = rowIcon(node)}
+          {@const edge = groupEdge(flattenedRows, index)}
+          {@const exam = examOf(node, examData)}
+          {@const meta = rowMeta(node)}
+          {@const mastery = exam || node.kind === "section" ? null : masteryOf(node, deckLevels, examDeckIds)}
+          <div
+            class="decks-deck-row decks-tree-row-{node.kind}"
+            class:decks-row-grouped={node.kind !== "section"}
+            class:decks-row-first={edge.first}
+            class:decks-row-last={edge.last}
+            class:decks-deck-row-selected={selectable && node.id === selectedNodeId}
+            role="button"
+            tabindex="0"
+            title={rowTitle(node)}
+            on:click={() => handleRowPrimary(node)}
+            on:dblclick={() => selectable && node.kind !== "section" && handleRowStudy(node)}
+            on:keydown={(e) => onRowKey(e, node)}
+            in:fade|global={{ duration: 120 }}
+          >
+            <div class="decks-col-deck">
+              <span class="decks-tree-indent" style="--decks-indent: {Math.max(0, node.depth - 1) * 16}px;"></span>
+              <span class="decks-tree-chevron-slot">
+                {#if node.kind !== "leaf"}
+                  <button
+                    type="button"
+                    class="decks-tree-chevron"
+                    class:decks-tree-chevron-open={row.expanded}
+                    on:click|stopPropagation={() => toggleCollapse(node.id)}
+                    aria-label={row.expanded ? t.deckList.collapse : t.deckList.expand}
+                    aria-expanded={row.expanded}
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                  </button>
+                {/if}
+              </span>
+              <span class="decks-tree-icon-slot">
+                <span class="decks-tree-folder-icon" use:pinIconAction={icon}></span>
+              </span>
+              <span class="decks-row-label">
+                <span class="decks-deck-name-text">{node.name}</span>
+                {#if meta}
+                  <span class="decks-row-meta">{meta}</span>
+                {/if}
+              </span>
+              {#if node.kind === "section" && node.section === "custom"}
+                <DocInfoButton path="organizing/custom-decks" />
+              {/if}
+              {#if node.pinned && node.kind !== "section"}
+                <span class="decks-pin-indicator" use:pinIconAction={"pin"} title={t.deckList.pinned}></span>
+              {/if}
+            </div>
+            {#if node.kind !== "section"}
+              <div class="decks-row-end">
                 {#if exam}
-                  <div class="decks-col-exam" title={examTitle(exam)}>
-                    <svg class="decks-exam-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <button
+                    type="button"
+                    class="decks-study-pill decks-study-pill-exam"
+                    title={examTitle(exam)}
+                    aria-label={`${t.exam.startExam}: ${node.name}`}
+                    on:click|stopPropagation={() => handleRowStudy(node)}
+                  >
+                    <span class="decks-study-play"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16l14-8z"></path></svg></span>
+                    <svg class="decks-exam-ring" width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">
                       <circle class="decks-exam-ring-track" cx="7" cy="7" r="5.5" fill="none" stroke-width="2.5"></circle>
                       <circle
                         class="decks-exam-ring-fill"
@@ -2010,101 +1636,48 @@
                         class:decks-exam-failed={!exam.attempts[0].passed}
                       >· {Math.round(exam.attempts[0].scorePct)}% {exam.attempts[0].passed ? "✓" : "✗"}</span>
                     {/if}
-                  </div>
-                {/if}
-              {:else}
-              <div
-                class="decks-col-stat"
-                class:has-cards={node.newCount > 0}
-                class:updating={isUpdatingStats}
-                class:has-limit={node.hasLimit}
-                title={newTitle(node)}
-              >
-                {node.newCount}
-                {#if node.hasLimit}
-                  <span class="decks-limit-indicator">⚠</span>
-                {/if}
-              </div>
-              <div
-                class="decks-col-stat"
-                class:has-cards={node.dueCount > 0}
-                class:updating={isUpdatingStats}
-                class:has-limit={reviewLimited(node)}
-                title={dueTitle(node)}
-              >
-                {node.dueCount}
-                {#if reviewLimited(node)}
-                  <span class="decks-limit-indicator">📅</span>
-                {/if}
-              </div>
-              {/if}
-              <div class="decks-col-config">
-                {#if node.kind !== "section"}
-                  <button
-                    class="clickable-icon decks-row-action"
-                    on:click={(e) => handleTouchClick(() => handleRowConfig(node, e), e)}
-                    on:touchend={(e) => handleTouchClick(() => handleRowConfig(node, e), e)}
-                    title={t.deckList.optionsDeck}
-                    aria-label={I18n.format(t.deckList.optionsForItem, { name: node.name })}
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg>
                   </button>
                 {/if}
+                {#if !exam && node.dueCount + node.newCount > 0}
+                  {#if node.hasLimit}
+                    <span class="decks-limit-indicator" title={newTitle(node)}>⚠</span>
+                  {/if}
+                  {#if reviewLimited(node)}
+                    <span class="decks-limit-indicator" title={dueTitle(node)}>📅</span>
+                  {/if}
+                  <button
+                    type="button"
+                    class="decks-study-pill"
+                    class:updating={isUpdatingStats}
+                    title={`${dueTitle(node)}\n${newTitle(node)}`}
+                    aria-label={studyLabel(node)}
+                    on:click|stopPropagation={() => handleRowStudy(node)}
+                  >
+                    <span class="decks-study-play"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16l14-8z"></path></svg></span>
+                    {#if node.dueCount > 0}<b class="decks-count-due">{node.dueCount}</b>{/if}
+                    {#if node.dueCount > 0 && node.newCount > 0}<span class="decks-study-dot">·</span>{/if}
+                    {#if node.newCount > 0}<b class="decks-count-new">{node.newCount}</b>{/if}
+                  </button>
+                {/if}
+                {#if mastery}
+                  <MasteryRing levels={mastery} />
+                {/if}
+                <button
+                  type="button"
+                  class="clickable-icon decks-row-action"
+                  on:click|stopPropagation={(e) => handleRowConfig(node, e)}
+                  title={t.deckList.optionsDeck}
+                  aria-label={I18n.format(t.deckList.optionsForItem, { name: node.name })}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg>
+                </button>
               </div>
-            </div>
-          {/each}
-        </div>
-      </div>
-    {/if}
-
-  </div>
-
-  <div class="decks-heatmap-section">
-    <ReviewHeatmap bind:this={heatmapComponent} {getReviewCounts} />
-  </div>
-
-  <div class="decks-study-stats-section">
-    {#if studyStats.todayCards > 0}
-      <div class="decks-today-summary">
-        {I18n.format(t.deckList.studiedSummary, {
-          cards: studyStats.todayCards,
-          hours: formatHours(studyStats.todayHours),
-          pace: formatPace(studyStats.todayPaceSeconds),
-        })}
-      </div>
-    {/if}
-
-    <div class="decks-stats-grid">
-      {#if globalReviewToday}
-        <div class="decks-stat-item">
-          <div class="decks-stat-label">{t.deckList.statCardsToday}</div>
-          <div
-            class="decks-stat-value"
-            class:decks-cap-reached={globalReviewToday.done >= globalReviewToday.cap}
-          >
-            {globalReviewToday.done}/{globalReviewToday.cap}
+            {/if}
           </div>
-        </div>
-      {/if}
-      <div class="decks-stat-item">
-        <div class="decks-stat-label">{t.deckList.statTotal}</div>
-        <div class="decks-stat-value">
-          {formatHours(studyStats.totalHours)}
-        </div>
+        {/each}
       </div>
-      <div class="decks-stat-item">
-        <div class="decks-stat-label">{t.deckList.statPastMonth}</div>
-        <div class="decks-stat-value">
-          {formatHours(studyStats.pastMonthHours)}
-        </div>
-      </div>
-      <div class="decks-stat-item">
-        <div class="decks-stat-label">{t.deckList.statPastWeek}</div>
-        <div class="decks-stat-value">
-          {formatHours(studyStats.pastWeekHours)}
-        </div>
-      </div>
-    </div>
+    {/if}
+
   </div>
 </div>
 
@@ -2134,361 +1707,183 @@
     min-height: 0;
   }
 
-  /* ── Header ── */
-  .decks-panel-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: var(--size-4-1) var(--size-4-3);
-    border-bottom: 1px solid var(--background-modifier-border);
-  }
-
-  .decks-panel-title-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .decks-panel-title {
-    margin: 0;
-    font-size: var(--font-ui-medium);
-    font-weight: var(--font-semibold);
-    color: var(--text-normal);
-  }
-
-  .decks-header-buttons {
-    display: flex;
-    gap: var(--size-2-1);
-    align-items: center;
-  }
-
   /* Flat interaction — no focus ring and no press "bounce" on any panel button
      or the deck-name link (a role=button span). */
   .decks-deck-list-panel button:focus,
   .decks-deck-list-panel button:focus-visible,
   .decks-deck-list-panel .clickable-icon:focus,
   .decks-deck-list-panel .clickable-icon:focus-visible,
-  .decks-deck-list-panel .decks-deck-name-link:focus,
-  .decks-deck-list-panel .decks-deck-name-link:focus-visible {
+  .decks-deck-list-panel .decks-deck-row:focus:not(:focus-visible) {
     outline: none;
     box-shadow: none;
   }
 
   .decks-deck-list-panel button:not(.decks-tree-chevron):active,
   .decks-deck-list-panel .clickable-icon:active,
-  .decks-deck-list-panel .decks-deck-name-link:active {
+  .decks-deck-list-panel .decks-deck-row:active {
     transform: none;
   }
 
-  /* Compact icon buttons in the header + filter row. */
-  .decks-header-buttons .clickable-icon,
-  .decks-collapse-all-button {
-    padding: var(--size-2-2);
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .decks-refreshing :global(svg) {
-    animation: decks-spin 1s linear infinite;
-  }
-
-  @keyframes decks-spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-  }
-
-  /* ── Filter row (search + view toggle + collapse-all) ── */
-  .decks-filter-row {
-    display: flex;
-    align-items: center;
-    gap: var(--size-4-1);
-    padding: var(--size-4-1) var(--size-4-3);
-    border-bottom: 1px solid var(--background-modifier-border);
-  }
-
-  .decks-filter-row .decks-filter-input-wrapper {
-    flex: 1;
-    min-width: 0;
-  }
-
-  /* Compact, uniform icon button for the collapse-all control (override the
-     larger clickable-icon default so it matches the view toggle). */
-  .decks-collapse-all-button {
-    flex-shrink: 0;
-    width: 24px;
-    height: 24px;
-    min-height: 0;
-    min-width: 0;
-    padding: 0;
-  }
-
-  /* View toggle (tree / flat) — segmented control. */
-  .decks-view-toggle {
-    display: flex;
-    flex-shrink: 0;
-    background: var(--background-modifier-hover);
-    border-radius: var(--radius-s);
-    padding: 2px;
-    gap: 2px;
-  }
-
-  .decks-view-toggle-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    min-height: 0;
-    min-width: 0;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    border-radius: var(--radius-s);
-    cursor: pointer;
-    box-shadow: none;
-  }
-
-  .decks-view-toggle-btn:hover {
-    color: var(--text-normal);
-  }
-
-  .decks-view-toggle-active {
-    background: var(--background-primary);
-    color: var(--text-normal);
-    box-shadow: var(--shadow-s);
-  }
-
-  .decks-view-toggle-btn :global(svg) {
-    width: 15px;
-    height: 15px;
-  }
-
-  .decks-filter-input-wrapper {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-
-  .decks-filter-search-icon {
-    position: absolute;
-    left: var(--size-4-2);
-    color: var(--text-faint);
-    pointer-events: none;
-  }
-
-  .decks-filter-clear-button {
-    position: absolute;
-    right: var(--size-4-1);
-  }
-
-  .decks-filter-input {
-    width: 100%;
-    height: 28px;
-    padding: 0 30px;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--radius-s);
-    background: var(--background-modifier-form-field);
-    color: var(--text-normal);
-    font-size: var(--font-ui-small);
-    box-sizing: border-box;
-  }
-
-  .decks-filter-input:focus {
-    outline: none;
-    border-color: var(--background-modifier-border-focus);
-    box-shadow: none;
-  }
-
-  .decks-filter-input::placeholder {
-    color: var(--text-faint);
-  }
-
-  /* ── Deck table ── */
-  .decks-deck-table {
-    flex: 1;
+  /* ── Deck rows ── */
+  .decks-deck-rows {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-    width: 100%;
-    box-sizing: border-box;
-    min-height: 0;
+    padding: 0 var(--size-4-3);
   }
 
-  .decks-table-header {
-    grid-column: 1 / -1;
+  /* The name gives way to the counts, never the other way round. */
+  .decks-deck-row {
     display: grid;
-    grid-template-columns: subgrid;
-    /* Match the body-row rhythm (.decks-deck-row: 26px, no vertical padding) so
-       the column header is exactly one row tall on every platform. */
-    min-height: 26px;
-    padding: 0 var(--size-4-3) 0 14px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--size-4-2);
+    align-items: center;
+    min-height: 34px;
+    padding: 0 var(--size-4-1);
+    color: var(--text-normal);
+    cursor: pointer;
+  }
+
+  /* Each section's rows share one surface: side borders on every row, the ends rounded. */
+  .decks-row-grouped {
+    padding-inline: var(--size-4-2) var(--size-4-1);
+    border: 1px solid var(--background-modifier-border);
+    border-block-width: 0;
+    background: var(--background-secondary);
+  }
+
+  .decks-row-first {
+    border-top-width: 1px;
+    border-start-start-radius: var(--radius-l);
+    border-start-end-radius: var(--radius-l);
+  }
+
+  .decks-row-last {
+    border-bottom-width: 1px;
+    border-end-start-radius: var(--radius-l);
+    border-end-end-radius: var(--radius-l);
+  }
+
+  .decks-row-grouped:hover {
+    background: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover)), var(--background-secondary);
+  }
+
+  .decks-deck-row-selected,
+  .decks-deck-row-selected:hover {
+    background: linear-gradient(hsla(var(--interactive-accent-hsl), 0.15), hsla(var(--interactive-accent-hsl), 0.15)), var(--background-secondary);
+  }
+
+  /* A section is a heading over its surface, low in its row so the gap falls above it. */
+  .decks-tree-row-section {
+    align-items: end;
+    min-height: 38px;
+    padding-bottom: var(--size-4-1);
     font-size: var(--font-ui-smaller);
     font-weight: var(--font-semibold);
-    color: var(--text-faint);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
-    border-bottom: 1px solid var(--background-modifier-border);
-    align-items: center;
-    position: sticky;
-    top: 0;
-    background: var(--background-primary);
-    z-index: 1;
-  }
-
-  /* Sortable column header: strips default <button> chrome so it reads
-     as the same flat label, plus a hover cue + a tucked-in sort arrow. */
-  .decks-col-sortable {
-    background: transparent;
-    border: none;
-    outline: none;
-    padding: 0;
-    margin: 0;
-    min-height: 0;
-    min-width: 0;
-    font: inherit;
-    color: inherit;
-    text-transform: inherit;
-    letter-spacing: inherit;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    box-shadow: none;
-  }
-
-  .decks-col-sortable:hover {
-    color: var(--text-normal);
-  }
-
-  .decks-col-sortable:focus,
-  .decks-col-sortable:focus-visible {
-    outline: none;
-    box-shadow: none;
-  }
-
-  /* Deck name column header: left-align label + arrow inside its grid cell. */
-  .decks-col-deck.decks-col-sortable {
-    justify-content: flex-start;
-  }
-
-  /* Stat columns are right-aligned — keep the same alignment when the
-     header becomes a sortable button. Columns auto-size via subgrid so no
-     truncation is needed. */
-  .decks-col-stat.decks-col-sortable {
-    justify-content: flex-end;
-  }
-
-  /* Arrow: dimmed by default so it reads as an affordance, not a state.
-     Active column gets full-opacity accent color. */
-  .decks-sort-arrow {
-    display: inline-flex;
-    align-items: center;
+    letter-spacing: 0.08em;
     color: var(--text-faint);
-    opacity: 0.6;
   }
 
-  .decks-col-sortable-active .decks-sort-arrow {
-    color: var(--text-accent);
-    opacity: 1;
+  .decks-tree-row-section:first-child {
+    min-height: 28px;
   }
 
-  .decks-sort-arrow :global(svg) {
-    width: 12px;
-    height: 12px;
-  }
-
-  .decks-table-body {
-    flex: 1;
-    overflow-y: scroll;
-    overflow-x: hidden;
-    max-height: calc(100vh - 240px);
-    display: grid;
-    grid-template-columns: 1fr auto auto 36px;
-    grid-auto-rows: min-content;
-    column-gap: 20px;
-    align-content: start;
-  }
-
-  .decks-table-compact {
-    grid-template-columns: 1fr 36px;
-    column-gap: 16px;
-  }
-
-  .decks-table-compact .decks-col-stat {
-    display: none;
-  }
-
-  .decks-deck-row {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: subgrid;
-    min-height: 26px;
-    padding: 0 var(--size-4-3);
-    align-items: center;
-    border-radius: var(--radius-s);
-  }
-
-  .decks-deck-row:hover {
-    background-color: var(--background-modifier-hover);
-  }
-
-  /* ── Deck name ── */
   .decks-col-deck {
     display: flex;
     align-items: center;
-    font-size: var(--font-ui-small);
-    color: var(--text-normal);
-    justify-self: start;
     min-width: 0;
-    width: 100%;
+    font-size: var(--font-ui-small);
   }
 
-  .decks-deck-name-link {
-    flex: 1 1 auto;
-    min-width: 0;
-    cursor: pointer;
-    color: var(--text-normal);
+  .decks-tree-row-section .decks-col-deck {
+    font-size: inherit;
+  }
+
+  .decks-row-label {
     display: flex;
-    align-items: center;
-    border-radius: var(--radius-s);
+    align-items: baseline;
+    gap: 5px;
+    min-width: 0;
   }
 
   .decks-deck-name-text {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .decks-deck-name-link:hover {
-    color: var(--text-accent);
+  .decks-tree-row-folder .decks-deck-name-text {
+    font-weight: var(--font-medium);
   }
 
-  .decks-tag-group-icon {
-    flex-shrink: 0;
-    font-size: 11px;
-  }
-
-  .decks-tag-group-count {
-    flex-shrink: 0;
-    margin-left: var(--size-4-1);
+  .decks-row-meta {
+    flex: none;
     font-size: var(--font-ui-smaller);
     color: var(--text-faint);
-    font-weight: normal;
+    white-space: nowrap;
   }
 
-  /* An exam deck's readiness and last score take the New and Due columns together. */
-  .decks-col-exam {
-    grid-column: span 2;
+  /* A narrow list can't carry a deck's card count without eating its name; branch counts stay. */
+  .decks-rows-narrow .decks-tree-row-leaf .decks-row-meta {
+    display: none;
+  }
+
+  .decks-row-end {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
-    font-size: var(--font-ui-small);
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
+    gap: var(--size-4-1);
     white-space: nowrap;
+  }
+
+  /* The study button carries the counts: the play mark in the accent, each number in its colour. */
+  .decks-study-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    min-width: 0;
+    padding: 0 var(--size-4-2) 0 var(--size-2-3);
+    border: 0;
+    border-radius: 999px;
+    box-shadow: none;
+    background: var(--background-modifier-hover);
+    color: var(--text-faint);
+    font-size: var(--font-ui-smaller);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .decks-study-pill:hover {
+    background: var(--background-modifier-active-hover);
+  }
+
+  .decks-study-pill.updating {
+    opacity: 0.5;
+  }
+
+  .decks-study-pill b {
+    font-weight: var(--font-bold);
+  }
+
+  .decks-study-play {
+    display: flex;
+    color: var(--interactive-accent);
+  }
+
+  .decks-study-pill-exam {
+    background: hsla(var(--interactive-accent-hsl), 0.15);
+    color: var(--text-accent);
+  }
+
+  .decks-count-due {
+    color: var(--color-green);
+  }
+
+  .decks-count-new {
+    color: var(--color-blue);
   }
 
   .decks-exam-ring {
@@ -2496,7 +1891,7 @@
   }
 
   .decks-exam-ring-track {
-    stroke: var(--background-modifier-border);
+    stroke: var(--background-modifier-border-hover);
   }
 
   .decks-exam-ring-fill {
@@ -2511,52 +1906,12 @@
     color: var(--color-red);
   }
 
-  /* ── Stat columns ── */
-  .decks-col-stat {
-    text-align: right;
-    font-size: var(--font-ui-small);
-    color: var(--text-faint);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .decks-col-stat-label {
-    display: block;
-    white-space: nowrap;
-  }
-
-  .decks-stat-labels-trimmed .decks-col-stat-label {
-    max-width: 4ch;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .decks-col-stat.has-cards {
-    color: var(--text-accent);
-    font-weight: var(--font-medium);
-  }
-
-  .decks-col-stat.updating {
-    opacity: 0.5;
-  }
-
-  .decks-col-stat.has-limit {
-    position: relative;
-  }
-
   .decks-limit-indicator {
     font-size: 9px;
-    margin-left: 2px;
     opacity: 0.6;
   }
 
   /* ── Row action (gear) — hidden until hover ── */
-  .decks-col-config {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-left: 0;
-  }
-
   .decks-row-action {
     opacity: 0;
     transition: opacity 0.15s ease;
@@ -2597,56 +1952,6 @@
   .decks-help-text {
     font-size: var(--font-ui-small);
     color: var(--text-faint);
-  }
-
-  /* ── Heatmap ── */
-  .decks-heatmap-section {
-    flex-shrink: 0;
-    border-top: 1px solid var(--background-modifier-border);
-  }
-
-  /* ── Study stats footer ── */
-  .decks-study-stats-section {
-    padding: var(--size-4-3);
-  }
-
-  .decks-today-summary {
-    text-align: center;
-    font-size: var(--font-ui-small);
-    font-weight: var(--font-medium);
-    color: var(--text-normal);
-    margin-bottom: var(--size-4-3);
-    padding-bottom: var(--size-4-2);
-    border-bottom: 1px solid var(--background-modifier-border);
-  }
-
-  .decks-stat-value.decks-cap-reached {
-    color: var(--text-accent);
-  }
-
-  .decks-stats-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
-    gap: var(--size-4-3);
-  }
-
-  .decks-stat-item {
-    text-align: center;
-  }
-
-  .decks-stat-label {
-    font-size: var(--font-ui-smaller);
-    color: var(--text-faint);
-    margin-bottom: var(--size-4-1);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .decks-stat-value {
-    font-size: var(--font-ui-medium);
-    font-weight: var(--font-semibold);
-    color: var(--text-normal);
-    font-variant-numeric: tabular-nums;
   }
 
   /* ── Context menu (global, appended to body) ── */
@@ -2712,86 +2017,16 @@
     height: 12px;
   }
 
-  .decks-deck-row-selected,
-  .decks-deck-row-selected:hover {
-    background: var(--background-modifier-active-hover);
-  }
-
-  .decks-deck-row-pinned {
-    border-left: 2px solid var(--text-accent);
-    padding-left: calc(var(--size-4-3) - 2px);
-  }
-
-  /* ── Scrollbar ── */
-  .decks-table-body::-webkit-scrollbar {
-    width: 6px;
-  }
-
-  .decks-table-body::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .decks-table-body::-webkit-scrollbar-thumb {
-    background: var(--background-modifier-border);
-    border-radius: var(--radius-s);
-  }
-
-  .decks-table-body::-webkit-scrollbar-thumb:hover {
-    background: var(--background-modifier-border-hover);
-  }
 
   /* ── Mobile ── */
   @media (max-width: 768px) {
-    .decks-filter-input {
-      font-size: 16px;
-    }
-
     .decks-row-action {
       opacity: 1;
     }
-
-    .decks-table-body {
-      column-gap: 8px;
-    }
   }
 
-  /* ── Overflow menus (header + tabs compact) ── */
-  .decks-overflow-container {
-    position: relative;
-  }
-
-  .decks-overflow-menu {
-    position: absolute;
-    top: 100%;
-    right: 0;
-    min-width: 160px;
-    background: var(--background-primary);
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--radius-s);
-    box-shadow: var(--shadow-s);
-    z-index: 100;
-    display: flex;
-    flex-direction: column;
-    padding: var(--size-4-1);
-  }
-
-  .decks-overflow-item {
-    display: flex;
-    align-items: center;
-    gap: var(--size-4-2);
-    padding: var(--size-4-1) var(--size-4-2);
-    background: none;
-    border: none;
-    border-radius: var(--radius-s);
-    color: var(--text-normal);
-    font-size: var(--font-ui-small);
-    cursor: pointer;
-    text-align: left;
-    width: 100%;
-  }
-
-  .decks-overflow-item:hover {
-    background: var(--background-modifier-hover);
+  :global(.is-mobile) .decks-deck-row {
+    min-height: 40px;
   }
 
   /* ── Tree rows (section / folder / leaf) ── */
@@ -2841,13 +2076,6 @@
     transform: rotate(90deg);
   }
 
-  /* Leaf rows render this hidden chevron so the slot always has content and
-     never collapses; it keeps the same 16px box, just invisible. */
-  .decks-tree-chevron-hidden {
-    visibility: hidden;
-    pointer-events: none;
-  }
-
   /* Fixed-width slot so leaf rows (chevron hidden) reserve exactly the same
      space as folder rows, keeping icons/labels aligned at every depth. Uses the
      same width pattern as .decks-tree-indent, which reserves space reliably. */
@@ -2885,25 +2113,4 @@
     color: var(--text-muted);
   }
 
-  /* Section header row: subtle fill + uppercase label, expand/collapse only. */
-  .decks-tree-row-section {
-    min-height: 26px;
-    background: var(--background-secondary);
-  }
-
-  .decks-tree-row-section .decks-deck-name-link {
-    font-size: var(--font-ui-smaller);
-    font-weight: var(--font-semibold);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--text-muted);
-  }
-
-  .decks-tree-row-section .decks-deck-name-link:hover {
-    color: var(--text-normal);
-  }
-
-  .decks-tree-row-folder .decks-deck-name-link {
-    font-weight: var(--font-medium);
-  }
 </style>

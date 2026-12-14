@@ -19,6 +19,8 @@ export type DeckListSortMode =
   | "due-asc"
   | "due-desc";
 
+export type DeckListSortColumn = "name" | "new" | "due";
+
 // Deck list layout: the nested folder tree or a flat list (sections kept).
 export type DeckListView = "tree" | "flat";
 

@@ -2154,6 +2154,13 @@ code.decks-code {
 
 /* Decks tab: the header, the deck list with its detail pane, and the screens it opens. */
 .decks-dash {
+  /* Maturity level colours, shared by the rings and the statistics charts. */
+  --decks-level-new: var(--background-modifier-border);
+  --decks-level-learning: color-mix(in srgb, var(--background-modifier-border) 65%, var(--text-muted));
+  --decks-level-young: color-mix(in srgb, var(--background-modifier-border) 35%, var(--text-muted));
+  --decks-level-mature: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-primary));
+  --decks-level-strong: var(--interactive-accent);
+  --decks-level-mastered: color-mix(in srgb, var(--interactive-accent) 65%, var(--text-normal));
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -2167,6 +2174,7 @@ code.decks-code {
 .decks-dash-header {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--size-4-2);
   padding: var(--size-4-2) var(--size-4-4);
@@ -2208,6 +2216,104 @@ code.decks-code {
   font-weight: var(--font-semibold);
 }
 
+/* A clicked tab shows no ring; keyboard focus keeps one. */
+.decks-dash .decks-dash-nav-item:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.decks-dash .decks-dash-nav-item:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.decks-dash-logo {
+  display: flex;
+  color: var(--text-accent);
+}
+
+/* Study screens take the whole tab; their own title carries the way back. */
+.decks-dash-study .decks-dash-header {
+  display: none;
+}
+
+/* The Decks screen's filter, refresh and menu, at the header's end. */
+.decks-dash-tools {
+  flex: 0 1 320px;
+  min-width: 0;
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+}
+
+.decks-dash-header-sidebar .decks-dash-tools {
+  flex-basis: 100%;
+}
+
+@container (max-width: 560px) {
+  .decks-dash-tools {
+    flex-basis: 100%;
+  }
+}
+
+.decks-dash-filter {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  height: var(--input-height);
+  padding: 0 var(--size-4-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-form-field);
+  color: var(--text-faint);
+}
+
+.decks-dash-filter:focus-within {
+  border-color: var(--interactive-accent);
+}
+
+.decks-dash .decks-dash-filter-input {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+.is-mobile .decks-dash .decks-dash-filter-input {
+  font-size: 16px;
+}
+
+.decks-dash .decks-dash-filter-clear,
+.decks-dash .decks-dash-tool {
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--size-2-2);
+}
+
+.decks-dash-spinning svg {
+  animation: decks-dash-spin 1s linear infinite;
+}
+
+@keyframes decks-dash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .decks-dash-spinning svg {
+    animation: none;
+  }
+}
+
 .decks-dash-body {
   flex: 1;
   min-height: 0;
@@ -2244,17 +2350,12 @@ code.decks-code {
   height: auto;
   max-height: none;
   overflow: visible;
+  background: transparent;
 }
 
-.decks-dash .decks-dash-list .decks-deck-content,
-.decks-dash .decks-dash-list .decks-deck-table {
+.decks-dash .decks-dash-list .decks-deck-content {
   flex: none;
   overflow: visible;
-}
-
-.decks-dash .decks-dash-list .decks-table-body {
-  max-height: none;
-  overflow-y: visible;
 }
 
 .decks-dash-foot {

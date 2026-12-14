@@ -23,6 +23,8 @@ import AnkiImportUI from "../components/migration/AnkiImportUI.svelte";
 import AnkiExportUI from "../components/export/AnkiExportUI.svelte";
 import DirectoryBrowser from "../components/directory/DirectoryBrowser.svelte";
 import AiWorkbenchHub from "../components/AiWorkbenchHub.svelte";
+import AiSetup from "./AiSetup.svelte";
+import type { AiSetupOptions } from "./types";
 import { exportDeckToAnki } from "../components/export/anki-export";
 import type { AiWorkbenchData, AiWorkbenchOptions, TriageAction } from "../components/ai-workbench-types";
 
@@ -238,6 +240,41 @@ export function aiHubScreen(target: HTMLElement, options: AiWorkbenchOptions): T
       unmountQuietly(component);
       component = null;
       target.removeClass("decks-aiw-container");
+    },
+  };
+}
+
+/** The AI tab: the hub once AI is on with a key or Pro sign-in, the setup screen until then. */
+export function aiScreen(target: HTMLElement, setup: AiSetupOptions, hub: () => AiWorkbenchOptions): ToolScreen {
+  let inner: ToolScreen | null = null;
+  let shown: "setup" | "hub" | null = null;
+  let closed = false;
+  let token = 0;
+  const show = async (): Promise<void> => {
+    const mine = ++token;
+    const want = (await setup.isReady()) ? "hub" : "setup";
+    if (closed || mine !== token) return;
+    if (want === shown) {
+      inner?.refresh?.();
+      return;
+    }
+    inner?.close();
+    target.empty();
+    shown = want;
+    if (want === "hub") {
+      inner = aiHubScreen(target, hub());
+      return;
+    }
+    const component = mount(AiSetup, { target, props: { options: setup } });
+    inner = { close: () => unmountQuietly(component) };
+  };
+  show().catch(console.error);
+  return {
+    refresh: () => void show().catch(console.error),
+    close() {
+      closed = true;
+      inner?.close();
+      inner = null;
     },
   };
 }

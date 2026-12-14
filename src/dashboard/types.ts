@@ -1,7 +1,8 @@
-import type { ExamNumbers, TreeNode } from "@decks/core";
+import type { DeckLevels, ExamNumbers, TreeNode } from "@decks/core";
 import type { AnkiImportController } from "../services/AnkiImportController";
 import type { AiWorkbenchOptions } from "../components/ai-workbench-types";
 import type { DirectoryScreenOptions } from "./tool-screens";
+import type { OwnKeyProvider } from "../utils/ai-model-options";
 
 /** The screens the header's tabs open. */
 export type DashboardTab = "decks" | "statistics" | "cards" | "ai";
@@ -11,6 +12,16 @@ export interface HostScreens {
   ankiImport: () => AnkiImportController;
   directory: () => DirectoryScreenOptions;
   aiHub: () => AiWorkbenchOptions;
+  aiSetup: () => AiSetupOptions;
+}
+
+/** What the AI tab's setup screen asks of the plugin while AI is off or missing its key. */
+export interface AiSetupOptions {
+  isReady: () => Promise<boolean>;
+  startProSignIn: () => void;
+  pricingUrl: () => string;
+  /** Saves the key (or the local server URL), selects the provider and turns AI on. */
+  turnOn: (provider: OwnKeyProvider, value: string) => Promise<void>;
 }
 
 /** Today's work across every deck, for the What's next card. */
@@ -32,7 +43,7 @@ export interface DeckDetail {
   due: number;
   fresh: number;
   minutes: number;
-  mastery: { percent: number; mature: number; strong: number; mastered: number } | null;
+  mastery: { levels: DeckLevels; percent: number; mature: number; strong: number; mastered: number } | null;
   forecast: number[] | null;
   exam: ExamNumbers | null;
   canCram: boolean;
@@ -49,7 +60,7 @@ export function minutesFor(cards: number, paceSeconds: number): number {
 export interface DashboardHeaderExports {
   setTab(tab: DashboardTab | null): void;
   setPlacement(sidebar: boolean): void;
-  setAiEnabled(enabled: boolean): void;
+  setSyncing(busy: boolean): void;
 }
 
 export interface WhatsNextExports {

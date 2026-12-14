@@ -6,7 +6,7 @@ import { DeckManager } from "@/services/DeckManager";
 import type { DecksSettings } from "@/settings";
 import { I18n, yieldToUI } from "@decks/core";
 import { Logger } from "@/utils/logging";
-import { ItemView, WorkspaceLeaf, Notice, Scope, type App, type ViewStateResult } from "obsidian";
+import { ItemView, Menu, WorkspaceLeaf, Notice, Scope, type App, type ViewStateResult } from "obsidian";
 import { Scheduler } from "@decks/core";
 import { ExamAttempt, type DeckProfile } from "@decks/core";
 import { launchExamForSelection } from "./exam/launchExam";
@@ -26,7 +26,7 @@ import DashboardHeader from "../dashboard/DashboardHeader.svelte";
 import WhatsNext from "../dashboard/WhatsNext.svelte";
 import DeckDetailPane from "../dashboard/DeckDetailPane.svelte";
 import { ExamScreen, ReviewScreen, type StudyHost, type StudySession } from "../dashboard/study-screens";
-import { ankiExportScreen, aiHubScreen, directoryScreen, importScreen, profilesScreen, type ToolScreen } from "../dashboard/tool-screens";
+import { ankiExportScreen, aiScreen, directoryScreen, importScreen, profilesScreen, type ToolScreen } from "../dashboard/tool-screens";
 import type { HostScreens } from "../dashboard/types";
 import {
   DASHBOARD_SCREENS,
@@ -52,6 +52,7 @@ import {
   levelTotal,
   loadSessionReport,
   loadDeckForecasts,
+  loadDeckLevels,
   loadNodeNumbers,
   masteryPercent,
   readinessTotal,
@@ -66,7 +67,7 @@ import { ProgressTracker } from "@/utils/progress";
 import { openDeckSourceFile } from "@/utils/deck-source";
 import type { DeckListPanelComponent } from "../types/svelte-components";
 import type { IDatabaseService } from "../database/DatabaseFactory";
-import type { DeckListSortMode, DeckListView } from "@/settings";
+import type { DeckListSortColumn, DeckListSortMode, DeckListView } from "@/settings";
 
 export class DecksView extends ItemView {
   private db: IDatabaseService;
@@ -111,6 +112,7 @@ export class DecksView extends ItemView {
   private markPainted: () => void = () => {};
   private detailToken = 0;
   private nextToken = 0;
+  private masteryToken = 0;
   private latestDecks: DeckWithProfile[] = [];
   private latestStats = new Map<string, DeckStats>();
   private globalCap: { done: number; cap: number } | null = null;
@@ -219,9 +221,7 @@ export class DecksView extends ItemView {
 
   applyAiEnabledUpdate(enabled: boolean): void {
     this.settings.ai.enabled = enabled;
-    this.header?.setAiEnabled(enabled);
-    if (!enabled && this.route.screen === "ai") this.navigate(this.home());
-    this.deckListPanelComponent?.updateAiEnabled?.(enabled);
+    if (this.route.screen === "ai") this.tool?.refresh?.();
   }
 
   getViewType(): string {
@@ -296,6 +296,7 @@ export class DecksView extends ItemView {
     this.shell.decks.toggleClass("decks-dash-hidden", !onDecks);
     this.shell.screen.toggleClass("decks-dash-hidden", onDecks);
     this.header?.setTab(tabOf(this.route.screen));
+    this.contentEl.toggleClass("decks-dash-study", STUDY_SCREENS.has(this.route.screen));
     if (onDecks) {
       this.decksKey = this.route.key ?? this.decksKey;
       this.unmountScreen();
@@ -443,8 +444,8 @@ export class DecksView extends ItemView {
         return options ? directoryScreen(target, options) : null;
       }
       case "ai": {
-        const options = this.hostScreens?.aiHub();
-        return options && this.settings.ai.enabled ? aiHubScreen(target, options) : null;
+        const host = this.hostScreens;
+        return host ? aiScreen(target, host.aiSetup(), host.aiHub) : null;
       }
       case "export": {
         const pending = this.pendingExport;
@@ -613,6 +614,7 @@ export class DecksView extends ItemView {
       minutes: minutesFor(node.dueCount + node.newCount, this.pace),
       mastery: levels
         ? {
+            levels,
             percent: masteryPercent(levels),
             mature: levels.count.mature,
             strong: levels.count.strong,
@@ -666,6 +668,47 @@ export class DecksView extends ItemView {
     void this.showDetail();
   }
 
+  /** Every deck's levels in one query, for the rings in the list. */
+  private async refreshMastery(): Promise<void> {
+    const token = ++this.masteryToken;
+    const levels = await loadDeckLevels(this.db);
+    if (token === this.masteryToken) this.deckListPanelComponent?.setDeckLevels?.(levels);
+  }
+
+  /** The list's menu: sorting, view options and the screens the old panel toolbar opened. */
+  private showListMenu(event: MouseEvent): void {
+    const t = I18n.t;
+    const panel = this.deckListPanelComponent;
+    const view = this.settings.ui.deckListView;
+    const sort = this.settings.ui.deckListSort;
+    const menu = new Menu();
+    const sorts: [DeckListSortColumn, string][] = [
+      ["name", t.deckList.sortByName],
+      ["new", t.deckList.sortByNewCardCount],
+      ["due", t.deckList.sortByDueCardCount],
+    ];
+    for (const [column, title] of sorts) {
+      const arrow = sort === `${column}-asc` ? " ↑" : sort === `${column}-desc` ? " ↓" : "";
+      menu.addItem((item) =>
+        item
+          .setTitle(title + arrow)
+          .setIcon("arrow-up-down")
+          .setChecked(arrow !== "")
+          .onClick(() => void panel?.sortBy?.(column))
+      );
+    }
+    menu.addSeparator();
+    menu.addItem((item) => item.setTitle(t.deckList.treeView).setIcon("list-tree").setChecked(view === "tree").onClick(() => panel?.setListView?.("tree")));
+    menu.addItem((item) => item.setTitle(t.deckList.flatView).setIcon("list").setChecked(view === "flat").onClick(() => panel?.setListView?.("flat")));
+    menu.addItem((item) => item.setTitle(t.deckList.collapseAll).setIcon("fold-vertical").onClick(() => panel?.collapseAll?.()));
+    menu.addSeparator();
+    menu.addItem((item) => item.setTitle(t.deckList.profiles).setIcon("settings").onClick(() => this.navigate({ screen: "profiles" })));
+    menu.addItem((item) => item.setTitle(t.directory.browseOpen).setIcon("store").onClick(() => this.navigate({ screen: "directory" })));
+    menu.addItem((item) => item.setTitle(t.deckList.ankiImport).setIcon("download").onClick(() => this.navigate({ screen: "import" })));
+    menu.addItem((item) => item.setTitle(t.deckList.srMigration).setIcon("package").onClick(() => this.navigate({ screen: "migrate" })));
+    menu.showAtMouseEvent(event);
+  }
+
   /** The other open Decks views, which mirror this one's list settings. */
   private siblings(): DecksView[] {
     return this.app.workspace
@@ -698,11 +741,12 @@ export class DecksView extends ItemView {
       target: container.createDiv(),
       props: {
         onNavigate: (tab: DashboardTab) => this.navigate(tab === "decks" ? this.home() : { screen: tab }),
-        onBack: () => this.navigate(this.home()),
         onOpenFullWidth: () => void openDashboard(this.app, this.route),
+        onFilter: (text: string) => this.deckListPanelComponent?.setFilterText?.(text),
+        onRefresh: async () => await this.deckListPanelComponent?.refreshList?.(),
+        onMenu: (event: MouseEvent) => this.showListMenu(event),
       },
     }) as DashboardHeaderExports;
-    this.header.setAiEnabled(this.settings.ai.enabled);
     const body = container.createDiv({ cls: "decks-dash-body" });
     const decks = body.createDiv({ cls: "decks-dash-decks" });
     const main = decks.createDiv({ cls: "decks-dash-main" });
@@ -732,7 +776,6 @@ export class DecksView extends ItemView {
     this.deckListPanelComponent = mount(DeckListPanel, {
       target: list,
       props: {
-        statisticsService: this.statisticsService,
         db: this.db,
         deckSynchronizer: this.deckSynchronizer,
         tagGroupService: this.tagGroupService,
@@ -777,18 +820,11 @@ export class DecksView extends ItemView {
         customDeckService: this.customDeckService,
         onRefresh: () => this.refresh(),
         openStatisticsModal: (scope?: string) => this.navigate({ screen: "statistics", key: scope }),
-        openProfilesManagerModal: () => this.navigate({ screen: "profiles" }),
-        openSrMigrationModal: () => this.navigate({ screen: "migrate" }),
-        openAnkiImportModal: () => this.navigate({ screen: "import" }),
         openDeckConfigModal: (deck: DeckWithProfile) => this.openDeckConfigModal(deck),
-        openFlashcardManager: () => this.navigate({ screen: "cards" }),
-        openAiWorkbench: () => this.navigate({ screen: "ai" }),
-        openDirectoryBrowser: () => this.navigate({ screen: "directory" }),
         onExportAnki: (deck: Deck, deckIds: string[] | undefined, scope: DashboardScope) => {
           this.pendingExport = { deck, deckIds };
           this.navigate({ screen: "export", scope });
         },
-        aiEnabled: this.settings.ai.enabled,
         deckTag: this.settings.parsing.deckTag,
         pinnedDeckIds: this.settings.ui.pinnedDeckIds,
         onTogglePin: (id: string) => this.togglePin(id),
@@ -799,7 +835,6 @@ export class DecksView extends ItemView {
         onChangeDeckListView: (view: DeckListView) => this.changeDeckListView(view),
         collapsedDeckNodeIds: this.settings.ui.collapsedDeckNodeIds,
         onSetCollapsedIds: (ids: string[]) => this.setCollapsedIds(ids),
-        globalReviewToday: null,
         onSelectNode: (node: TreeNode | null, exam: ExamNumbers | null) => this.onSelectNode(node, exam),
       },
     }) as DeckListPanelComponent;
@@ -852,6 +887,9 @@ export class DecksView extends ItemView {
     await this.deckListPanelComponent?.updateAll?.(updatedDecks, deckStats);
     await this.pushGlobalReviewCap();
     this.refreshWhatsNext().catch((error) => this.logger.debug("Could not count today's work", error));
+    this.refreshMastery().catch((error) => this.logger.debug("Could not read deck mastery", error));
+    // A screen restored at startup read the database before the sync log replayed into it.
+    this.tool?.refresh?.();
     this.markPainted();
   }
 
@@ -860,7 +898,6 @@ export class DecksView extends ItemView {
     try {
       const status = await this.deckManager.getGlobalDailyCapStatus();
       this.globalCap = status;
-      this.deckListPanelComponent?.updateGlobalReviewToday?.(status);
     } catch (error) {
       this.logger.debug("Could not refresh global review cap status", error);
     }
@@ -953,7 +990,7 @@ export class DecksView extends ItemView {
     if (this.backgroundSyncInFlight) return;
     this.backgroundSyncInFlight = true;
     try {
-      this.deckListPanelComponent?.setSyncing?.(true);
+      this.header?.setSyncing(true);
       await this.deckSynchronizer.performSync();
       const decks = await this.db.getAllDecksWithProfiles();
       const stats = await this.getAllDeckStatsMap();
@@ -962,7 +999,7 @@ export class DecksView extends ItemView {
     } catch (error) {
       this.logger.error("Background sync failed:", error);
     } finally {
-      this.deckListPanelComponent?.setSyncing?.(false);
+      this.header?.setSyncing(false);
       this.backgroundSyncInFlight = false;
     }
   }

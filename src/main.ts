@@ -117,7 +117,7 @@ import type {
   AiWorkbenchOptions,
   TriageAction,
 } from "./components/ai-workbench-types";
-import { buildModelOptions } from "./utils/ai-model-options";
+import { buildModelOptions, type OwnKeyProvider } from "./utils/ai-model-options";
 import type {
   AiSessionRestore,
   AiSessionSnapshot,
@@ -126,7 +126,7 @@ import { AiGeneratorController } from "./services/AiGeneratorController";
 import { PdfOcrCache } from "@decks/core";
 import { ObsidianFileStore } from "./services/ObsidianFileStore";
 import { buildSectionContent, hashPdf, loadPdf, renderPageImage } from "./utils/pdf";
-import { buildAiConfig } from "./services/ai-config";
+import { buildAiConfig, isAiReady } from "./services/ai-config";
 import { FlashcardComposer } from "./services/FlashcardComposer";
 import { AiBatchRefactorModalWrapper } from "./components/AiBatchRefactorModalWrapper";
 import type { AiGeneratorOptions, AiSessionSeed } from "./components/ai-generator-types";
@@ -145,6 +145,7 @@ import { DecksSettingTab } from "./components/settings/SettingsTab";
 
 import { DecksView, handOverToDashboard, openDashboard } from "./components/DecksView";
 import { RETIRED_VIEWS, RetiredView } from "./dashboard/retired-view";
+import type { AiSetupOptions } from "./dashboard/types";
 import { ReleaseNotesModal } from "./components/ReleaseNotesModal";
 import {
   ReleaseNotesView,
@@ -649,6 +650,7 @@ export default class DecksPlugin extends Plugin {
                 },
               }),
               aiHub: () => this.aiWorkbenchOptions(),
+              aiSetup: () => this.aiSetupOptions(),
             },
             this.examMissHooks(),
             this.reviewRepairHooks(),
@@ -2292,6 +2294,27 @@ export default class DecksPlugin extends Plugin {
     );
   }
 
+  /** What the AI tab's setup screen does: Pro sign-in, or a key that turns AI on. */
+  private aiSetupOptions(): AiSetupOptions {
+    return {
+      isReady: () => isAiReady(this.settings, this.aiKeyStore),
+      startProSignIn: () => {
+        this.decksProAuth.startSignIn(this.app.vault.getName());
+        new Notice(I18n.t.settings.ai.signInPending);
+      },
+      pricingUrl: () => this.decksProAuth.pricingUrl(),
+      turnOn: async (provider: OwnKeyProvider, value: string) => {
+        if (provider === "openai-compatible") this.settings.ai.localBaseUrl = value;
+        else await this.aiKeyStore.set(provider, value);
+        this.settings.ai.provider = provider;
+        this.settings.ai.enabled = true;
+        await this.saveSettings();
+        this.refreshSettingsTab();
+        await this.eachDecksView((view) => view.applyAiEnabledUpdate(true));
+      },
+    };
+  }
+
   /** What the AI workbench hub reads and does. */
   private aiWorkbenchOptions(): AiWorkbenchOptions {
     return {
@@ -2939,6 +2962,7 @@ export default class DecksPlugin extends Plugin {
         // The settings panel rendered its signed-out state before the browser
         // round-trip; repaint so it reflects the account without a reopen.
         this.refreshSettingsTab();
+        await this.eachDecksView((view) => view.applyAiEnabledUpdate(true));
       }
     } catch (error) {
       this.logger.error("Decks Pro sign-in failed", error);

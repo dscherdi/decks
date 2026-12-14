@@ -1199,12 +1199,6 @@
     --decks-stats-new: color-mix(in srgb, var(--color-blue) 85%, var(--text-normal));
     --decks-stats-danger: color-mix(in srgb, var(--color-red) 75%, var(--text-normal));
     --decks-stats-warning: color-mix(in srgb, var(--color-orange) 65%, var(--text-normal));
-    --decks-level-new: var(--background-modifier-border);
-    --decks-level-learning: color-mix(in srgb, var(--background-modifier-border) 65%, var(--text-muted));
-    --decks-level-young: color-mix(in srgb, var(--background-modifier-border) 35%, var(--text-muted));
-    --decks-level-mature: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-primary));
-    --decks-level-strong: var(--interactive-accent);
-    --decks-level-mastered: color-mix(in srgb, var(--interactive-accent) 65%, var(--text-normal));
     display: flex;
     flex-direction: column;
     gap: 12px;

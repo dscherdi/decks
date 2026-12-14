@@ -1,10 +1,9 @@
-import type { TreeNode } from "@decks/core";
+import type { DeckLevels, TreeNode } from "@decks/core";
 // Simplified Svelte component types that work with TypeScript
 import type { Deck, DeckOrGroup, DeckStats } from "../database/types";
 import type { IDatabaseService } from "../database/DatabaseFactory";
-import type { StatisticsService } from "@decks/core";
 import type { DeckSynchronizer } from "../services/DeckSynchronizer";
-import type { DeckListSortMode, DeckListView } from "../settings";
+import type { DeckListSortColumn, DeckListSortMode, DeckListView } from "../settings";
 import type { App } from "obsidian";
 
 // Base Svelte component interface (Svelte 4 style)
@@ -61,10 +60,14 @@ export type DeckListPanelComponent = (
   // return zero for a custom deck id and would otherwise shadow the real
   // counts.
   updateCustomDeckStatsById?(deckId: string, newStats: DeckStats): void;
-  // Flips a non-blocking "background sync in flight" indicator in the
-  // panel header (animates the existing refresh button). The deck list
-  // stays populated throughout — only the icon reflects the state.
-  setSyncing?(isSyncing: boolean): void;
+  // Dashboard header controls: the filter text, the list menu and its refresh button.
+  setFilterText?(text: string): void;
+  setListView?(view: DeckListView): void;
+  collapseAll?(): void;
+  refreshList?(): Promise<void>;
+  sortBy?(column: DeckListSortColumn): Promise<void>;
+  // Per-deck levels for the rows' mastery rings, loaded once for every deck.
+  setDeckLevels?(levels: ReadonlyMap<string, DeckLevels>): void;
   // Push fresh pinned ids in after a settings save / cross-device reload
   // so the panel resorts without remounting.
   updatePinnedIds?(ids: string[]): void;
@@ -77,11 +80,6 @@ export type DeckListPanelComponent = (
   updateCollapsedIds?(ids: string[]): void;
   // Push a new min-card-count threshold in after settings change.
   updateMinDeckCardCount?(value: number): void;
-  // Push the AI-enabled toggle in after a settings change so the generate
-  // button enables/disables without remounting.
-  updateAiEnabled?(enabled: boolean): void;
-  // Push the global daily review-cap status ({done, cap}) or null when disabled.
-  updateGlobalReviewToday?(v: { done: number; cap: number } | null): void;
   // Dashboard: whether a click selects a row, and which row is selected.
   setSelection?(selectable: boolean, id: string | null): void;
   studyEverything?(name: string): void;
@@ -97,7 +95,6 @@ export interface DeckListPanelConstructor {
   new (options: {
     target: Element;
     props?: {
-      statisticsService: StatisticsService;
       deckSynchronizer: DeckSynchronizer;
       db: IDatabaseService;
       app: App;
