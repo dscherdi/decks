@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { I18n, type OcclusionMask } from "@decks/core";
   import DocInfoButton from "./DocInfoButton.svelte";
+  import { listenOnHostWindow } from "../utils/host-window";
 
   const o = I18n.t.occlusion;
 
@@ -197,16 +198,17 @@
     onSave(rounded);
   }
 
+  let rootEl: HTMLDivElement;
+
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return listenOnHostWindow(rootEl, { keydown: onKey });
   });
 </script>
 
-<div class="decks-occlusion-studio">
+<div class="decks-occlusion-studio" bind:this={rootEl}>
   <div class="decks-occlusion-studio-header">
     <span class="decks-occlusion-studio-title">{o.studioTitle}</span>
     <span class="decks-occlusion-studio-hint">{o.drawHint}</span>

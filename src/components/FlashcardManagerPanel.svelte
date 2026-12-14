@@ -25,6 +25,7 @@
   import { I18n } from "@decks/core";
   import { studyTagsFor } from "@decks/core";
   import type { TagScopeOptions } from "@decks/core";
+  import { windowOfEvent } from "../utils/host-window";
   import { ConfirmModal } from "./ConfirmModal";
 
   const t = I18n.t;
@@ -158,14 +159,15 @@
       const next = Math.max(MIN_COLUMN_WIDTH, startWidth + delta);
       columnWidths = { ...columnWidths, [column]: next };
     };
+    const win = windowOfEvent(event);
     const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
+      win.removeEventListener("pointermove", onMove);
+      win.removeEventListener("pointerup", onUp);
       resizingColumn = null;
       onColumnWidthsChange?.({ ...columnWidths });
     };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    win.addEventListener("pointermove", onMove);
+    win.addEventListener("pointerup", onUp);
   }
 
   type SortColumn =

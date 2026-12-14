@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, createEventDispatcher } from "svelte";
+  import { listenOnHostWindow } from "../../utils/host-window";
   import { I18n } from "@decks/core";
 
   const r = I18n.t.review;
@@ -193,7 +194,7 @@
     const onWindowResize = () => {
       if (open) resize();
     };
-    window.addEventListener("resize", onWindowResize);
+    const stopResize = surfaceEl ? listenOnHostWindow(surfaceEl, { resize: onWindowResize }) : () => {};
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined" && surfaceEl) {
       ro = new ResizeObserver(() => {
@@ -203,7 +204,7 @@
     }
     if (open) tick().then(resize);
     return () => {
-      window.removeEventListener("resize", onWindowResize);
+      stopResize();
       ro?.disconnect();
     };
   });

@@ -50,6 +50,7 @@
   import { Notice, setIcon } from "obsidian";
   import type { App } from "obsidian";
   import type { DeckListSortMode, DeckListView } from "@/settings";
+  import { windowOf } from "../utils/host-window";
 
   const t = I18n.t;
   const filesLabel = (count: number): string =>
@@ -70,6 +71,8 @@
   let filterText = "";
   let heatmapComponent: ReviewHeatmap;
   let activeDropdown: HTMLElement | null = null;
+  /** The window the open menu is in, so closing it removes the listeners from the right one. */
+  let dropdownWindow: Window = window;
   let activeDropdownDeckId: string | null = null;
   let dropdownEventListeners: {
     click?: (e: Event) => void;
@@ -844,13 +847,16 @@
     // Position dropdown with viewport bounds checking
     const button = event.target as HTMLElement;
     const rect = button.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
+    // Menus open in the window the button is in; a tab dragged out has its own.
+    const hostWin = windowOf(button);
+    dropdownWindow = hostWin;
+    const viewportWidth = hostWin.innerWidth;
+    const viewportHeight = hostWin.innerHeight;
 
     dropdown.addClass("decks-context-menu");
 
     // Temporarily append to measure dimensions
-    activeDocument.body.appendChild(dropdown);
+    hostWin.document.body.appendChild(dropdown);
     const dropdownRect = dropdown.getBoundingClientRect();
 
     // Calculate optimal position
@@ -894,13 +900,13 @@
     // Add event listeners with slight delay to prevent immediate closure
     window.setTimeout(() => {
       if (dropdownEventListeners.click) {
-        activeDocument.addEventListener("click", dropdownEventListeners.click);
+        hostWin.document.addEventListener("click", dropdownEventListeners.click);
       }
       if (dropdownEventListeners.scroll) {
-        window.addEventListener("scroll", dropdownEventListeners.scroll, true);
+        hostWin.addEventListener("scroll", dropdownEventListeners.scroll, true);
       }
       if (dropdownEventListeners.resize) {
-        window.addEventListener("resize", dropdownEventListeners.resize);
+        hostWin.addEventListener("resize", dropdownEventListeners.resize);
       }
     }, 0);
   }
@@ -1017,13 +1023,16 @@
     // Position dropdown with viewport bounds checking
     const button = event.target as HTMLElement;
     const rect = button.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
+    // Menus open in the window the button is in; a tab dragged out has its own.
+    const hostWin = windowOf(button);
+    dropdownWindow = hostWin;
+    const viewportWidth = hostWin.innerWidth;
+    const viewportHeight = hostWin.innerHeight;
 
     dropdown.addClass("decks-context-menu");
 
     // Temporarily append to measure dimensions
-    activeDocument.body.appendChild(dropdown);
+    hostWin.document.body.appendChild(dropdown);
     const dropdownRect = dropdown.getBoundingClientRect();
 
     // Calculate optimal position
@@ -1067,13 +1076,13 @@
     // Add event listeners with slight delay to prevent immediate closure
     window.setTimeout(() => {
       if (dropdownEventListeners.click) {
-        activeDocument.addEventListener("click", dropdownEventListeners.click);
+        hostWin.document.addEventListener("click", dropdownEventListeners.click);
       }
       if (dropdownEventListeners.scroll) {
-        window.addEventListener("scroll", dropdownEventListeners.scroll, true);
+        hostWin.addEventListener("scroll", dropdownEventListeners.scroll, true);
       }
       if (dropdownEventListeners.resize) {
-        window.addEventListener("resize", dropdownEventListeners.resize);
+        hostWin.addEventListener("resize", dropdownEventListeners.resize);
       }
     }, 0);
   }
@@ -1173,12 +1182,15 @@
 
     const button = event.target as HTMLElement;
     const rect = button.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
+    // Menus open in the window the button is in; a tab dragged out has its own.
+    const hostWin = windowOf(button);
+    dropdownWindow = hostWin;
+    const viewportWidth = hostWin.innerWidth;
+    const viewportHeight = hostWin.innerHeight;
 
     dropdown.addClass("decks-context-menu");
 
-    activeDocument.body.appendChild(dropdown);
+    hostWin.document.body.appendChild(dropdown);
     const dropdownRect = dropdown.getBoundingClientRect();
 
     let top = rect.bottom + 5;
@@ -1214,13 +1226,13 @@
 
     window.setTimeout(() => {
       if (dropdownEventListeners.click) {
-        activeDocument.addEventListener("click", dropdownEventListeners.click);
+        hostWin.document.addEventListener("click", dropdownEventListeners.click);
       }
       if (dropdownEventListeners.scroll) {
-        window.addEventListener("scroll", dropdownEventListeners.scroll, true);
+        hostWin.addEventListener("scroll", dropdownEventListeners.scroll, true);
       }
       if (dropdownEventListeners.resize) {
-        window.addEventListener("resize", dropdownEventListeners.resize);
+        hostWin.addEventListener("resize", dropdownEventListeners.resize);
       }
     }, 0);
   }
@@ -1320,11 +1332,14 @@
     activeId: string,
   ) {
     const rect = button.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
+    // Menus open in the window the button is in; a tab dragged out has its own.
+    const hostWin = windowOf(button);
+    dropdownWindow = hostWin;
+    const viewportWidth = hostWin.innerWidth;
+    const viewportHeight = hostWin.innerHeight;
 
     dropdown.addClass("decks-context-menu");
-    activeDocument.body.appendChild(dropdown);
+    hostWin.document.body.appendChild(dropdown);
     const dropdownRect = dropdown.getBoundingClientRect();
 
     let top = rect.bottom + 5;
@@ -1352,13 +1367,13 @@
     dropdownEventListeners.resize = closeActiveDropdown;
     window.setTimeout(() => {
       if (dropdownEventListeners.click) {
-        activeDocument.addEventListener("click", dropdownEventListeners.click);
+        hostWin.document.addEventListener("click", dropdownEventListeners.click);
       }
       if (dropdownEventListeners.scroll) {
-        window.addEventListener("scroll", dropdownEventListeners.scroll, true);
+        hostWin.addEventListener("scroll", dropdownEventListeners.scroll, true);
       }
       if (dropdownEventListeners.resize) {
-        window.addEventListener("resize", dropdownEventListeners.resize);
+        hostWin.addEventListener("resize", dropdownEventListeners.resize);
       }
     }, 0);
   }
@@ -1444,17 +1459,17 @@
 
       // Clean up all event listeners
       if (dropdownEventListeners.click) {
-        activeDocument.removeEventListener("click", dropdownEventListeners.click);
+        dropdownWindow.document.removeEventListener("click", dropdownEventListeners.click);
       }
       if (dropdownEventListeners.scroll) {
-        window.removeEventListener(
+        dropdownWindow.removeEventListener(
           "scroll",
           dropdownEventListeners.scroll,
           true
         );
       }
       if (dropdownEventListeners.resize) {
-        window.removeEventListener("resize", dropdownEventListeners.resize);
+        dropdownWindow.removeEventListener("resize", dropdownEventListeners.resize);
       }
 
       // Clear stored references

@@ -2,6 +2,7 @@
   import { createEventDispatcher, onMount } from "svelte";
   import { Setting } from "obsidian";
   import type { Deck, AnkiExportConfig } from "../../database/types";
+  import { hostWindowListeners } from "../../utils/host-window";
   import { I18n } from "@decks/core";
 
   const t = I18n.t;
@@ -101,9 +102,7 @@
   });
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
-
-<div class="decks-anki-export-ui">
+<div class="decks-anki-export-ui" use:hostWindowListeners={{ keydown: handleKeydown }}>
   <h2 class="">{I18n.format(t.ankiExport.titleWithName, { name: deck.name })}</h2>
   <!-- Deck Information Section -->
   <div class="decks-deck-info-section">

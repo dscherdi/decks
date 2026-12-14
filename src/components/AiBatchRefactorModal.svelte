@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount } from "svelte";
   import type { App } from "obsidian";
   import type { Flashcard } from "../database/types";
   import { acceptAllStates, type AiProviderId, applyBatch, type BatchCardState, cardResultPatch, discardAllStates, effectiveSplit, I18n, type RefactorFieldSet, type RefactorImage, type RefactorProposal, type RefactorResult, setCardStatus } from "@decks/core";
@@ -15,6 +15,7 @@
     IMAGE_EXTENSIONS,
   } from "../utils/attachments";
   import { FilePickerModal } from "../utils/file-picker";
+  import { listenOnHostWindow, windowOf } from "../utils/host-window";
   import { isReverseCard } from "../utils/reverse-card";
 
   interface BatchRunOptions {
@@ -83,14 +84,14 @@
 
   // Mobile: show either the list or the detail (with a back button).
   let mobile = false;
+  let rootEl: HTMLDivElement;
   function updateMobile() {
-    mobile = window.innerWidth <= 768;
+    mobile = windowOf(rootEl).innerWidth <= 768;
   }
   onMount(() => {
     updateMobile();
-    window.addEventListener("resize", updateMobile);
+    return listenOnHostWindow(rootEl, { resize: updateMobile });
   });
-  onDestroy(() => window.removeEventListener("resize", updateMobile));
 
   // --- Shared AI input box (one prompt/context applied to every card) ---
   let prompt = "";
@@ -266,7 +267,7 @@
   }
 </script>
 
-<div class="decks-ai-batch">
+<div class="decks-ai-batch" bind:this={rootEl}>
   <div class="decks-ai-batch-header">
     <h3>{b.title}</h3>
     <div class="decks-ai-batch-sub">

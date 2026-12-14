@@ -35,6 +35,7 @@
   import ReviewSessionReport from "./ReviewSessionReport.svelte";
   import { SessionLog, buildSessionReport, type SessionReport } from "@decks/core";
   import DocInfoButton from "../DocInfoButton.svelte";
+  import { listenOnHostWindow, windowOf } from "../../utils/host-window";
   import {
     DEFAULT_REVIEW_SHORTCUTS,
     matchesShortcut,
@@ -97,6 +98,8 @@
   export let cramMode = false;
   export let allCards: Flashcard[] = [];
   export let isActive: (() => boolean) | undefined = undefined;
+  let rootEl: HTMLDivElement;
+  let stopHostListeners: (() => void) | null = null;
   /** Re-read and repair for a card that keeps lapsing. Null when the workbench
    *  never wrote these cards, and then nothing is offered. */
   export let repair: {
@@ -561,8 +564,12 @@
       }
       if (followAnswer && !answerPending) followRevealedAnswer(node, stack);
     };
+    // The card's own window: a tab moved to another window keeps measuring while the main one is hidden.
+    let frameWin = windowOf(node);
     const schedule = (): void => {
-      if (!frame) frame = requestAnimationFrame(measure);
+      if (frame) return;
+      frameWin = windowOf(node);
+      frame = frameWin.requestAnimationFrame(measure);
     };
     const observer = new ResizeObserver(schedule);
     observer.observe(node);
@@ -585,7 +592,7 @@
     return {
       destroy() {
         observer.disconnect();
-        if (frame) cancelAnimationFrame(frame);
+        if (frame) frameWin.cancelAnimationFrame(frame);
         for (const type of READER_SCROLL_EVENTS) node.removeEventListener(type, readerScrolls);
         schedulePendingMeasure = () => {};
         resetCardScroll = () => {};
@@ -736,10 +743,8 @@
       await startReviewRound();
     }
 
-    // Add keydown event listener
-    window.addEventListener("keydown", handleKeydown);
-    // Click-outside closes the card-actions dropdown.
-    window.addEventListener("mousedown", handleDocumentMouseDown);
+    // Keys, and click-outside closing the card-actions dropdown, follow the window this screen is in.
+    stopHostListeners = listenOnHostWindow(rootEl, { keydown: handleKeydown, mousedown: handleDocumentMouseDown });
   });
 
   function handleDocumentMouseDown(event: MouseEvent) {
@@ -1595,9 +1600,7 @@
   }
 
   onDestroy(async () => {
-    // Clean up keydown event listener
-    window.removeEventListener("keydown", handleKeydown);
-    window.removeEventListener("mousedown", handleDocumentMouseDown);
+    stopHostListeners?.();
 
     // Stop any in-progress read-aloud
     tts?.stop();
@@ -1757,7 +1760,7 @@
   }
 </script>
 
-<div class="decks-review-modal">
+<div class="decks-review-modal" bind:this={rootEl}>
   <div class="decks-modal-header">
     <div class="decks-modal-title-row">
       <h3>

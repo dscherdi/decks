@@ -20,6 +20,7 @@
     judgePending,
   } from "@decks/core";
   import type { Flashcard } from "../../database/types";
+  import { listenOnHostWindow } from "../../utils/host-window";
   import DocInfoButton from "../DocInfoButton.svelte";
 
   export let attempt: ExamAttempt;
@@ -592,20 +593,23 @@
     }));
   }
 
+  let rootEl: HTMLDivElement;
+  let stopHostListeners: (() => void) | null = null;
+
   onMount(() => {
-    window.addEventListener("keydown", handleKeydown);
+    stopHostListeners = listenOnHostWindow(rootEl, { keydown: handleKeydown });
     startTimer();
     loadQuestionState();
     questionShownAt = Date.now();
   });
 
   onDestroy(() => {
-    window.removeEventListener("keydown", handleKeydown);
+    stopHostListeners?.();
     stopTimer();
   });
 </script>
 
-<div class="decks-exam">
+<div class="decks-exam" bind:this={rootEl}>
   <div class="decks-exam-header">
     <div class="decks-exam-title-row">
       <h3 class="decks-exam-title">
