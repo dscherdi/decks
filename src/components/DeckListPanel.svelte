@@ -26,8 +26,14 @@
     directoryPackageLabel,
     directoryRecordRef,
     packageExamDeckId,
+    examNumbersFor,
+    examTargets,
+    loadExamData,
+    nodeOpensExam,
+    readinessPercent,
+    NO_EXAM_DATA,
   } from "@decks/core";
-  import type { DeckTree, DirectoryDeckRecord, TreeNode, FlatRow } from "@decks/core";
+  import type { DeckTree, DirectoryDeckRecord, TreeNode, FlatRow, ExamData, ExamNumbers } from "@decks/core";
 
   import ReviewHeatmap from "./statistics/ReviewHeatmap.svelte";
   import DocInfoButton from "./DocInfoButton.svelte";
@@ -462,6 +468,43 @@
     deckListView,
     directoryTitles,
   );
+  // Exam readiness, read after the tree so the counts never wait for it.
+  let examData: ExamData = NO_EXAM_DATA;
+  let examToken = 0;
+  $: examDeckIds = new Set(allDecks.filter((deck) => deck.profile.examEnabled === true).map((deck) => deck.id));
+  $: void refreshExams(tree, examDeckIds);
+
+  async function refreshExams(current: DeckTree, ids: ReadonlySet<string>): Promise<void> {
+    const token = ++examToken;
+    try {
+      const next = await loadExamData(db, examTargets(current, ids));
+      if (token === examToken) examData = next;
+    } catch (error) {
+      console.error("Could not load exam readiness:", error);
+    }
+  }
+
+  function examOf(node: TreeNode, data: ExamData): ExamNumbers | null {
+    return nodeOpensExam(node) ? examNumbersFor(node, data, examDeckIds) : null;
+  }
+
+  function examTitle(exam: ExamNumbers): string {
+    const ready = I18n.format(t.exam.readinessLabel, {
+      percent: readinessPercent(exam.readiness),
+      secure: exam.readiness.secure,
+      correct: exam.readiness.correct,
+      missed: exam.readiness.missed,
+      untried: exam.readiness.untried,
+    });
+    const latest = exam.attempts[0];
+    if (!latest) return `${ready}\n${t.exam.noAttempts}`;
+    const last = I18n.format(latest.passed ? t.exam.lastPassed : t.exam.lastFailed, {
+      score: `${Math.round(latest.scorePct)}%`,
+      mark: exam.passMark,
+    });
+    return `${ready}\n${last}`;
+  }
+
   $: filtering = filterText.trim().length > 0;
   // Leaving a search discards any transient folds made during it.
   $: if (!filtering && searchCollapsed.size) searchCollapsed = new Set();
@@ -1831,6 +1874,33 @@
                   {/if}
                 </span>
               </div>
+              {#if examOf(node, examData)}
+                {@const exam = examOf(node, examData)}
+                {#if exam}
+                  <div class="decks-col-exam" title={examTitle(exam)}>
+                    <svg class="decks-exam-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                      <circle class="decks-exam-ring-track" cx="7" cy="7" r="5.5" fill="none" stroke-width="2.5"></circle>
+                      <circle
+                        class="decks-exam-ring-fill"
+                        cx="7"
+                        cy="7"
+                        r="5.5"
+                        fill="none"
+                        stroke-width="2.5"
+                        stroke-dasharray="{(readinessPercent(exam.readiness) / 100) * 34.56} 34.56"
+                        transform="rotate(-90 7 7)"
+                      ></circle>
+                    </svg>
+                    <span>{readinessPercent(exam.readiness)}%</span>
+                    {#if exam.attempts[0]}
+                      <span
+                        class="decks-exam-last"
+                        class:decks-exam-failed={!exam.attempts[0].passed}
+                      >· {Math.round(exam.attempts[0].scorePct)}% {exam.attempts[0].passed ? "✓" : "✗"}</span>
+                    {/if}
+                  </div>
+                {/if}
+              {:else}
               <div
                 class="decks-col-stat"
                 class:has-cards={node.newCount > 0}
@@ -1855,6 +1925,7 @@
                   <span class="decks-limit-indicator">📅</span>
                 {/if}
               </div>
+              {/if}
               <div class="decks-col-config">
                 {#if node.kind !== "section"}
                   <button
@@ -2293,6 +2364,39 @@
     font-size: var(--font-ui-smaller);
     color: var(--text-faint);
     font-weight: normal;
+  }
+
+  /* An exam deck's readiness and last score take the New and Due columns together. */
+  .decks-col-exam {
+    grid-column: span 2;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .decks-exam-ring {
+    flex: none;
+  }
+
+  .decks-exam-ring-track {
+    stroke: var(--background-modifier-border);
+  }
+
+  .decks-exam-ring-fill {
+    stroke: var(--color-green);
+  }
+
+  .decks-exam-last {
+    color: var(--color-green);
+  }
+
+  .decks-exam-last.decks-exam-failed {
+    color: var(--color-red);
   }
 
   /* ── Stat columns ── */
