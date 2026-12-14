@@ -1,6 +1,6 @@
 {
   "name": "decks",
-  "version": "2.15.7",
+  "version": "2.16.0",
   "description": "Decks - Spaced repetition flashcards for Obsidian with FSRS algorithm",
   "main": "dist/main.js",
   "source": "src/main.ts",
@@ -30,7 +30,7 @@
   "author": "Xherdi Lika",
   "license": "AGPL-3.0-or-later",
   "dependencies": {
-    "@decks/core": "git+https://github.com/dscherdi/decks-core.git#4bfd86c61a06d0219e20e4c587ee116bebd766e1",
+    "@decks/core": "git+https://github.com/dscherdi/decks-core.git#2550e027637db745af8805e528730dbfa047af01",
     "chart.js": "^4.5.1",
     "chartjs-adapter-date-fns": "^3.0.0",
     "date-fns": "^4.1.0",
