@@ -306,7 +306,7 @@ Devices running an older Decks version keep scheduling with FSRS-6; the optimize
 
 Training runs the open-spaced-repetition reference trainer (fsrs-rs), compiled to WebAssembly and bundled with the plugin. It fits FSRS-7, and FSRS-6 alongside for older Decks versions. Where WebAssembly SIMD isn't available, the plugin's own FSRS-6 optimizer runs instead.
 
-The FSRS-7 model matches the reference implementation bit for bit on its test fixtures. On the open srs-benchmark dataset (10,000 Anki users, 94 million reviews scored), FSRS-7's defaults had a lower log loss than FSRS-6's (0.347 vs 0.351), and trained FSRS-7 beat trained FSRS-6 for 76% of users (0.324 vs 0.334).
+The FSRS-7 model matches the reference implementation bit for bit on its test fixtures. In our own run on the open srs-benchmark dataset (10,000 Anki users, 94 million reviews scored), FSRS-7's defaults had a lower log loss than FSRS-6's (0.347 vs 0.351), and trained FSRS-7 beat trained FSRS-6 for 76% of users (0.324 vs 0.334).
 
 </details>
 
