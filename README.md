@@ -21,9 +21,9 @@
 
 > **Coming from the Spaced Repetition plugin?** Jump to Decks without losing your progress — the built-in one-click migrator extracts your `::` cards into clean Decks decks, rewrites each note into readable prose, and carries over your review history, all while leaving your original notes untouched. You pick up your reviews right where you left off. See [Coming from Spaced Repetition](#coming-from-spaced-repetition).
 
-> **Coming from Anki?** Import an Anki `.apkg` export in one click — your decks, cards, media, and review history come with you, and your cards resume on FSRS-6 right where Anki left them. See [Coming from Anki](#coming-from-anki).
+> **Coming from Anki?** Import an Anki `.apkg` export in one click — your decks, cards, media, and review history come with you, and FSRS-7 picks up each card from its Anki review history. See [Coming from Anki](#coming-from-anki).
 
-Tag a file with `#decks`. Each `##` heading becomes the front of a card; the text below becomes the back. Tables, image occlusion, and `==cloze==` highlights work the same way. Scheduling is handled by FSRS-6 — the modern spaced-repetition algorithm.
+Tag a file with `#decks`. Each `##` heading becomes the front of a card; the text below becomes the back. Tables, image occlusion, and `==cloze==` highlights work the same way. Scheduling is handled by FSRS-7, the newest version of the open-source FSRS spaced-repetition algorithm.
 
 ![Demo](https://raw.githubusercontent.com/dscherdi/decks/HEAD/decks_showcase.gif)
 
@@ -33,8 +33,8 @@ Tag a file with `#decks`. Each `##` heading becomes the front of a card; the tex
 
 - **Your notes are already the deck.** Tag a file; each heading at your chosen level becomes a front and the text below becomes the back. Coming from Anki, there's nothing to author twice.
 - **Four formats, no syntax to learn.** Headers, two-column tables, image occlusion, and `==cloze==` from highlights you already use.
-- **FSRS-native scheduling.** Three profiles (Standard / Intensive / Trained), per-tag retention targets, no SM-2 baggage.
-- **Algorithm tuning.** One-click optimizer trains the FSRS weights on your own review history — better scheduling for your forgetting curve, all client-side.
+- **FSRS-7 scheduling.** Standard or Trained parameters per profile, per-tag retention targets, no SM-2 baggage.
+- **Algorithm tuning.** One-click optimizer trains FSRS-7 on your own review history and applies it only when it predicts your reviews better, all client-side.
 - **Real multi-device sync.** Database merges across iCloud/Dropbox automatically — review on phone and desktop, no lost history.
 - **Built for mobile.** Touch-tuned review UI, safe-area aware, tested daily on phones.
 
@@ -246,10 +246,10 @@ See **[decksmd.app/docs/exams/overview/](https://decksmd.app/docs/exams/overview
 ## What you get
 
 - Browse mode and timed review sessions with daily limits.
-- Per-tag profiles (Standard / Intensive FSRS, retention target, daily quotas).
+- Per-tag profiles (Standard or Trained FSRS parameters, retention target, daily quotas).
 - Custom decks built from filter rules — e.g., every card tagged `#high-school`.
 - Exam mode: graded exam sessions with multiple-choice, type-in, and cloze questions.
-- Statistics: heatmap, retention, future-due forecast, intervals, hourly breakdown, answer-button stats.
+- Statistics: heatmap, retention, Recall today, Prediction check, future-due forecast, study simulation, intervals, hourly breakdown, answer-button stats.
 - Anki import and export, automatic backups, multi-device merge sync.
 - Keyboard shortcuts: **Space** to flip, **1–4** to rate.
 
@@ -293,18 +293,20 @@ If your sync provider creates conflict-copy files (e.g. iCloud's `<deviceId> (Ma
 
 ## Personalized scheduling
 
-FSRS ships with sensible defaults that work well out of the box. Once you've accumulated ~100 reviews, you can train the algorithm's 21 weights against your own review history and get card schedules tailored to your specific forgetting curve — the same kind of thing Anki desktop does, but client-side, no server, no telemetry.
+Every deck is scheduled with FSRS-7, which ships with defaults that work well out of the box. Each card's memory is rebuilt from its review history, so switching loses nothing. Once you've accumulated ~100 reviews, you can train FSRS-7's parameters on your own review history and get schedules tailored to your forgetting curve — client-side, no server, no telemetry.
 
-**Settings → Algorithm tuning → Optimize parameters.** Training runs in seconds for typical decks; you'll see a before/after log-loss comparison, click Apply to use the trained weights or Discard to keep defaults. Re-train any time to refine the weights as you accumulate more reviews.
+**Settings → Algorithm tuning → Optimize parameters.** Training runs in seconds for typical decks. It scores the trained parameters against the ones in use on the same reviews and offers Apply only when they predict your reviews better. Re-train any time as you accumulate more reviews.
 
-Trained weights are global but per-profile applied — pick **Trained** in any profile's FSRS profile dropdown to opt that profile in. Intensive profiles continue to use their sub-day defaults; existing card data is preserved through training.
+Trained parameters are global but per-profile applied — pick **Trained** in any profile's FSRS profile dropdown to opt that profile in. Parameters trained before FSRS-7 keep working on Trained profiles until you optimize again. Existing card data is preserved through training.
+
+Devices running an older Decks version keep scheduling with FSRS-6; the optimize dialog tells you when one synced this month.
 
 <details>
 <summary>How it works under the hood</summary>
 
-The optimizer matches the open-spaced-repetition reference methodology: Adam optimizer over binary cross-entropy loss, cosine-annealed learning rate, parameter clipping against published FSRS-6 bounds. Step count scales with your review history (more reviews → more iterations).
+Training runs the open-spaced-repetition reference trainer (fsrs-rs), compiled to WebAssembly and bundled with the plugin. It fits FSRS-7, and FSRS-6 alongside for older Decks versions. Where WebAssembly SIMD isn't available, the plugin's own FSRS-6 optimizer runs instead.
 
-The implementation has been validated against the published FSRS-6 spec (1396/1396 forward-pass cases match bit-exact) and benchmarked against 443M anonymized Anki reviews — calibration of shipped defaults agrees with empirical recall to within 0.8 percentage points.
+The FSRS-7 model matches the reference implementation bit for bit on its test fixtures. On the open srs-benchmark dataset (10,000 Anki users, 94 million reviews scored), FSRS-7's defaults had a lower log loss than FSRS-6's (0.347 vs 0.351), and trained FSRS-7 beat trained FSRS-6 for 76% of users (0.324 vs 0.334).
 
 </details>
 
@@ -319,7 +321,7 @@ Open **Settings → Decks** for daily limits, retention targets, search paths, s
 
 - New cards per day, review cards per day (per deck)
 - Retention target (default 90%)
-- FSRS profile: Standard, Intensive, or Trained (Trained available after optimizing parameters)
+- FSRS profile: Standard or Trained (Trained available after optimizing parameters)
 - Header level for parsing (or "Title" to use the filename)
 - Review order: oldest due first, or random
 - Cloze deletions: enabled by default
