@@ -1322,36 +1322,6 @@ export class DecksSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName(I18n.t.settings.ui.reviewDisplayMode)
-      .setDesc(I18n.t.settings.ui.reviewDisplayModeDesc)
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption("modal", I18n.t.settings.ui.displayModeModal)
-          .addOption("tab", I18n.t.settings.ui.displayModeTab)
-          .setValue(this.settings.ui.reviewDisplayMode)
-          .onChange(async (value) => {
-            this.settings.ui.reviewDisplayMode = value as "modal" | "tab";
-            await this.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName(I18n.t.settings.ui.flashcardManagerDisplayMode)
-      .setDesc(I18n.t.settings.ui.flashcardManagerDisplayModeDesc)
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption("modal", I18n.t.settings.ui.displayModeModal)
-          .addOption("tab", I18n.t.settings.ui.displayModeTab)
-          .setValue(this.settings.ui.flashcardManagerDisplayMode)
-          .onChange(async (value) => {
-            this.settings.ui.flashcardManagerDisplayMode = value as
-              | "modal"
-              | "tab";
-            await this.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
       .setName(I18n.t.settings.ui.minDeckCardCount)
       .setDesc(I18n.t.settings.ui.minDeckCardCountDesc)
       .addText((text) =>

@@ -1,7 +1,17 @@
 import type { ExamNumbers, TreeNode } from "@decks/core";
+import type { AnkiImportController } from "../services/AnkiImportController";
+import type { AiWorkbenchOptions } from "../components/ai-workbench-types";
+import type { DirectoryScreenOptions } from "./tool-screens";
 
 /** The screens the header's tabs open. */
-export type DashboardTab = "decks" | "statistics" | "cards";
+export type DashboardTab = "decks" | "statistics" | "cards" | "ai";
+
+/** What the plugin supplies for screens built from its own services. */
+export interface HostScreens {
+  ankiImport: () => AnkiImportController;
+  directory: () => DirectoryScreenOptions;
+  aiHub: () => AiWorkbenchOptions;
+}
 
 /** Today's work across every deck, for the What's next card. */
 export interface NextNumbers {
@@ -39,6 +49,7 @@ export function minutesFor(cards: number, paceSeconds: number): number {
 export interface DashboardHeaderExports {
   setTab(tab: DashboardTab | null): void;
   setPlacement(sidebar: boolean): void;
+  setAiEnabled(enabled: boolean): void;
 }
 
 export interface WhatsNextExports {

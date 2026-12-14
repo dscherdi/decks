@@ -11,14 +11,20 @@
   const { onNavigate, onBack, onOpenFullWidth }: Props = $props();
 
   const t = I18n.t;
-  const tabs: { tab: DashboardTab; label: string }[] = [
+  let current = $state<DashboardTab | null>("decks");
+  let inSidebar = $state(false);
+  let aiEnabled = $state(false);
+
+  const tabs = $derived<{ tab: DashboardTab; label: string }[]>([
     { tab: "decks", label: t.views.decks },
     { tab: "statistics", label: t.statistics.title },
     { tab: "cards", label: t.dashboard.navCards },
-  ];
+    ...(aiEnabled ? [{ tab: "ai" as const, label: t.dashboard.navAi }] : []),
+  ]);
 
-  let current = $state<DashboardTab | null>("decks");
-  let inSidebar = $state(false);
+  export function setAiEnabled(enabled: boolean): void {
+    aiEnabled = enabled;
+  }
 
   /** The tab the route belongs to; null for screens no tab opens. */
   export function setTab(tab: DashboardTab | null): void {

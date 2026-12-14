@@ -22,7 +22,6 @@ import { DirectoryService, directoryErrorMessage } from "./services/DirectorySer
 import { isFreshInstall } from "./utils/first-install";
 import { noteDeckTag } from "./utils/deck-tag";
 import { serialized } from "./utils/serialized";
-import { DirectoryBrowserModal } from "./components/directory/DirectoryBrowserModal";
 import { DirectoryExporter, type DirectoryExportOutput } from "./services/DirectoryExporter";
 import { DirectoryExportModal } from "./components/export/DirectoryExportModal";
 import type { DirectoryExportDetails } from "./settings";
@@ -112,13 +111,12 @@ import { AiConceptController } from "./services/AiConceptController";
 import { AiCritiqueController } from "./services/AiCritiqueController";
 import { AiGradingController } from "./services/AiGradingController";
 import { AiMatchController } from "./services/AiMatchController";
-import {
-  AiWorkbenchView,
-  VIEW_TYPE_AI_WORKBENCH,
-  type AiWorkbenchData,
-  type AiWorkbenchGap,
-  type TriageAction,
-} from "./components/AiWorkbenchView";
+import type {
+  AiWorkbenchData,
+  AiWorkbenchGap,
+  AiWorkbenchOptions,
+  TriageAction,
+} from "./components/ai-workbench-types";
 import { buildModelOptions } from "./utils/ai-model-options";
 import type {
   AiSessionRestore,
@@ -145,29 +143,17 @@ import { resolveModelId } from "./utils/ai-model-options";
 import { type DecksSettings, DEFAULT_SETTINGS } from "./settings";
 import { DecksSettingTab } from "./components/settings/SettingsTab";
 
-import { DecksView, openDashboard } from "./components/DecksView";
+import { DecksView, handOverToDashboard, openDashboard } from "./components/DecksView";
+import { RETIRED_VIEWS, RetiredView } from "./dashboard/retired-view";
 import { ReleaseNotesModal } from "./components/ReleaseNotesModal";
 import {
   ReleaseNotesView,
   VIEW_TYPE_RELEASE_NOTES,
 } from "./components/ReleaseNotesView";
 import { shouldShowReleaseNotes } from "./utils/release-notes";
-import { SrMigrationController } from "./services/SrMigrationController";
-import { SrMigrationModalWrapper } from "./components/migration/SrMigrationModalWrapper";
 import { AnkiImportController } from "./services/AnkiImportController";
-import { AnkiImportModalWrapper } from "./components/migration/AnkiImportModalWrapper";
-import {
-  FlashcardManagerView,
-  VIEW_TYPE_FLASHCARD_MANAGER,
-  openFlashcardManager,
-} from "./components/FlashcardManagerView";
 import { TestDeckService } from "./services/TestDeckService";
 import { CustomDeckService } from "@decks/core";
-import {
-  FlashcardReviewView,
-  VIEW_TYPE_FLASHCARD_REVIEW,
-} from "./components/review/FlashcardReviewView";
-import { ExamView, VIEW_TYPE_FLASHCARD_EXAM } from "./components/exam/ExamView";
 import type { ExamMissHooks } from "./components/exam/exam-miss-props";
 import {
   type CardSource,
@@ -179,7 +165,6 @@ import { questionFronts, refactorAsNote } from "./utils/reverse-card";
 import { parsingSettings, setParsingSettingsSource } from "./utils/parsing-settings";
 
 export const VIEW_TYPE_DECKS = "decks-view";
-export { VIEW_TYPE_FLASHCARD_REVIEW, VIEW_TYPE_FLASHCARD_MANAGER };
 
 /**
  * Deep merge utility that ignores null and undefined values
@@ -652,69 +637,37 @@ export default class DecksPlugin extends Plugin {
             () => this.saveSettings(),
             (card) => this.openEditFlashcardModal(card),
             (cards) => this.openBatchRefactorModal(cards),
-            () => void this.openAiWorkbench(),
-            () => this.openAnkiImportModal(),
+            {
+              ankiImport: () => this.ankiImportController(),
+              directory: () => ({
+                app: this.app,
+                http: new ObsidianHttpClient(),
+                db: this.db,
+                directory: this.directoryService,
+                onChanged: async () => {
+                  await this.eachDecksView((view) => view.refresh());
+                },
+              }),
+              aiHub: () => this.aiWorkbenchOptions(),
+            },
             this.examMissHooks(),
             this.reviewRepairHooks(),
-            () => this.openDirectoryBrowser(),
           )
       );
 
-      // Register the review tab view
-      this.registerView(
-        VIEW_TYPE_FLASHCARD_REVIEW,
-        (leaf) =>
-          new FlashcardReviewView(
-            leaf,
-            this.scheduler,
-            this.settings,
-            this.db,
-            this.reviewRepairHooks()
-          )
-      );
-
-      // Register the exam tab view
-      this.registerView(
-        VIEW_TYPE_FLASHCARD_EXAM,
-        (leaf) => new ExamView(leaf, this.db, this.examMissHooks())
-      );
-
-      // Register the flashcard manager tab view
-      this.registerView(
-        VIEW_TYPE_FLASHCARD_MANAGER,
-        (leaf) =>
-          new FlashcardManagerView(
-            leaf,
-            this.db,
-            this.customDeckService,
-            this.settings,
-          ),
-      );
+      // Tabs earlier versions opened become the Decks tab when a saved layout brings them back.
+      for (const retired of RETIRED_VIEWS) {
+        this.registerView(
+          retired.type,
+          (leaf) => new RetiredView(leaf, retired.type, retired.route, (from, route) => handOverToDashboard(this.app, from, route))
+        );
+      }
 
       // The workbench's pile in the status bar; it opens the hub.
       this.aiStatusEl = this.addStatusBarItem();
       this.aiStatusEl.addClass("decks-ai-status");
       this.aiStatusEl.hide();
       this.aiStatusEl.onClickEvent(() => void this.openAiWorkbench());
-
-      // Options at construction, not after setViewState, so Obsidian can
-      // restore the leaf with the workspace.
-      this.registerView(
-        VIEW_TYPE_AI_WORKBENCH,
-        (leaf) =>
-          new AiWorkbenchView(leaf, {
-            load: () => this.loadAiWorkbench(),
-            onOpenSession: (id) => this.openAiGeneratorModal(id),
-            onNewSession: () => this.openAiGeneratorModal(),
-            setArchived: (id, archived) =>
-              // Archiving must not float the session back to the top of the
-              // hub, so the touch is suppressed.
-              this.db.updateAiSession(id, { archived }, { touch: false }),
-            triage: (card, action) => this.triageAiCard(card, action),
-            onGenerateGap: (gap) => this.openGapSession(gap),
-            setModel: (id) => this.setAiModel(id),
-          }),
-      );
 
       // Register the AI generator tab view
       this.registerView(
@@ -892,25 +845,7 @@ export default class DecksPlugin extends Plugin {
         id: "open-flashcard-manager",
         name: I18n.t.commands.openManager,
         callback: () => {
-          openFlashcardManager(
-            this.app,
-            this.db,
-            this.customDeckService,
-            this.settings,
-            undefined,
-            async () => {
-              await this.eachDecksView((view) => view.refresh());
-            },
-            async () => {
-              await this.deckManager.cleanupOrphanedDecks();
-            },
-            (widths) => {
-              this.settings.ui.managerColumnWidths = widths;
-              void this.saveSettings();
-            },
-            (card) => this.openEditFlashcardModal(card),
-            (cards) => this.openBatchRefactorModal(cards),
-          );
+          void openDashboard(this.app, { screen: "cards" });
         },
       });
 
@@ -1413,8 +1348,11 @@ export default class DecksPlugin extends Plugin {
 
     // The generator is a leaf now; without this the settings merge would carry
     // the dead key into every future save of data.json.
-    delete (this.settings.ui as unknown as Record<string, unknown>)
-      .aiGeneratorDisplayMode;
+    const retiredUi = this.settings.ui as unknown as Record<string, unknown>;
+    delete retiredUi.aiGeneratorDisplayMode;
+    // Study and the card manager always open in the Decks tab now.
+    delete retiredUi.reviewDisplayMode;
+    delete retiredUi.flashcardManagerDisplayMode;
     setParsingSettingsSource(() => this.settings);
   }
 
@@ -2168,22 +2106,9 @@ export default class DecksPlugin extends Plugin {
   }
 
   openSrMigrationModal(): void {
-    const controller = new SrMigrationController(
-      this.app,
-      this.db,
-      this.deckSynchronizer,
-      this.settings,
-      this.logger,
-    );
-    new SrMigrationModalWrapper(
-      this.app,
-      this.db,
-      controller,
-      async () => {
-        await this.eachDecksView((view) => view.refresh());
-      },
-    ).open();
+    void openDashboard(this.app, { screen: "migrate" });
   }
+
 
   /** Choose a .dpkg file from disk and offer to add its deck. */
   private pickDirectoryPackage(): void {
@@ -2347,18 +2272,16 @@ export default class DecksPlugin extends Plugin {
   }
 
   openDirectoryBrowser(): void {
-    new DirectoryBrowserModal(this.app, {
-      http: new ObsidianHttpClient(),
-      db: this.db,
-      directory: this.directoryService,
-      onChanged: async () => {
-        await this.eachDecksView((view) => view.refresh());
-      },
-    }).open();
+    void openDashboard(this.app, { screen: "directory" });
   }
 
+
   openAnkiImportModal(): void {
-    const controller = new AnkiImportController(
+    void openDashboard(this.app, { screen: "import" });
+  }
+
+  private ankiImportController(): AnkiImportController {
+    return new AnkiImportController(
       this.app,
       this.db,
       this.deckSynchronizer,
@@ -2367,15 +2290,22 @@ export default class DecksPlugin extends Plugin {
       this.templateSyncService,
       () => this.saveSettings(),
     );
-    new AnkiImportModalWrapper(
-      this.app,
-      this.db,
-      controller,
-      async () => {
-        await this.eachDecksView((view) => view.refresh());
-      },
-    ).open();
   }
+
+  /** What the AI workbench hub reads and does. */
+  private aiWorkbenchOptions(): AiWorkbenchOptions {
+    return {
+      load: () => this.loadAiWorkbench(),
+      onOpenSession: (id) => this.openAiGeneratorModal(id),
+      onNewSession: () => this.openAiGeneratorModal(),
+      // Archiving must not float the session back to the top of the hub, so the touch is suppressed.
+      setArchived: (id, archived) => this.db.updateAiSession(id, { archived }, { touch: false }),
+      triage: (card, action) => this.triageAiCard(card, action),
+      onGenerateGap: (gap) => this.openGapSession(gap),
+      setModel: (id) => this.setAiModel(id),
+    };
+  }
+
 
   // Write the kept generated cards to disk, then register/sync the deck so the
   // new cards appear. Returns a result the modal surfaces to the user.
@@ -2562,13 +2492,9 @@ export default class DecksPlugin extends Plugin {
   /** Reveal the hub, reusing its leaf. Refreshed on every open, since the pile
    *  changes underneath it whenever the generator runs. */
   async openAiWorkbench(): Promise<void> {
-    const { workspace } = this.app;
-    const existing = workspace.getLeavesOfType(VIEW_TYPE_AI_WORKBENCH);
-    const leaf = existing.length > 0 ? existing[0] : workspace.getLeaf("tab");
-    await leaf.setViewState({ type: VIEW_TYPE_AI_WORKBENCH, active: true });
-    if (leaf.view instanceof AiWorkbenchView) await leaf.view.refresh();
-    await workspace.revealLeaf(leaf);
+    await openDashboard(this.app, { screen: "ai" });
   }
+
 
   /** A session and its pile, for Resume. Discarded cards come back too — a
    *  dropped card is still evidence of what the model proposed. */

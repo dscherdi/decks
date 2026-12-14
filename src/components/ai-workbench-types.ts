@@ -22,3 +22,14 @@ export interface AiWorkbenchGap {
 
 /** Keep over the flag, discard, or open the session on the card to fix it. */
 export type TriageAction = "keep" | "discard" | "fix";
+
+/** What the hub does: read its data, open or start sessions, and act on cards. */
+export interface AiWorkbenchOptions {
+  load: () => Promise<AiWorkbenchData>;
+  onOpenSession: (id: string) => void;
+  onNewSession: () => void;
+  setArchived: (id: string, archived: boolean) => Promise<void>;
+  triage: (card: AiStagedCard, action: TriageAction) => Promise<void>;
+  onGenerateGap: (gap: AiWorkbenchGap) => void;
+  setModel: (id: string) => Promise<void>;
+}

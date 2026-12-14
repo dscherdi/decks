@@ -82,8 +82,6 @@ export interface DecksSettings {
     // Hide the %%dk:…%% card identity markers in the Live Preview editor. The
     // line under the cursor still shows them; the file is never changed.
     hideAnchorTokensInEditor: boolean;
-    reviewDisplayMode: "modal" | "tab";
-    flashcardManagerDisplayMode: "modal" | "tab";
     // Deck / group / custom-deck ids the user has pinned to the top of
     // the deck list. Synced across devices via data.json.
     pinnedDeckIds: string[];
@@ -244,8 +242,6 @@ export const DEFAULT_SETTINGS: DecksSettings = {
     backgroundRefreshInterval: 120,
     enableNotices: false,
     hideAnchorTokensInEditor: true,
-    reviewDisplayMode: "modal",
-    flashcardManagerDisplayMode: "modal",
     pinnedDeckIds: [],
     deckListSort: "name-asc",
     deckListView: "tree",

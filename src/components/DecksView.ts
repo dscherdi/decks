@@ -1,4 +1,4 @@
-import type { DeckWithProfile, DeckStats, DeckGroup, Flashcard, DeckOrGroup, CustomDeckGroup, FilterDefinition } from "@/database/types";
+import type { Deck, DeckWithProfile, DeckStats, DeckGroup, Flashcard, DeckOrGroup, CustomDeckGroup, FilterDefinition } from "@/database/types";
 import { meaningGradingAvailable } from "../services/AiGradingController";
 import { VIEW_TYPE_DECKS } from "@/main";
 import { DeckSynchronizer } from "@/services/DeckSynchronizer";
@@ -8,33 +8,37 @@ import { I18n, yieldToUI } from "@decks/core";
 import { Logger } from "@/utils/logging";
 import { ItemView, WorkspaceLeaf, Notice, Scope, type App, type ViewStateResult } from "obsidian";
 import { Scheduler } from "@decks/core";
-import { FlashcardReviewModalWrapper } from "./review/FlashcardReviewModalWrapper";
-import {
-  FlashcardReviewView,
-  VIEW_TYPE_FLASHCARD_REVIEW,
-} from "./review/FlashcardReviewView";
 import { ExamAttempt, type DeckProfile } from "@decks/core";
 import { launchExamForSelection } from "./exam/launchExam";
 import { launchCramForSelection } from "./review/launchCram";
 import type { ExamMissHooks } from "./exam/exam-miss-props";
 import type { ReviewRepairHooks } from "./review/review-repair-props";
-import { ExamModalWrapper } from "./exam/ExamModalWrapper";
-import { ExamView, VIEW_TYPE_FLASHCARD_EXAM } from "./exam/ExamView";
-import { StatisticsModal } from "./settings/StatisticsModal";
-import { ProfilesManagerModal } from "./config/ProfilesManagerModal";
-import { SrMigrationModalWrapper } from "./migration/SrMigrationModalWrapper";
 import { SrMigrationController } from "@/services/SrMigrationController";
 import { StatisticsService } from "@decks/core";
 import { TagGroupService, tagScopeFromSettings } from "@decks/core";
 import { CustomDeckService } from "@decks/core";
-import { mountManagerPanel, openFlashcardManager } from "./FlashcardManagerView";
+import { mountManagerPanel } from "./manager-panel";
+import type { EditTarget } from "./FlashcardManagerEditTypes";
 import StatisticsUI from "./statistics/StatisticsUI.svelte";
 import { StatisticsDatesModal } from "./statistics/StatisticsDatesModal";
 import type { DaySpan } from "./statistics/period";
 import DashboardHeader from "../dashboard/DashboardHeader.svelte";
 import WhatsNext from "../dashboard/WhatsNext.svelte";
 import DeckDetailPane from "../dashboard/DeckDetailPane.svelte";
-import { HOME_ROUTE, parseRoute, savedRouteOf, sameRoute, saveRoute, type DashboardRoute, type DashboardScreen } from "../dashboard/route";
+import { ExamScreen, ReviewScreen, type StudyHost, type StudySession } from "../dashboard/study-screens";
+import { ankiExportScreen, aiHubScreen, directoryScreen, importScreen, profilesScreen, type ToolScreen } from "../dashboard/tool-screens";
+import type { HostScreens } from "../dashboard/types";
+import {
+  DASHBOARD_SCREENS,
+  HOME_ROUTE,
+  parseRoute,
+  savedRouteOf,
+  sameRoute,
+  saveRoute,
+  type DashboardRoute,
+  type DashboardScope,
+  type DashboardScreen,
+} from "../dashboard/route";
 import {
   minutesFor,
   type DashboardHeaderExports,
@@ -46,6 +50,7 @@ import {
 import {
   forecastBounds,
   levelTotal,
+  loadSessionReport,
   loadDeckForecasts,
   loadNodeNumbers,
   masteryPercent,
@@ -79,12 +84,10 @@ export class DecksView extends ItemView {
   private saveSettings: () => Promise<void>;
   private openEditModal?: (card: Flashcard) => Promise<void>;
   private openBatchRefactor?: (cards: Flashcard[]) => Promise<void>;
-  private openAiWorkbench?: () => void;
-  private openAnkiImport?: () => void;
 
   private route: DashboardRoute = HOME_ROUTE;
   private restored = false;
-  private inSidebar = false;
+  private placedInSidebar = false;
   private wide = false;
   private shell: { decks: HTMLElement; screen: HTMLElement } | null = null;
   private header: DashboardHeaderExports | null = null;
@@ -93,8 +96,19 @@ export class DecksView extends ItemView {
   private screenComponent: ReturnType<typeof mount> | null = null;
   private screenShown: DashboardScreen | null = null;
   private pendingCardsFilter: FilterDefinition | null = null;
+  private pendingCardsEdit: EditTarget | null = null;
+  private pendingProfiles: { tab: "settings" | "assignments"; profileId?: string } | null = null;
   private selected: { node: TreeNode; exam: ExamNumbers | null } | null = null;
   private decksKey: string | undefined;
+  private study: ReviewScreen | ExamScreen | null = null;
+  private pendingStudy: StudySession | null = null;
+  private pendingExam: { attempt: ExamAttempt; deckName: string; onRetake: () => void } | null = null;
+  private studiesOpened = 0;
+  private tool: ToolScreen | null = null;
+  private pendingExport: { deck: Deck; deckIds?: string[] } | null = null;
+  private restoring = false;
+  private painted: Promise<void>;
+  private markPainted: () => void = () => {};
   private detailToken = 0;
   private nextToken = 0;
   private latestDecks: DeckWithProfile[] = [];
@@ -117,11 +131,9 @@ export class DecksView extends ItemView {
     saveSettings: () => Promise<void>,
     openEditModal?: (card: Flashcard) => Promise<void>,
     openBatchRefactor?: (cards: Flashcard[]) => Promise<void>,
-    openAiWorkbench?: () => void,
-    openAnkiImport?: () => void,
+    private hostScreens?: HostScreens,
     private examMissHooks?: ExamMissHooks,
     private reviewRepairHooks?: ReviewRepairHooks,
-    private openDirectoryBrowser?: () => void,
   ) {
     super(leaf);
     this.db = database;
@@ -138,10 +150,9 @@ export class DecksView extends ItemView {
     this.saveSettings = saveSettings;
     this.openEditModal = openEditModal;
     this.openBatchRefactor = openBatchRefactor;
-    this.openAiWorkbench = openAiWorkbench;
-    this.openAnkiImport = openAnkiImport;
 
     this.progressTracker = progressTracker;
+    this.painted = new Promise((resolve) => (this.markPainted = resolve));
   }
 
   private async togglePin(id: string): Promise<void> {
@@ -208,6 +219,8 @@ export class DecksView extends ItemView {
 
   applyAiEnabledUpdate(enabled: boolean): void {
     this.settings.ai.enabled = enabled;
+    this.header?.setAiEnabled(enabled);
+    if (!enabled && this.route.screen === "ai") this.navigate(this.home());
     this.deckListPanelComponent?.updateAiEnabled?.(enabled);
   }
 
@@ -236,13 +249,17 @@ export class DecksView extends ItemView {
     await super.setState(state, result);
   }
 
+  get inSidebar(): boolean {
+    return this.placedInSidebar;
+  }
+
   onResize(): void {
     this.updateWidth();
   }
 
   /** Opens a screen; from the sidebar, other screens open in the Decks tab in the main area. */
   navigate(route: DashboardRoute): void {
-    if (this.inSidebar && route.screen !== "decks") {
+    if (this.placedInSidebar && route.screen !== "decks") {
       void openDashboard(this.app, route);
       return;
     }
@@ -256,8 +273,8 @@ export class DecksView extends ItemView {
     const sidebar = root === workspace.leftSplit || root === workspace.rightSplit;
     // Back and forward step through the tab's screens only in a view Obsidian treats as navigable.
     this.navigation = !sidebar;
-    if (sidebar !== this.inSidebar || !this.restored) {
-      this.inSidebar = sidebar;
+    if (sidebar !== this.placedInSidebar || !this.restored) {
+      this.placedInSidebar = sidebar;
       this.contentEl.toggleClass("decks-dash-sidebar", sidebar);
       this.header?.setPlacement(sidebar);
     }
@@ -265,7 +282,7 @@ export class DecksView extends ItemView {
   }
 
   private updateWidth(): void {
-    const wide = !this.inSidebar && this.contentEl.clientWidth >= WIDE_FROM;
+    const wide = !this.placedInSidebar && this.contentEl.clientWidth >= WIDE_FROM;
     if (wide === this.wide && this.restored) return;
     this.wide = wide;
     this.contentEl.toggleClass("decks-dash-wide", wide);
@@ -278,7 +295,7 @@ export class DecksView extends ItemView {
     const onDecks = this.route.screen === "decks";
     this.shell.decks.toggleClass("decks-dash-hidden", !onDecks);
     this.shell.screen.toggleClass("decks-dash-hidden", onDecks);
-    this.header?.setTab(onDecks ? "decks" : this.route.screen === "statistics" ? "statistics" : "cards");
+    this.header?.setTab(tabOf(this.route.screen));
     if (onDecks) {
       this.decksKey = this.route.key ?? this.decksKey;
       this.unmountScreen();
@@ -292,8 +309,38 @@ export class DecksView extends ItemView {
   private mountScreen(target: HTMLElement): void {
     this.unmountScreen();
     target.empty();
+    target.removeClass("decks-review-tab-container", "decks-exam-tab-container");
     const screen = this.route.screen;
     this.screenShown = screen;
+    if (screen === "review" || screen === "browse" || screen === "cram") {
+      const review = new ReviewScreen(this.studyHost(), this.reviewRepairHooks, (sessionId) =>
+        this.setRouteKey(sessionId ?? undefined)
+      );
+      this.study = review;
+      const session = this.pendingStudy;
+      this.pendingStudy = null;
+      if (session) void review.open(target, session);
+      else void this.restoreStudy(review, target);
+      return;
+    }
+    if (screen === "exam") {
+      const pending = this.pendingExam;
+      this.pendingExam = null;
+      if (!pending) {
+        this.leaveForDecks(this.route.scope);
+        return;
+      }
+      const exam = new ExamScreen(this.studyHost(), this.examMissHooks);
+      this.study = exam;
+      exam.open(target, pending.attempt, pending.deckName, pending.onRetake);
+      return;
+    }
+    const tool = this.toolScreen(screen, target);
+    if (tool !== undefined) {
+      if (tool) this.tool = tool;
+      else this.leaveForDecks(this.route.scope);
+      return;
+    }
     if (screen === "statistics") {
       this.screenComponent = mount(StatisticsUI, {
         target,
@@ -321,7 +368,9 @@ export class DecksView extends ItemView {
       return;
     }
     const filter = this.pendingCardsFilter;
+    const editTarget = this.pendingCardsEdit;
     this.pendingCardsFilter = null;
+    this.pendingCardsEdit = null;
     this.screenComponent = mountManagerPanel(target, {
       app: this.app,
       db: this.db,
@@ -331,7 +380,7 @@ export class DecksView extends ItemView {
         leechThreshold: this.settings.review.leechThreshold,
         denseCardCharThreshold: this.settings.review.denseCardCharThreshold,
       },
-      editTarget: null,
+      editTarget,
       initialFilter: filter,
       initialColumnWidths: this.settings.ui.managerColumnWidths ?? {},
       onDeckListChanged: () => this.refresh(),
@@ -351,7 +400,155 @@ export class DecksView extends ItemView {
   private unmountScreen(): void {
     if (this.screenComponent) void unmount(this.screenComponent);
     this.screenComponent = null;
+    this.study?.close();
+    this.study = null;
+    this.tool?.close();
+    this.tool = null;
     this.screenShown = null;
+  }
+
+  /** The screen for a tool route; null when it cannot be drawn, undefined when it is no tool. */
+  private toolScreen(screen: DashboardScreen, target: HTMLElement): ToolScreen | null | undefined {
+    const done = () => this.navigate(this.home());
+    const refresh = () => this.refresh();
+    switch (screen) {
+      case "profiles": {
+        const pending = this.pendingProfiles;
+        this.pendingProfiles = null;
+        return profilesScreen(target, {
+          initialTab: pending?.tab,
+          initialProfileId: pending?.profileId,
+          app: this.app,
+          db: this.db,
+          trainedWeightsAvailable: () => this.db.getActiveTrainedWeightSet().then((active) => active !== null),
+          tagScope: tagScopeFromSettings(this.settings.parsing),
+          meaningAvailable: meaningGradingAvailable(this.settings),
+          reparseDeck: (deckId) => this.deckSynchronizer.syncDeck(deckId, { force: true }),
+          onChanged: refresh,
+          onDone: done,
+        });
+      }
+      case "migrate":
+        return importScreen(
+          target,
+          { kind: "sr", controller: new SrMigrationController(this.app, this.db, this.deckSynchronizer, this.settings, this.logger) },
+          { db: this.db, onComplete: refresh, onDone: done }
+        );
+      case "import": {
+        const controller = this.hostScreens?.ankiImport();
+        return controller ? importScreen(target, { kind: "anki", controller }, { db: this.db, onComplete: refresh, onDone: done }) : null;
+      }
+      case "directory": {
+        const options = this.hostScreens?.directory();
+        return options ? directoryScreen(target, options) : null;
+      }
+      case "ai": {
+        const options = this.hostScreens?.aiHub();
+        return options && this.settings.ai.enabled ? aiHubScreen(target, options) : null;
+      }
+      case "export": {
+        const pending = this.pendingExport;
+        this.pendingExport = null;
+        return pending ? ankiExportScreen(target, { db: this.db, deck: pending.deck, deckIds: pending.deckIds, onDone: done }) : null;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  private studyHost(): StudyHost {
+    return {
+      app: this.app,
+      scheduler: this.scheduler,
+      settings: this.settings,
+      db: this.db,
+      deckSynchronizer: this.deckSynchronizer,
+      isActive: () => this.app.workspace.getActiveViewOfType(DecksView) === this && !this.contentEl.doc.querySelector(".modal-container"),
+      onDone: () => this.navigate(this.home()),
+      refreshStats: () => this.refreshDecksAndStats(),
+    };
+  }
+
+  private noticesOn(): boolean {
+    return !this.restoring && this.settings?.ui?.enableNotices !== false;
+  }
+
+  /** Opens a study session in this tab, or in the main-area tab when this one is in the sidebar. */
+  async openStudy(session: StudySession): Promise<void> {
+    if (this.placedInSidebar) {
+      (await mainDashboard(this.app))?.openStudy(session).catch(console.error);
+      return;
+    }
+    this.studiesOpened += 1;
+    this.pendingStudy = session;
+    this.showRoute({ screen: session.mode, scope: scopeOfSelection(session.selection) });
+  }
+
+  async openExam(attempt: ExamAttempt, deckName: string, onRetake: () => void, selection: DeckOrGroup): Promise<void> {
+    if (this.placedInSidebar) {
+      (await mainDashboard(this.app))?.openExam(attempt, deckName, onRetake, selection).catch(console.error);
+      return;
+    }
+    this.pendingExam = { attempt, deckName, onRetake };
+    this.showRoute({ screen: "exam", scope: scopeOfSelection(selection) });
+  }
+
+  /** Navigates, or opens the screen afresh when the tab is already on that route. */
+  private showRoute(route: DashboardRoute): void {
+    if (sameRoute(route, this.route)) {
+      this.screenShown = null;
+      this.applyRoute();
+      return;
+    }
+    this.navigate(route);
+  }
+
+  /** After a restart: a finished review shows its report again; otherwise the same cards are studied again. */
+  private async restoreStudy(review: ReviewScreen, target: HTMLElement): Promise<void> {
+    const route = this.route;
+    await this.painted;
+    if (this.study !== review) return;
+    const selection = route.scope ? this.deckListPanelComponent?.selectionOf?.(route.scope) ?? null : null;
+    if (!selection) {
+      this.leaveForDecks(route.scope);
+      return;
+    }
+    if (route.screen === "review" && route.key) {
+      const loaded = await loadSessionReport(this.db, route.key).catch(() => null);
+      if (this.study !== review) return;
+      if (loaded) {
+        review.showReport(target, loaded.report, loaded.cards, {
+          onAnotherRound: () => void this.startStudyFor(selection, "review"),
+          onCram: (cards) => void this.openStudy({ mode: "cram", selection, cards }),
+        });
+        return;
+      }
+    }
+    const opened = this.studiesOpened;
+    this.restoring = true;
+    try {
+      await this.startStudyFor(selection, route.screen === "browse" ? "browse" : route.screen === "cram" ? "cram" : "review");
+    } finally {
+      this.restoring = false;
+    }
+    if (this.studiesOpened === opened && this.study === review) this.leaveForDecks(route.scope);
+  }
+
+  private async startStudyFor(selection: DeckOrGroup, mode: StudySession["mode"]): Promise<void> {
+    if (mode === "cram") return this.startCramForSelection(selection);
+    if (selection.type === "file") return mode === "browse" ? this.startBrowse(selection) : this.startReview(selection);
+    if (selection.type === "custom")
+      return mode === "browse" ? this.startBrowseForCustomDeck(selection) : this.startReviewForCustomDeck(selection);
+    return mode === "browse" ? this.startBrowseForDeckGroup(selection) : this.startReviewForDeckGroup(selection);
+  }
+
+  /** Back to Decks with the scope's row selected, when nothing could be opened for it. */
+  private leaveForDecks(scope: DashboardScope | undefined): void {
+    const key = scope ? this.deckListPanelComponent?.nodeIdOf?.(scope) ?? this.decksKey : this.decksKey;
+    this.decksKey = key;
+    this.route = key ? { screen: "decks", key } : HOME_ROUTE;
+    this.screenShown = null;
+    this.applyRoute();
   }
 
   /** Escape goes to `onEscape` instead of leaving the screen, until the returned release is called. */
@@ -483,7 +680,7 @@ export class DecksView extends ItemView {
     container.addClass("decks-view", "decks-dash");
     this.scope = new Scope(this.app.scope);
     this.scope.register([], "Escape", () => {
-      if (this.route.screen === "decks") return true;
+      if (this.route.screen === "decks" || STUDY_SCREENS.has(this.route.screen)) return true;
       this.navigate(this.home());
       return false;
     });
@@ -505,6 +702,7 @@ export class DecksView extends ItemView {
         onOpenFullWidth: () => void openDashboard(this.app, this.route),
       },
     }) as DashboardHeaderExports;
+    this.header.setAiEnabled(this.settings.ai.enabled);
     const body = container.createDiv({ cls: "decks-dash-body" });
     const decks = body.createDiv({ cls: "decks-dash-decks" });
     const main = decks.createDiv({ cls: "decks-dash-main" });
@@ -579,13 +777,17 @@ export class DecksView extends ItemView {
         customDeckService: this.customDeckService,
         onRefresh: () => this.refresh(),
         openStatisticsModal: (scope?: string) => this.navigate({ screen: "statistics", key: scope }),
-        openProfilesManagerModal: () => this.openProfilesManagerModal(),
-        openSrMigrationModal: () => this.openSrMigrationModal(),
-        openAnkiImportModal: () => this.openAnkiImport?.(),
+        openProfilesManagerModal: () => this.navigate({ screen: "profiles" }),
+        openSrMigrationModal: () => this.navigate({ screen: "migrate" }),
+        openAnkiImportModal: () => this.navigate({ screen: "import" }),
         openDeckConfigModal: (deck: DeckWithProfile) => this.openDeckConfigModal(deck),
         openFlashcardManager: () => this.navigate({ screen: "cards" }),
-        openAiWorkbench: () => this.openAiWorkbench?.(),
-        openDirectoryBrowser: () => this.openDirectoryBrowser?.(),
+        openAiWorkbench: () => this.navigate({ screen: "ai" }),
+        openDirectoryBrowser: () => this.navigate({ screen: "directory" }),
+        onExportAnki: (deck: Deck, deckIds: string[] | undefined, scope: DashboardScope) => {
+          this.pendingExport = { deck, deckIds };
+          this.navigate({ screen: "export", scope });
+        },
         aiEnabled: this.settings.ai.enabled,
         deckTag: this.settings.parsing.deckTag,
         pinnedDeckIds: this.settings.ui.pinnedDeckIds,
@@ -603,6 +805,12 @@ export class DecksView extends ItemView {
     }) as DeckListPanelComponent;
 
     this.registerEvent(this.app.workspace.on("layout-change", () => this.updatePlacement()));
+    // The AI hub's counts go stale while a generator session runs in another tab.
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf === this.leaf) this.tool?.refresh?.();
+      })
+    );
     this.updatePlacement();
     this.applyRoute();
 
@@ -644,6 +852,7 @@ export class DecksView extends ItemView {
     await this.deckListPanelComponent?.updateAll?.(updatedDecks, deckStats);
     await this.pushGlobalReviewCap();
     this.refreshWhatsNext().catch((error) => this.logger.debug("Could not count today's work", error));
+    this.markPainted();
   }
 
   // Refresh the deck list's global daily review-cap indicator.
@@ -662,123 +871,28 @@ export class DecksView extends ItemView {
   }
 
   openStatisticsModal(deckFilter?: string): void {
-    new StatisticsModal(
-      this.app,
-      this.statisticsService,
-      this.db,
-      this.settings,
-      this.logger,
-      this.saveSettings,
-      deckFilter,
-      (filter) => this.openFlashcardManager(filter)
-    ).open();
-  }
-
-  openProfilesManagerModal(): void {
-    void this.db.getActiveTrainedWeightSet().then((active) => {
-      new ProfilesManagerModal(
-        this.app,
-        this.db,
-        async () => {
-          await this.refresh();
-        },
-        (deckId) => this.deckSynchronizer.syncDeck(deckId, { force: true }),
-        active !== null,
-        undefined,
-        undefined,
-        tagScopeFromSettings(this.settings.parsing),
-        meaningGradingAvailable(this.settings)
-      ).open();
-    });
-  }
-
-  openSrMigrationModal(): void {
-    const controller = new SrMigrationController(
-      this.app,
-      this.db,
-      this.deckSynchronizer,
-      this.settings,
-      this.logger
-    );
-    new SrMigrationModalWrapper(
-      this.app,
-      this.db,
-      controller,
-      async () => {
-        await this.refresh();
-      }
-    ).open();
+    this.navigate({ screen: "statistics", key: deckFilter });
   }
 
   openFlashcardManager(initialFilter?: FilterDefinition): void {
-    openFlashcardManager(
-      this.app,
-      this.db,
-      this.customDeckService,
-      this.settings,
-      undefined,
-      () => this.refresh(),
-      async () => {
-        await this.deckManager.cleanupOrphanedDecks();
-      },
-      (widths) => {
-        this.settings.ui.managerColumnWidths = widths;
-        void this.saveSettings();
-      },
-      this.openEditModal,
-      this.openBatchRefactor,
-      initialFilter,
-    );
+    this.pendingCardsFilter = initialFilter ?? null;
+    this.showRoute({ screen: "cards" });
   }
 
-
   openEditCustomDeck(customDeck: CustomDeckGroup): void {
-    if (customDeck.deckType === "filter") {
-      const filterDefinition: FilterDefinition = customDeck.filterDefinition
-        ? JSON.parse(customDeck.filterDefinition)
-        : { version: 1, logic: "AND", rules: [] };
-      openFlashcardManager(
-        this.app,
-        this.db,
-        this.customDeckService,
-        this.settings,
-        { kind: "filter", id: customDeck.id, name: customDeck.name, filterDefinition },
-        () => this.refresh(),
-        async () => {
-          await this.deckManager.cleanupOrphanedDecks();
-        },
-      );
-    } else {
-      openFlashcardManager(
-        this.app,
-        this.db,
-        this.customDeckService,
-        this.settings,
-        { kind: "manual", id: customDeck.id, name: customDeck.name },
-        () => this.refresh(),
-        async () => {
-          await this.deckManager.cleanupOrphanedDecks();
-        },
-      );
-    }
+    const filterDefinition: FilterDefinition = customDeck.filterDefinition
+      ? JSON.parse(customDeck.filterDefinition)
+      : { version: 1, logic: "AND", rules: [] };
+    this.pendingCardsEdit =
+      customDeck.deckType === "filter"
+        ? { kind: "filter", id: customDeck.id, name: customDeck.name, filterDefinition }
+        : { kind: "manual", id: customDeck.id, name: customDeck.name };
+    this.showRoute({ screen: "cards" });
   }
 
   openDeckConfigModal(deck: DeckWithProfile): void {
-    void this.db.getActiveTrainedWeightSet().then((active) => {
-      new ProfilesManagerModal(
-        this.app,
-        this.db,
-        async () => {
-          await this.refresh();
-        },
-        (deckId) => this.deckSynchronizer.syncDeck(deckId, { force: true }),
-        active !== null,
-        "assignments",
-        deck.profileId,
-        tagScopeFromSettings(this.settings.parsing),
-        meaningGradingAvailable(this.settings)
-      ).open();
-    });
+    this.pendingProfiles = { tab: "assignments", profileId: deck.profileId };
+    this.showRoute({ screen: "profiles" });
   }
 
   /**
@@ -801,7 +915,7 @@ export class DecksView extends ItemView {
       await this.update(initialDecks, initialStats);
     } catch (error) {
       this.logger.error("Error painting initial deck state:", error);
-      if (this.settings?.ui?.enableNotices !== false) {
+      if (this.noticesOn()) {
         new Notice(I18n.t.notices.errorLoadingDecks);
       }
       return;
@@ -949,68 +1063,8 @@ export class DecksView extends ItemView {
     });
   }
 
-  private openReviewSession(
-    deckOrGroup: DeckOrGroup,
-    cards: Flashcard[],
-    browseMode: boolean
-  ): void {
-    if (this.settings.ui.reviewDisplayMode === "tab") {
-      this.openReviewInTab(deckOrGroup, cards, browseMode);
-    } else {
-      new FlashcardReviewModalWrapper(
-        this.app,
-        deckOrGroup,
-        cards,
-        this.scheduler,
-        this.settings,
-        this.db,
-        this.deckSynchronizer,
-        this.refreshDecksAndStats.bind(this),
-        this.refreshStatsById.bind(this),
-        browseMode,
-        false,
-        this.reviewRepairHooks
-      ).open();
-    }
-  }
-
-  private openReviewInTab(
-    deckOrGroup: DeckOrGroup,
-    cards: Flashcard[],
-    browseMode: boolean
-  ): void {
-    const { workspace } = this.app;
-    const existingLeaves = workspace.getLeavesOfType(
-      VIEW_TYPE_FLASHCARD_REVIEW
-    );
-
-    let leaf: WorkspaceLeaf;
-    if (existingLeaves.length > 0) {
-      leaf = existingLeaves[0];
-    } else {
-      leaf = workspace.getLeaf("tab");
-    }
-
-    void leaf
-      .setViewState({
-        type: VIEW_TYPE_FLASHCARD_REVIEW,
-        active: true,
-      })
-      .then(() => {
-        const view = leaf.view;
-        if (view instanceof FlashcardReviewView) {
-          view.setReviewData(
-            deckOrGroup,
-            cards,
-            browseMode,
-            this.refreshDecksAndStats.bind(this),
-            this.refreshStatsById.bind(this),
-            this.deckSynchronizer
-          );
-        }
-        void workspace.revealLeaf(leaf);
-      })
-      .catch(console.error);
+  private openReviewSession(deckOrGroup: DeckOrGroup, cards: Flashcard[], browseMode: boolean): void {
+    void this.openStudy({ mode: browseMode ? "browse" : "review", selection: deckOrGroup, cards });
   }
 
   // Sync only the decks whose file changed (one bulk meta query + mtime checks).
@@ -1087,7 +1141,7 @@ export class DecksView extends ItemView {
           });
         }
 
-        if (this.settings?.ui?.enableNotices !== false) {
+        if (this.noticesOn()) {
           new Notice(message);
         }
         return;
@@ -1145,7 +1199,7 @@ export class DecksView extends ItemView {
           limitInfo += I18n.t.notices.dailyProgressOnlyLearning;
         }
 
-        if (this.settings?.ui?.enableNotices !== false) {
+        if (this.noticesOn()) {
           new Notice(limitInfo, 5000);
         }
       }
@@ -1153,7 +1207,7 @@ export class DecksView extends ItemView {
       this.openReviewSession({ ...deck, type: "file" }, [nextCard], false);
     } catch (error) {
       console.error("Error starting review:", error);
-      if (this.settings?.ui?.enableNotices !== false) {
+      if (this.noticesOn()) {
         new Notice(I18n.t.notices.errorStartingReview);
       }
     }
@@ -1174,7 +1228,7 @@ export class DecksView extends ItemView {
       );
 
       if (!nextCard) {
-        if (this.settings?.ui?.enableNotices !== false) {
+        if (this.noticesOn()) {
           new Notice(
             I18n.format(I18n.t.notices.noCardsDueInGroup, {
               name: deckGroup.name,
@@ -1188,7 +1242,7 @@ export class DecksView extends ItemView {
       this.openReviewSession(deckGroup, [nextCard], false);
     } catch (error) {
       console.error("Error starting deck group review:", error);
-      if (this.settings?.ui?.enableNotices !== false) {
+      if (this.noticesOn()) {
         new Notice(I18n.t.notices.errorStartingReview);
       }
     }
@@ -1202,7 +1256,7 @@ export class DecksView extends ItemView {
       const allCards = await this.db.getFlashcardsByDeck(deck.id);
 
       if (allCards.length === 0) {
-        if (this.settings?.ui?.enableNotices !== false) {
+        if (this.noticesOn()) {
           new Notice(
             I18n.format(I18n.t.notices.noCardsFoundInDeck, { deckName: deck.name })
           );
@@ -1213,7 +1267,7 @@ export class DecksView extends ItemView {
       this.openReviewSession({ ...deck, type: "file" }, allCards, true);
     } catch (error) {
       console.error("Error starting browse:", error);
-      if (this.settings?.ui?.enableNotices !== false) {
+      if (this.noticesOn()) {
         new Notice(I18n.t.notices.errorStartingBrowse);
       }
     }
@@ -1232,7 +1286,7 @@ export class DecksView extends ItemView {
       }
 
       if (allCards.length === 0) {
-        if (this.settings?.ui?.enableNotices !== false) {
+        if (this.noticesOn()) {
           new Notice(
             I18n.format(I18n.t.notices.noCardsFoundInGroup, { name: deckGroup.name })
           );
@@ -1243,7 +1297,7 @@ export class DecksView extends ItemView {
       this.openReviewSession(deckGroup, allCards, true);
     } catch (error) {
       console.error("Error starting deck group browse:", error);
-      if (this.settings?.ui?.enableNotices !== false) {
+      if (this.noticesOn()) {
         new Notice(I18n.t.notices.errorStartingBrowse);
       }
     }
@@ -1260,7 +1314,7 @@ export class DecksView extends ItemView {
       );
 
       if (!nextCard) {
-        if (this.settings?.ui?.enableNotices !== false) {
+        if (this.noticesOn()) {
           new Notice(
             I18n.format(I18n.t.notices.noCardsDueInCustomDeck, {
               name: customDeck.name,
@@ -1274,7 +1328,7 @@ export class DecksView extends ItemView {
       this.openReviewSession(customDeck, [nextCard], false);
     } catch (error) {
       console.error("Error starting custom deck review:", error);
-      if (this.settings?.ui?.enableNotices !== false) {
+      if (this.noticesOn()) {
         new Notice(I18n.t.notices.errorStartingReview);
       }
     }
@@ -1287,7 +1341,7 @@ export class DecksView extends ItemView {
       const allCards = await this.db.getFlashcardsForCustomDeck(customDeck.id);
 
       if (allCards.length === 0) {
-        if (this.settings?.ui?.enableNotices !== false) {
+        if (this.noticesOn()) {
           new Notice(
             I18n.format(I18n.t.notices.noCardsFoundInGroup, { name: customDeck.name })
           );
@@ -1298,7 +1352,7 @@ export class DecksView extends ItemView {
       this.openReviewSession(customDeck, allCards, true);
     } catch (error) {
       console.error("Error starting custom deck browse:", error);
-      if (this.settings?.ui?.enableNotices !== false) {
+      if (this.noticesOn()) {
         new Notice(I18n.t.notices.errorStartingBrowse);
       }
     }
@@ -1307,17 +1361,10 @@ export class DecksView extends ItemView {
   async startCramForSelection(selection: DeckOrGroup): Promise<void> {
     this.logger.debug(`Starting cram for: ${selection.name}`);
     await launchCramForSelection(
-      {
-        app: this.app,
-        scheduler: this.scheduler,
-        settings: this.settings,
-        db: this.db,
-        deckSynchronizer: this.deckSynchronizer,
-        refreshStats: this.refreshDecksAndStats.bind(this),
-        refreshStatsById: this.refreshStatsById.bind(this),
-      },
+      { settings: this.settings },
       selection,
-      (s) => this.gatherSelectionCards(s)
+      (s) => this.gatherSelectionCards(s),
+      (s, cards) => void this.openStudy({ mode: "cram", selection: s, cards })
     );
   }
 
@@ -1337,65 +1384,14 @@ export class DecksView extends ItemView {
     return allCards;
   }
 
-  async startExamForSelection(
-    selection: DeckOrGroup,
-    profile: DeckProfile | null
-  ): Promise<void> {
+  async startExamForSelection(selection: DeckOrGroup, profile: DeckProfile | null): Promise<void> {
     await launchExamForSelection(
       { app: this.app, db: this.db, settings: this.settings },
       selection,
       profile,
       (s) => this.gatherSelectionCards(s),
-      (attempt, deckName, onRetake) =>
-        this.openExamSession(attempt, deckName, onRetake)
+      (attempt, deckName, onRetake) => void this.openExam(attempt, deckName, onRetake, selection)
     );
-  }
-
-  private openExamSession(
-    attempt: ExamAttempt,
-    deckName: string,
-    onRetake: () => void
-  ): void {
-    if (this.settings.ui.reviewDisplayMode === "tab") {
-      this.openExamInTab(attempt, deckName, onRetake);
-    } else {
-      new ExamModalWrapper(
-        this.app,
-        attempt,
-        deckName,
-        this.db,
-        onRetake,
-        this.refreshDecksAndStats.bind(this),
-        this.examMissHooks
-      ).open();
-    }
-  }
-
-  private openExamInTab(
-    attempt: ExamAttempt,
-    deckName: string,
-    onRetake: () => void
-  ): void {
-    const { workspace } = this.app;
-    const existingLeaves = workspace.getLeavesOfType(VIEW_TYPE_FLASHCARD_EXAM);
-    const leaf: WorkspaceLeaf =
-      existingLeaves.length > 0 ? existingLeaves[0] : workspace.getLeaf("tab");
-
-    void leaf
-      .setViewState({ type: VIEW_TYPE_FLASHCARD_EXAM, active: true })
-      .then(() => {
-        const view = leaf.view;
-        if (view instanceof ExamView) {
-          view.setExamData(
-            attempt,
-            deckName,
-            onRetake,
-            this.refreshDecksAndStats.bind(this)
-          );
-        }
-        void workspace.revealLeaf(leaf);
-      })
-      .catch(console.error);
   }
 }
 
@@ -1404,7 +1400,31 @@ const WEEK_DAYS = 7;
 const PACE_REFRESH_MS = 10 * 60 * 1000;
 const PHONE_APP_URL = "https://decksmd.app/mobile/";
 /** Screens the Decks tab draws so far; any other saved screen opens Decks. */
-const DRAWN_SCREENS: ReadonlySet<DashboardScreen> = new Set(["decks", "statistics", "cards"]);
+const DRAWN_SCREENS: ReadonlySet<DashboardScreen> = new Set(DASHBOARD_SCREENS);
+const STUDY_SCREENS: ReadonlySet<DashboardScreen> = new Set(["review", "browse", "cram", "exam"]);
+
+/** The header tab a screen belongs to; study screens belong to none. */
+function tabOf(screen: DashboardScreen): DashboardTab | null {
+  if (screen === "decks" || screen === "statistics" || screen === "cards" || screen === "ai") return screen;
+  return null;
+}
+
+function scopeOfSelection(selection: DeckOrGroup): DashboardScope {
+  if (selection.type === "file") return { kind: "deck", id: selection.id };
+  if (selection.type === "custom") return { kind: "custom", id: selection.id };
+  return { kind: "group", id: selection.tag };
+}
+
+/** The Decks view in the main area, opened if there is none. */
+async function mainDashboard(app: App): Promise<DecksView | null> {
+  await openDashboard(app);
+  return (
+    app.workspace
+      .getLeavesOfType(VIEW_TYPE_DECKS)
+      .map((leaf) => leaf.view)
+      .find((view): view is DecksView => view instanceof DecksView && !view.inSidebar) ?? null
+  );
+}
 
 /** The folders or tags above a deck list row, outermost first. */
 function crumbsOf(node: TreeNode): string[] {
@@ -1414,6 +1434,21 @@ function crumbsOf(node: TreeNode): string[] {
       ? node.id.slice(4)
       : "";
   return path.split("/").filter((part) => part.length > 0).slice(0, -1);
+}
+
+/** Puts the Decks tab where `leaf` is; when one is already open in the main area, shows that one and closes `leaf`. */
+export async function handOverToDashboard(app: App, leaf: WorkspaceLeaf, route: DashboardRoute): Promise<void> {
+  const { workspace } = app;
+  const existing = workspace.getLeavesOfType(VIEW_TYPE_DECKS).find((candidate) => {
+    const root = candidate.getRoot();
+    return candidate !== leaf && root !== workspace.leftSplit && root !== workspace.rightSplit;
+  });
+  if (!existing) {
+    await leaf.setViewState({ type: VIEW_TYPE_DECKS, state: { ...saveRoute(route) }, active: true });
+    return;
+  }
+  leaf.detach();
+  await openDashboard(app, route.screen === "decks" ? undefined : route);
 }
 
 /** Shows the Decks tab in the main area, reusing an open one; with a route, at that screen. */

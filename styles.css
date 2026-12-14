@@ -414,36 +414,12 @@
   -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
 }
 
-.decks-review-modal-container {
-  height: 98%;
-}
-
-/* The review dialog hugs its header, card and buttons: up to 85% of the window, and no wider than the 720px card column with its 20px gutters. */
-.decks-modal.decks-review-dialog:not(.decks-modal-mobile) {
-  height: auto;
-  max-width: calc(760px + 2 * var(--size-4-4) + 2 * var(--modal-border-width));
-}
-
-.decks-review-dialog:not(.decks-modal-mobile) .decks-review-modal-container {
-  height: auto;
-}
-
 /* Tab-based review container */
 .decks-review-tab-container {
   height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.decks-review-tab-expired {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  gap: 16px;
-  color: var(--text-muted);
 }
 
 /* Modal styles */
@@ -491,10 +467,6 @@
 .decks-modal-tablet {
   width: 85vw !important;
   max-width: 85vw !important;
-}
-
-.decks-modal-mobile .decks-review-modal-container {
-  height: 100%;
 }
 
 .decks-modal .modal-close-button {
@@ -585,16 +557,6 @@
   }
 }
 
-.decks-modal.decks-statistics-modal:not(.decks-modal-mobile) {
-  width: 85vw;
-  max-width: 1240px;
-}
-
-.decks-statistics-modal-content {
-  overflow: hidden;
-  height: 100%;
-}
-
 /* The Dates dialog is a short form, so it gets back the padding the shared modal content reset removes. */
 .decks-modal.decks-stats-dates-modal:not(.decks-modal-mobile) {
   width: 420px;
@@ -658,31 +620,6 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--size-4-2);
-}
-
-/* Extra small screen protection */
-.decks-deck-review-modal .modal,
-.decks-deck-review-modal-mobile,
-.decks-statistics-modal .modal,
-.decks-statistics-modal-mobile,
-.decks-deck-config-modal-mobile {
-  min-width: 280px !important;
-  min-height: 400px !important;
-}
-
-.decks-statistics-modal-title {
-  font-size: 16px;
-  margin: 0 0 12px 0;
-  padding: 0 16px;
-}
-
-.decks-statistics-modal-component-container {
-  padding: 0;
-  margin: 0;
-  height: calc(80vh - 60px);
-  width: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
 }
 
 .decks-deck-config-container {
@@ -881,18 +818,6 @@ div.decks-card-content
   border-bottom: none;
   margin-bottom: 0;
   padding-bottom: 0;
-}
-
-/* Flashcard Manager Modal */
-.decks-flashcard-manager-modal {
-  width: 90vw;
-  max-width: 1200px;
-  height: 80vh;
-}
-
-.decks-flashcard-manager-modal .modal-content {
-  height: 100%;
-  overflow: hidden;
 }
 
 .decks-filter-preview-count {
@@ -1814,9 +1739,8 @@ div.decks-card-content
 }
 
 /* Deck directory browser: free decks from the directory, added in one click. */
-.decks-directory-browser-modal > .modal-content {
+.decks-directory-screen {
   padding: var(--size-4-4);
-  overflow-y: auto;
 }
 
 .decks-dirb {

@@ -98,6 +98,8 @@
   export let cramMode = false;
   export let allCards: Flashcard[] = [];
   export let isActive: (() => boolean) | undefined = undefined;
+  /** Told the id of a review session when its report shows, and null when another round starts. */
+  export let onSessionReport: ((sessionId: string | null) => void) | undefined = undefined;
   let rootEl: HTMLDivElement;
   let stopHostListeners: (() => void) | null = null;
   /** Re-read and repair for a card that keeps lapsing. Null when the workbench
@@ -1675,9 +1677,11 @@
         const remaining = await nextScheduledCard();
         stillDue = remaining ? Math.max(1, cardsRemaining) : 0;
       }
+      const reported = cramMode ? null : sessionId;
       await closeRound();
       canUndo = false;
       reportStillDue = stillDue;
+      onSessionReport?.(reported);
       report = buildSessionReport(
         sessionLog.answers(),
         cramMode ? "cram" : stillDue > 0 ? "time-up" : "complete",
@@ -1689,6 +1693,7 @@
   }
 
   function resetRound() {
+    if (report) onSessionReport?.(null);
     report = null;
     reportStillDue = 0;
     sessionLog.clear();
@@ -2490,11 +2495,6 @@
     padding-bottom: 20px;
   }
 
-  /* The review dialog (not the phone's full-screen one) is as tall as its content. */
-  :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal {
-    height: auto;
-  }
-
   .decks-breadcrumb {
     font-size: var(--font-ui-smaller);
     color: var(--text-muted);
@@ -2868,35 +2868,6 @@
     .decks-review-card-stack::after {
       content: "";
       flex: 1 0 0;
-    }
-  }
-
-  /* In the review dialog the card area is sized to a 4:3 card, so the dialog hugs it. */
-  @container decks-review (min-width: 520px) {
-    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > .decks-card-content {
-      flex: 0 1 auto;
-      box-sizing: content-box;
-      width: auto;
-      height: calc(min(var(--decks-review-column), 100cqw - 2 * var(--decks-review-gutter)) * 0.75);
-    }
-
-    /* These take the card area's place, at its height including its 16px + 4px padding. */
-    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > :global(.decks-scratchpad-panel.decks-scratchpad-open),
-    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > :global(.decks-report),
-    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > .decks-empty-state {
-      flex: 0 1 auto;
-      height: calc(min(var(--decks-review-column), 100cqw - 2 * var(--decks-review-gutter)) * 0.75 + 20px);
-    }
-
-    /* Like a card, the report sits centred in that space and scrolls if it is longer. */
-    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > :global(.decks-report) {
-      display: flex;
-      flex-direction: column;
-    }
-
-    :global(.decks-review-dialog:not(.decks-modal-mobile)) .decks-review-modal > :global(.decks-report) > :global(.decks-report-card) {
-      width: 100%;
-      margin-block: auto;
     }
   }
 

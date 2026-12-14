@@ -1,6 +1,6 @@
 import type { App, TFile } from "obsidian";
 import { DEFAULT_EXAM_SETTINGS, ExamAttempt, type Flashcard } from "@decks/core";
-import { persistExamAttempt } from "../components/exam/ExamModalWrapper";
+import { persistExamAttempt } from "../components/exam/exam-session";
 import type { IDatabaseService } from "../database/DatabaseFactory";
 
 const PATH = "Biology.md";

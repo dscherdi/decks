@@ -1,31 +1,18 @@
-import { App, Notice } from "obsidian";
-import { I18n, type Scheduler } from "@decks/core";
+import { Notice } from "obsidian";
+import { I18n } from "@decks/core";
 import type { DeckOrGroup, Flashcard } from "@/database/types";
 import type { DecksSettings } from "@/settings";
-import type { IDatabaseService } from "@/database/DatabaseFactory";
-import type { DeckSynchronizer } from "@/services/DeckSynchronizer";
-import { FlashcardReviewModalWrapper } from "./FlashcardReviewModalWrapper";
 
 export interface CramLaunchContext {
-  app: App;
-  scheduler: Scheduler;
   settings: DecksSettings;
-  db: IDatabaseService;
-  deckSynchronizer: DeckSynchronizer;
-  refreshStats: () => Promise<void>;
-  refreshStatsById: (deckId: string) => Promise<void>;
 }
 
-/**
- * Shared cram-launch flow used by both deck-list hosts (the leaf view and the
- * modal). The host supplies how cards are gathered for the selection. Cram
- * always opens the focused review modal (no tab-mode variant) — it's a short
- * drill isolated from real scheduling.
- */
+/** Gathers a selection's cards for a cram drill and hands them to `open`, or says why there are none. */
 export async function launchCramForSelection(
   ctx: CramLaunchContext,
   selection: DeckOrGroup,
   gatherCards: (selection: DeckOrGroup) => Promise<Flashcard[]>,
+  open: (selection: DeckOrGroup, cards: Flashcard[]) => void,
 ): Promise<void> {
   const notify = (message: string) => {
     if (ctx.settings?.ui?.enableNotices !== false) new Notice(message);
@@ -44,19 +31,7 @@ export async function launchCramForSelection(
       );
       return;
     }
-    new FlashcardReviewModalWrapper(
-      ctx.app,
-      selection,
-      cards,
-      ctx.scheduler,
-      ctx.settings,
-      ctx.db,
-      ctx.deckSynchronizer,
-      ctx.refreshStats,
-      ctx.refreshStatsById,
-      false, // browseMode
-      true, // cramMode
-    ).open();
+    open(selection, cards);
   } catch (error) {
     console.error("Error starting cram:", error);
     notify(I18n.t.notices.errorStartingCram);

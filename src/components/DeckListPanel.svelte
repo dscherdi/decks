@@ -37,14 +37,13 @@
 
   import ReviewHeatmap from "./statistics/ReviewHeatmap.svelte";
   import DocInfoButton from "./DocInfoButton.svelte";
-  import { AnkiExportModal } from "./export/AnkiExportModal";
   import { DeckResetModal } from "./DeckResetModal";
   import type { StatisticsService } from "@decks/core";
   import type { DeckSynchronizer } from "@/services/DeckSynchronizer";
   import type { IDatabaseService } from "@/database/DatabaseFactory";
   import type { TagGroupService } from "@decks/core";
   import type { CustomDeckService } from "@decks/core";
-  import type { CustomDeckGroup } from "../database/types";
+  import type { CustomDeckGroup, Deck, DeckOrGroup } from "../database/types";
   import { RenameCustomDeckModal } from "./RenameCustomDeckModal";
   import { ConfirmModal } from "./ConfirmModal";
   import { Notice, setIcon } from "obsidian";
@@ -133,6 +132,7 @@
   export let openFlashcardManager: () => void;
   export let openAiWorkbench: () => void = () => {};
   export let openDirectoryBrowser: () => void = () => {};
+  export let onExportAnki: (deck: Deck, deckIds: string[] | undefined, scope: { kind: string; id: string }) => void = () => {};
   export let aiEnabled = false;
   export let customDeckService: CustomDeckService;
   export let deckTag = "#decks";
@@ -201,6 +201,8 @@
   export let onSetCollapsedIds: (ids: string[]) => Promise<void> | void =
     () => {};
 
+  const EVERYTHING_TAG = "sec:all";
+
   // In the wide dashboard a click selects a row for the detail pane; a double click studies it.
   export let selectable = false;
   export let selectedNodeId: string | null = null;
@@ -213,10 +215,48 @@
 
   /** Studies every deck on the list but exam decks, as one session. */
   export function studyEverything(name: string): void {
+    const group = everythingGroup(name);
+    if (group) onDeckGroupClick(group);
+  }
+
+  /** A saved scope as the deck, group or custom deck it names, while it still exists. */
+  export function selectionOf(scope: { kind: string; id: string }): DeckOrGroup | null {
+    if (scope.kind === "deck") {
+      const deck = allDecks.find((candidate) => candidate.id === scope.id);
+      return deck ? { ...deck, type: "file" } : null;
+    }
+    if (scope.kind === "custom") return customDeckGroups.find((candidate) => candidate.id === scope.id) ?? null;
+    if (scope.kind !== "group") return null;
+    if (scope.id === EVERYTHING_TAG) return everythingGroup(t.views.decks);
+    const stack = [...tree.sections];
+    while (stack.length > 0) {
+      const node = stack.shift();
+      if (!node) break;
+      if (node.kind !== "section" && (node.group?.tag === scope.id || node.id === scope.id)) return groupForNode(node);
+      stack.push(...node.children);
+    }
+    return null;
+  }
+
+  /** The deck list row a saved scope stands for, to select it. */
+  export function nodeIdOf(scope: { kind: string; id: string }): string | null {
+    if (scope.kind !== "group") return scope.id;
+    if (scope.id === EVERYTHING_TAG) return null;
+    const stack = [...tree.sections];
+    while (stack.length > 0) {
+      const node = stack.shift();
+      if (!node) break;
+      if (node.group?.tag === scope.id || node.id === scope.id) return node.id;
+      stack.push(...node.children);
+    }
+    return null;
+  }
+
+  function everythingGroup(name: string): DeckGroup | null {
     const deckIds = allDecks.filter((deck) => deck.profile.examEnabled !== true).map((deck) => deck.id);
-    if (deckIds.length === 0) return;
+    if (deckIds.length === 0) return null;
     const everything: TreeNode = {
-      id: "sec:all",
+      id: EVERYTHING_TAG,
       kind: "section",
       name,
       depth: 0,
@@ -227,7 +267,7 @@
       hasLimit: false,
       pinned: false,
     };
-    onDeckGroupClick(groupForNode(everything));
+    return groupForNode(everything);
   }
 
   let collapsedIds = new Set(collapsedDeckNodeIds);
@@ -1362,10 +1402,7 @@
               filepath: `[Custom: ${customDeck.name}]`,
             };
 
-            const modal = new AnkiExportModal(app, virtualDeck, db);
-            modal.deckIds = deckIds;
-            modal.isGroupExport = true;
-            modal.open();
+            onExportAnki(virtualDeck, deckIds, { kind: "custom", id: customDeck.id });
           })
           .catch((e) => console.error("Error opening Anki export:", e));
       })
@@ -1555,8 +1592,7 @@
       console.warn("Plugin not available for Anki export");
       return;
     }
-    const modal = new AnkiExportModal(app, deck, db);
-    modal.open();
+    onExportAnki(deck, undefined, { kind: "deck", id: deck.id });
   }
 
   function confirmRemoveDirectoryPackage(packageId: string, title: string) {
@@ -1592,9 +1628,7 @@
       return;
     }
 
-    // For deck groups, we'll create a virtual deck that represents all decks in the group
-    // The AnkiExportModal will need to query all flashcards from all deckIds
-    // We'll use the first deck as a template but with the group's tag
+    // A group exports as one virtual deck, named after the group, over all its decks' cards.
     try {
       const firstDeck = await db.getDeckById(group.deckIds[0]);
       if (!firstDeck) {
@@ -1612,15 +1646,7 @@
         filepath: `[Tag Group: ${group.tag}]`,
       };
 
-      // Pass the virtual deck with the group's deck IDs
-      // The export modal will need to be updated to handle this case
-      const modal = new AnkiExportModal(app, virtualDeck, db);
-
-      // Store deck IDs on the modal instance so it can query all flashcards
-      modal.deckIds = group.deckIds;
-      modal.isGroupExport = true;
-
-      modal.open();
+      onExportAnki(virtualDeck, group.deckIds, { kind: "group", id: group.tag });
     } catch (error) {
       console.error("Error opening Anki export for group:", error);
     }

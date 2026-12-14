@@ -58,7 +58,7 @@ Tag a file with `#decks`. Each `##` heading becomes the front of a card; the tex
    Gracias.
    ```
 
-4. Click the **brain icon** in the ribbon to open the Decks panel. Click your file. Start reviewing.
+4. Click the **brain icon** in the ribbon to open the Decks tab. Press **Start reviewing**, or double-click your deck.
 
 The filename becomes the deck name. Cards sync automatically when you save the note.
 
@@ -252,7 +252,7 @@ See **[decksmd.app/docs/exams/overview/](https://decksmd.app/docs/exams/overview
 - Statistics: heatmap, retention, Recall today, Prediction check, future-due forecast, study simulation, intervals, hourly breakdown, answer-button stats.
 - Anki import and export, automatic backups, multi-device merge sync.
 - Keyboard shortcuts: **Space** to flip, **1–4** to rate.
-- One Decks tab: your decks with the selected deck's numbers beside them, statistics and the card manager, each a screen within the tab. Drag it into its own window, or keep a narrow copy in the sidebar.
+- One Decks tab: your decks with the selected deck's numbers beside them, review, cram and exams, statistics, the card manager, profiles, imports and the AI workbench, each a screen within the tab. Drag it into its own window, or keep a narrow copy in the sidebar; after a restart it picks up where you were.
 
 **Link to the phone app.** The Decks tab's footer has a short, fixed link to the DecksMD app's page on `decksmd.app`. It is text bundled with the plugin: nothing is fetched to show it, and nothing is sent unless you click it.
 
