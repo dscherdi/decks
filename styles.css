@@ -2386,6 +2386,12 @@ code.decks-code {
   min-height: 0;
 }
 
+/* Obsidian's floating bottom bar on phones would cover the end of the column. */
+.is-floating-nav .decks-dash .decks-dash-main,
+.is-floating-nav .decks-dash .decks-dash-screen {
+  padding-bottom: calc(var(--navbar-height) + var(--size-4-2));
+}
+
 /* What's next: today's work across every deck. */
 .decks-dash-next {
   flex: none;

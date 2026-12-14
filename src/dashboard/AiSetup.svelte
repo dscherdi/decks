@@ -175,6 +175,13 @@
     width: 100%;
   }
 
+  /* Mobile themes paint fields and plain buttons in the card's own grey, so give them an edge. */
+  :global(.is-mobile) .decks-ai-setup-field,
+  :global(.is-mobile) .decks-ai-setup-buttons button:not(.mod-cta) {
+    border: 1px solid var(--background-modifier-border);
+    background-color: var(--background-primary);
+  }
+
   .decks-ai-setup-buttons {
     display: flex;
     flex-wrap: wrap;
