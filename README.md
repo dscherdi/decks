@@ -252,6 +252,9 @@ See **[decksmd.app/docs/exams/overview/](https://decksmd.app/docs/exams/overview
 - Statistics: heatmap, retention, Recall today, Prediction check, future-due forecast, study simulation, intervals, hourly breakdown, answer-button stats.
 - Anki import and export, automatic backups, multi-device merge sync.
 - Keyboard shortcuts: **Space** to flip, **1–4** to rate.
+- One Decks tab: your decks with the selected deck's numbers beside them, statistics and the card manager, each a screen within the tab. Drag it into its own window, or keep a narrow copy in the sidebar.
+
+**Link to the phone app.** The Decks tab's footer has a short, fixed link to the DecksMD app's page on `decksmd.app`. It is text bundled with the plugin: nothing is fetched to show it, and nothing is sent unless you click it.
 
 ## Deck directory
 

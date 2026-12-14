@@ -1,3 +1,4 @@
+import type { TreeNode } from "@decks/core";
 // Simplified Svelte component types that work with TypeScript
 import type { Deck, DeckStats } from "../database/types";
 import type { IDatabaseService } from "../database/DatabaseFactory";
@@ -81,6 +82,12 @@ export type DeckListPanelComponent = (
   updateAiEnabled?(enabled: boolean): void;
   // Push the global daily review-cap status ({done, cap}) or null when disabled.
   updateGlobalReviewToday?(v: { done: number; cap: number } | null): void;
+  // Dashboard: whether a click selects a row, and which row is selected.
+  setSelection?(selectable: boolean, id: string | null): void;
+  studyEverything?(name: string): void;
+  studyNode?(node: TreeNode): void;
+  browseNode?(node: TreeNode): void;
+  cramNode?(node: TreeNode): void;
 };
 
 // Constructor interface for DeckListPanel

@@ -221,7 +221,7 @@ export class DecksSettingTab extends PluginSettingTab {
           if (value === this.settings.ai.enabled) return;
           this.settings.ai.enabled = value;
           await this.saveSettings();
-          this.plugin.getDecksView()?.applyAiEnabledUpdate(value);
+          void this.plugin.eachDecksView((view) => view.applyAiEnabledUpdate(value));
           this.renderAiProviderSettings(subContainer);
         })
       );
@@ -1365,7 +1365,7 @@ export class DecksSettingTab extends PluginSettingTab {
             await this.saveSettings();
             // Push the new threshold into the sidepanel if it's mounted
             // so the user sees the filter apply without reopening.
-            this.plugin.getDecksView()?.applyMinDeckCardCountUpdate(next);
+            void this.plugin.eachDecksView((view) => view.applyMinDeckCardCountUpdate(next));
           })
       );
 
@@ -1651,10 +1651,7 @@ export class DecksSettingTab extends PluginSettingTab {
         }
       );
       progressNotice.hide();
-      const decksView = this.plugin.getDecksView();
-      if (decksView) {
-        await decksView.refresh({ skipSync: true });
-      }
+      await this.plugin.eachDecksView((view) => view.refresh({ skipSync: true }));
     } catch (error) {
       progressNotice.hide();
       throw error;
@@ -1748,10 +1745,7 @@ export class DecksSettingTab extends PluginSettingTab {
 
       progressNotice.hide();
 
-      const decksView = this.plugin.getDecksView();
-      if (decksView) {
-        await decksView.refresh({ skipSync: true });
-      }
+      await this.plugin.eachDecksView((view) => view.refresh({ skipSync: true }));
     } catch (error) {
       progressNotice.hide();
       this.logger.debug("Backup restoration failed:", error);

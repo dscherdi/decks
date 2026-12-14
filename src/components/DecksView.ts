@@ -6,7 +6,7 @@ import { DeckManager } from "@/services/DeckManager";
 import type { DecksSettings } from "@/settings";
 import { I18n, yieldToUI } from "@decks/core";
 import { Logger } from "@/utils/logging";
-import { ItemView, WorkspaceLeaf, Notice } from "obsidian";
+import { ItemView, WorkspaceLeaf, Notice, Scope, type App, type ViewStateResult } from "obsidian";
 import { Scheduler } from "@decks/core";
 import { FlashcardReviewModalWrapper } from "./review/FlashcardReviewModalWrapper";
 import {
@@ -27,7 +27,33 @@ import { SrMigrationController } from "@/services/SrMigrationController";
 import { StatisticsService } from "@decks/core";
 import { TagGroupService, tagScopeFromSettings } from "@decks/core";
 import { CustomDeckService } from "@decks/core";
-import { openFlashcardManager } from "./FlashcardManagerView";
+import { mountManagerPanel, openFlashcardManager } from "./FlashcardManagerView";
+import StatisticsUI from "./statistics/StatisticsUI.svelte";
+import { StatisticsDatesModal } from "./statistics/StatisticsDatesModal";
+import type { DaySpan } from "./statistics/period";
+import DashboardHeader from "../dashboard/DashboardHeader.svelte";
+import WhatsNext from "../dashboard/WhatsNext.svelte";
+import DeckDetailPane from "../dashboard/DeckDetailPane.svelte";
+import { HOME_ROUTE, parseRoute, savedRouteOf, sameRoute, saveRoute, type DashboardRoute, type DashboardScreen } from "../dashboard/route";
+import {
+  minutesFor,
+  type DashboardHeaderExports,
+  type DashboardTab,
+  type DeckDetail,
+  type DeckDetailExports,
+  type WhatsNextExports,
+} from "../dashboard/types";
+import {
+  forecastBounds,
+  levelTotal,
+  loadDeckForecasts,
+  loadNodeNumbers,
+  masteryPercent,
+  readinessTotal,
+  scopeOfTreeNode,
+  type ExamNumbers,
+  type TreeNode,
+} from "@decks/core";
 
 import DeckListPanel from "./DeckListPanel.svelte";
 import { mount, unmount } from "svelte";
@@ -55,6 +81,27 @@ export class DecksView extends ItemView {
   private openBatchRefactor?: (cards: Flashcard[]) => Promise<void>;
   private openAiWorkbench?: () => void;
   private openAnkiImport?: () => void;
+
+  private route: DashboardRoute = HOME_ROUTE;
+  private restored = false;
+  private inSidebar = false;
+  private wide = false;
+  private shell: { decks: HTMLElement; screen: HTMLElement } | null = null;
+  private header: DashboardHeaderExports | null = null;
+  private whatsNext: WhatsNextExports | null = null;
+  private detailPane: DeckDetailExports | null = null;
+  private screenComponent: ReturnType<typeof mount> | null = null;
+  private screenShown: DashboardScreen | null = null;
+  private pendingCardsFilter: FilterDefinition | null = null;
+  private selected: { node: TreeNode; exam: ExamNumbers | null } | null = null;
+  private decksKey: string | undefined;
+  private detailToken = 0;
+  private nextToken = 0;
+  private latestDecks: DeckWithProfile[] = [];
+  private latestStats = new Map<string, DeckStats>();
+  private globalCap: { done: number; cap: number } | null = null;
+  private pace = 0;
+  private paceReadAt = 0;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -105,6 +152,7 @@ export class DecksView extends ItemView {
     this.deckListPanelComponent?.updatePinnedIds?.(
       this.settings.ui.pinnedDeckIds,
     );
+    for (const sibling of this.siblings()) sibling.applyPinnedIdsUpdate(this.settings.ui.pinnedDeckIds);
   }
 
   /**
@@ -121,6 +169,7 @@ export class DecksView extends ItemView {
     this.settings.ui.collapsedDeckNodeIds = ids;
     await this.saveSettings();
     this.deckListPanelComponent?.updateCollapsedIds?.(ids);
+    for (const sibling of this.siblings()) sibling.applyCollapsedIdsUpdate(ids);
   }
 
   applyCollapsedIdsUpdate(ids: string[]): void {
@@ -132,6 +181,7 @@ export class DecksView extends ItemView {
     this.settings.ui.deckListSort = mode;
     await this.saveSettings();
     this.deckListPanelComponent?.updateSortMode?.(mode);
+    for (const sibling of this.siblings()) sibling.applySortModeUpdate(mode);
   }
 
   applySortModeUpdate(mode: DeckListSortMode): void {
@@ -143,6 +193,7 @@ export class DecksView extends ItemView {
     this.settings.ui.deckListView = view;
     await this.saveSettings();
     this.deckListPanelComponent?.updateDeckListView?.(view);
+    for (const sibling of this.siblings()) sibling.applyDeckListViewUpdate(view);
   }
 
   applyDeckListViewUpdate(view: DeckListView): void {
@@ -172,10 +223,270 @@ export class DecksView extends ItemView {
     return "brain";
   }
 
+  getState(): Record<string, unknown> {
+    return { ...super.getState(), ...saveRoute(this.route) };
+  }
+
+  async setState(state: unknown, result: ViewStateResult): Promise<void> {
+    const next = parseRoute(savedRouteOf(state));
+    if (this.restored && !sameRoute(next, this.route) && next.screen !== this.route.screen) result.history = true;
+    this.restored = true;
+    this.route = next;
+    this.applyRoute();
+    await super.setState(state, result);
+  }
+
+  onResize(): void {
+    this.updateWidth();
+  }
+
+  /** Opens a screen; from the sidebar, other screens open in the Decks tab in the main area. */
+  navigate(route: DashboardRoute): void {
+    if (this.inSidebar && route.screen !== "decks") {
+      void openDashboard(this.app, route);
+      return;
+    }
+    if (sameRoute(route, this.route)) return;
+    void this.leaf.setViewState({ type: VIEW_TYPE_DECKS, state: { ...saveRoute(route) }, active: true });
+  }
+
+  private updatePlacement(): void {
+    const { workspace } = this.app;
+    const root = this.leaf.getRoot();
+    const sidebar = root === workspace.leftSplit || root === workspace.rightSplit;
+    // Back and forward step through the tab's screens only in a view Obsidian treats as navigable.
+    this.navigation = !sidebar;
+    if (sidebar !== this.inSidebar || !this.restored) {
+      this.inSidebar = sidebar;
+      this.contentEl.toggleClass("decks-dash-sidebar", sidebar);
+      this.header?.setPlacement(sidebar);
+    }
+    this.updateWidth();
+  }
+
+  private updateWidth(): void {
+    const wide = !this.inSidebar && this.contentEl.clientWidth >= WIDE_FROM;
+    if (wide === this.wide && this.restored) return;
+    this.wide = wide;
+    this.contentEl.toggleClass("decks-dash-wide", wide);
+    this.deckListPanelComponent?.setSelection?.(wide, this.route.key ?? null);
+  }
+
+  private applyRoute(): void {
+    if (!this.shell) return;
+    if (!DRAWN_SCREENS.has(this.route.screen)) this.route = HOME_ROUTE;
+    const onDecks = this.route.screen === "decks";
+    this.shell.decks.toggleClass("decks-dash-hidden", !onDecks);
+    this.shell.screen.toggleClass("decks-dash-hidden", onDecks);
+    this.header?.setTab(onDecks ? "decks" : this.route.screen === "statistics" ? "statistics" : "cards");
+    if (onDecks) {
+      this.decksKey = this.route.key ?? this.decksKey;
+      this.unmountScreen();
+      this.deckListPanelComponent?.setSelection?.(this.wide, this.route.key ?? null);
+    } else if (this.screenShown !== this.route.screen) {
+      this.mountScreen(this.shell.screen);
+    }
+    this.app.workspace.requestSaveLayout();
+  }
+
+  private mountScreen(target: HTMLElement): void {
+    this.unmountScreen();
+    target.empty();
+    const screen = this.route.screen;
+    this.screenShown = screen;
+    if (screen === "statistics") {
+      this.screenComponent = mount(StatisticsUI, {
+        target,
+        props: {
+          statisticsService: this.statisticsService,
+          db: this.db,
+          settings: this.settings,
+          logger: this.logger,
+          deckFilter: this.route.key,
+          recentScopes: this.settings.ui.statisticsRecentScopes,
+          onRememberScopes: (recent: string[]) => {
+            this.settings.ui.statisticsRecentScopes = recent;
+            this.saveSettings().catch(console.error);
+            if (recent[0]) this.setRouteKey(recent[0]);
+          },
+          holdEscape: (onEscape: () => void) => this.holdEscape(onEscape),
+          onOpenCards: (filter: FilterDefinition) => {
+            this.pendingCardsFilter = filter;
+            this.navigate({ screen: "cards" });
+          },
+          onPickDates: (initial: DaySpan, pick: (span: DaySpan) => void) =>
+            new StatisticsDatesModal(this.app, initial, pick).open(),
+        },
+      });
+      return;
+    }
+    const filter = this.pendingCardsFilter;
+    this.pendingCardsFilter = null;
+    this.screenComponent = mountManagerPanel(target, {
+      app: this.app,
+      db: this.db,
+      customDeckService: this.customDeckService,
+      settings: this.settings,
+      thresholds: {
+        leechThreshold: this.settings.review.leechThreshold,
+        denseCardCharThreshold: this.settings.review.denseCardCharThreshold,
+      },
+      editTarget: null,
+      initialFilter: filter,
+      initialColumnWidths: this.settings.ui.managerColumnWidths ?? {},
+      onDeckListChanged: () => this.refresh(),
+      onCleanupOrphans: async () => {
+        await this.deckManager.cleanupOrphanedDecks();
+      },
+      onColumnWidthsChange: (widths) => {
+        this.settings.ui.managerColumnWidths = widths;
+        void this.saveSettings();
+      },
+      onEditCard: this.openEditModal,
+      onBatchRefactor: this.openBatchRefactor,
+      onEditSaved: () => this.navigate(this.home()),
+    });
+  }
+
+  private unmountScreen(): void {
+    if (this.screenComponent) void unmount(this.screenComponent);
+    this.screenComponent = null;
+    this.screenShown = null;
+  }
+
+  /** Escape goes to `onEscape` instead of leaving the screen, until the returned release is called. */
+  private holdEscape(onEscape: () => void): () => void {
+    const scope = new Scope(this.scope ?? this.app.scope);
+    scope.register([], "Escape", () => {
+      onEscape();
+      return false;
+    });
+    this.app.keymap.pushScope(scope);
+    return () => this.app.keymap.popScope(scope);
+  }
+
+  /** Decks, with the row that was selected when it was left. */
+  private home(): DashboardRoute {
+    return this.decksKey ? { screen: "decks", key: this.decksKey } : HOME_ROUTE;
+  }
+
+  /** A change of place within a screen: saved with the layout, not a step in its history. */
+  private setRouteKey(key: string | undefined): void {
+    if (this.route.key === key) return;
+    this.route = { ...this.route, key };
+    this.app.workspace.requestSaveLayout();
+  }
+
+  private onSelectNode(node: TreeNode | null, exam: ExamNumbers | null): void {
+    this.selected = node ? { node, exam } : null;
+    if (node && this.route.screen === "decks") {
+      this.decksKey = node.id;
+      this.setRouteKey(node.id);
+    }
+    void this.showDetail();
+  }
+
+  private async showDetail(): Promise<void> {
+    const token = ++this.detailToken;
+    const selected = this.selected;
+    if (!selected || !this.wide) {
+      this.detailPane?.show(null);
+      return;
+    }
+    const { node, exam } = selected;
+    const examDeckIds = new Set(this.latestDecks.filter((deck) => deck.profile.examEnabled === true).map((deck) => deck.id));
+    const bounds = forecastBounds(new Date(), this.settings.review.nextDayStartsAt);
+    let numbers: Awaited<ReturnType<typeof loadNodeNumbers>> | null = null;
+    if (!exam) {
+      try {
+        numbers = await loadNodeNumbers(this.db, node, bounds, examDeckIds);
+      } catch (error) {
+        this.logger.debug("Could not read the deck's numbers", error);
+      }
+    }
+    if (token !== this.detailToken) return;
+    const levels = numbers?.levels;
+    const detail: DeckDetail = {
+      node,
+      crumbs: crumbsOf(node),
+      cardCount: levels ? levelTotal(levels) : exam ? readinessTotal(exam.readiness) : null,
+      profileName: node.fileDeck?.profile.name ?? node.group?.profile.name ?? null,
+      due: node.dueCount,
+      fresh: node.newCount,
+      minutes: minutesFor(node.dueCount + node.newCount, this.pace),
+      mastery: levels
+        ? {
+            percent: masteryPercent(levels),
+            mature: levels.count.mature,
+            strong: levels.count.strong,
+            mastered: levels.count.mastered,
+          }
+        : null,
+      forecast: numbers?.forecast ?? null,
+      exam,
+      canCram: node.kind !== "section",
+      canOpenNote: node.fileDeck !== undefined,
+    };
+    this.detailPane?.show(detail);
+  }
+
+  /** Today's work across every study deck, under the global daily cap. */
+  private async refreshWhatsNext(): Promise<void> {
+    if (!this.whatsNext) return;
+    const token = ++this.nextToken;
+    const study = this.latestDecks.filter((deck) => deck.profile.examEnabled !== true);
+    let due = 0;
+    let fresh = 0;
+    let decks = 0;
+    for (const deck of study) {
+      const stats = this.latestStats.get(deck.id);
+      if (!stats) continue;
+      due += stats.dueCount;
+      fresh += stats.newCount;
+      if (stats.dueCount + stats.newCount > 0) decks += 1;
+    }
+    if (this.globalCap) {
+      const left = Math.max(0, this.globalCap.cap - this.globalCap.done);
+      due = Math.min(due, left);
+      fresh = Math.min(fresh, left - due);
+    }
+    const ids = study.map((deck) => deck.id);
+    let week = new Array<number>(WEEK_DAYS).fill(0);
+    try {
+      if (Date.now() - this.paceReadAt > PACE_REFRESH_MS && ids.length > 0) {
+        this.paceReadAt = Date.now();
+        this.pace = (await this.statisticsService.getPaceAndForecast(ids)).averagePace;
+      }
+      const forecasts = await loadDeckForecasts(this.db, forecastBounds(new Date(), this.settings.review.nextDayStartsAt, WEEK_DAYS));
+      for (const id of ids) forecasts.get(id)?.forEach((count, day) => (week[day] += count));
+    } catch (error) {
+      this.logger.debug("Could not read the week ahead", error);
+      week = new Array<number>(WEEK_DAYS).fill(0);
+    }
+    if (token !== this.nextToken) return;
+    week[0] = due + fresh;
+    this.whatsNext?.setNumbers({ due, fresh, decks: Math.min(decks, due + fresh), minutes: minutesFor(due + fresh, this.pace), week });
+    void this.showDetail();
+  }
+
+  /** The other open Decks views, which mirror this one's list settings. */
+  private siblings(): DecksView[] {
+    return this.app.workspace
+      .getLeavesOfType(VIEW_TYPE_DECKS)
+      .map((leaf) => leaf.view)
+      .filter((view): view is DecksView => view instanceof DecksView && view !== this);
+  }
+
   async onOpen() {
-    const container = this.containerEl.children[1];
+    const container = this.contentEl;
     container.empty();
-    container.addClass("decks-view");
+    container.addClass("decks-view", "decks-dash");
+    this.scope = new Scope(this.app.scope);
+    this.scope.register([], "Escape", () => {
+      if (this.route.screen === "decks") return true;
+      this.navigate(this.home());
+      return false;
+    });
 
     // Exam entry points on custom decks only make sense once any exam deck
     // exists; per-row gating for file decks and groups uses item.profile.
@@ -186,9 +497,42 @@ export class DecksView extends ItemView {
       this.logger.debug("exam capability check failed", error);
     }
 
+    this.header = mount(DashboardHeader, {
+      target: container.createDiv(),
+      props: {
+        onNavigate: (tab: DashboardTab) => this.navigate(tab === "decks" ? this.home() : { screen: tab }),
+        onBack: () => this.navigate(this.home()),
+        onOpenFullWidth: () => void openDashboard(this.app, this.route),
+      },
+    }) as DashboardHeaderExports;
+    const body = container.createDiv({ cls: "decks-dash-body" });
+    const decks = body.createDiv({ cls: "decks-dash-decks" });
+    const main = decks.createDiv({ cls: "decks-dash-main" });
+    this.whatsNext = mount(WhatsNext, {
+      target: main,
+      props: { onStart: () => this.deckListPanelComponent?.studyEverything?.(I18n.t.views.decks) },
+    }) as WhatsNextExports;
+    const list = main.createDiv({ cls: "decks-dash-list" });
+    const foot = main.createDiv({ cls: "decks-dash-foot" });
+    foot.createEl("a", { cls: "decks-dash-phone", text: I18n.t.dashboard.phoneLink, href: PHONE_APP_URL });
+    this.detailPane = mount(DeckDetailPane, {
+      target: decks,
+      props: {
+        onStudy: (node: TreeNode) => this.deckListPanelComponent?.studyNode?.(node),
+        onCram: (node: TreeNode) => this.deckListPanelComponent?.cramNode?.(node),
+        onBrowse: (node: TreeNode) => this.deckListPanelComponent?.browseNode?.(node),
+        onStatistics: (node: TreeNode) => this.navigate({ screen: "statistics", key: scopeOfTreeNode(node) ?? undefined }),
+        onOpenNote: (node: TreeNode) => {
+          if (node.fileDeck) openDeckSourceFile(this.app, node.fileDeck.filepath).catch(console.error);
+        },
+      },
+    }) as DeckDetailExports;
+    const screen = body.createDiv({ cls: "decks-dash-screen decks-dash-hidden" });
+    this.shell = { decks, screen };
+
     // Create and mount Svelte component using Svelte 5 API
     this.deckListPanelComponent = mount(DeckListPanel, {
-      target: container,
+      target: list,
       props: {
         statisticsService: this.statisticsService,
         db: this.db,
@@ -234,12 +578,12 @@ export class DecksView extends ItemView {
         examCapable,
         customDeckService: this.customDeckService,
         onRefresh: () => this.refresh(),
-        openStatisticsModal: (scope?: string) => this.openStatisticsModal(scope),
+        openStatisticsModal: (scope?: string) => this.navigate({ screen: "statistics", key: scope }),
         openProfilesManagerModal: () => this.openProfilesManagerModal(),
         openSrMigrationModal: () => this.openSrMigrationModal(),
         openAnkiImportModal: () => this.openAnkiImport?.(),
         openDeckConfigModal: (deck: DeckWithProfile) => this.openDeckConfigModal(deck),
-        openFlashcardManager: () => this.openFlashcardManager(),
+        openFlashcardManager: () => this.navigate({ screen: "cards" }),
         openAiWorkbench: () => this.openAiWorkbench?.(),
         openDirectoryBrowser: () => this.openDirectoryBrowser?.(),
         aiEnabled: this.settings.ai.enabled,
@@ -254,8 +598,13 @@ export class DecksView extends ItemView {
         collapsedDeckNodeIds: this.settings.ui.collapsedDeckNodeIds,
         onSetCollapsedIds: (ids: string[]) => this.setCollapsedIds(ids),
         globalReviewToday: null,
+        onSelectNode: (node: TreeNode | null, exam: ExamNumbers | null) => this.onSelectNode(node, exam),
       },
     }) as DeckListPanelComponent;
+
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.updatePlacement()));
+    this.updatePlacement();
+    this.applyRoute();
 
     // Initial refresh
     await this.refresh();
@@ -267,6 +616,14 @@ export class DecksView extends ItemView {
   }
 
   async onClose() {
+    this.unmountScreen();
+    for (const component of [this.header, this.whatsNext, this.detailPane]) {
+      if (component) void unmount(component);
+    }
+    this.header = null;
+    this.whatsNext = null;
+    this.detailPane = null;
+    this.shell = null;
     if (this.deckListPanelComponent) {
       // Svelte 5: explicitly unmount to trigger onDestroy and cleanup listeners
       try {
@@ -282,14 +639,18 @@ export class DecksView extends ItemView {
   }
 
   async update(updatedDecks: DeckWithProfile[], deckStats: Map<string, DeckStats>) {
+    this.latestDecks = updatedDecks;
+    this.latestStats = deckStats;
     await this.deckListPanelComponent?.updateAll?.(updatedDecks, deckStats);
     await this.pushGlobalReviewCap();
+    this.refreshWhatsNext().catch((error) => this.logger.debug("Could not count today's work", error));
   }
 
   // Refresh the deck list's global daily review-cap indicator.
   private async pushGlobalReviewCap(): Promise<void> {
     try {
       const status = await this.deckManager.getGlobalDailyCapStatus();
+      this.globalCap = status;
       this.deckListPanelComponent?.updateGlobalReviewToday?.(status);
     } catch (error) {
       this.logger.debug("Could not refresh global review cap status", error);
@@ -1036,4 +1397,35 @@ export class DecksView extends ItemView {
       })
       .catch(console.error);
   }
+}
+
+const WIDE_FROM = 760;
+const WEEK_DAYS = 7;
+const PACE_REFRESH_MS = 10 * 60 * 1000;
+const PHONE_APP_URL = "https://decksmd.app/mobile/";
+/** Screens the Decks tab draws so far; any other saved screen opens Decks. */
+const DRAWN_SCREENS: ReadonlySet<DashboardScreen> = new Set(["decks", "statistics", "cards"]);
+
+/** The folders or tags above a deck list row, outermost first. */
+function crumbsOf(node: TreeNode): string[] {
+  const path = node.fileDeck
+    ? node.fileDeck.filepath
+    : node.id.startsWith("dir:") || node.id.startsWith("tag:")
+      ? node.id.slice(4)
+      : "";
+  return path.split("/").filter((part) => part.length > 0).slice(0, -1);
+}
+
+/** Shows the Decks tab in the main area, reusing an open one; with a route, at that screen. */
+export async function openDashboard(app: App, route?: DashboardRoute): Promise<void> {
+  const { workspace } = app;
+  const inMain = workspace.getLeavesOfType(VIEW_TYPE_DECKS).find((leaf) => {
+    const root = leaf.getRoot();
+    return root !== workspace.leftSplit && root !== workspace.rightSplit;
+  });
+  const leaf = inMain ?? workspace.getLeaf("tab");
+  if (route || !inMain) {
+    await leaf.setViewState({ type: VIEW_TYPE_DECKS, state: { ...saveRoute(route ?? HOME_ROUTE) }, active: true });
+  }
+  await workspace.revealLeaf(leaf);
 }

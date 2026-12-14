@@ -10,6 +10,7 @@ export const DASHBOARD_SCREENS = [
   "cram",
   "exam",
   "browse",
+  "cards",
   "statistics",
   "profiles",
   "ai",
@@ -34,12 +35,15 @@ export interface DashboardScope {
 export interface DashboardRoute {
   screen: DashboardScreen;
   scope?: DashboardScope;
+  /** The screen's own place: the selected deck list row on Decks, the picked scope on Statistics. */
+  key?: string;
 }
 
 /** A route as the layout stores it: anything may be missing or stale. */
 export interface SavedRoute {
   screen?: string;
   scope?: { kind?: string; id?: string } | null;
+  key?: string | null;
 }
 
 export const HOME_ROUTE: DashboardRoute = { screen: "decks" };
@@ -61,19 +65,44 @@ function parseScope(saved: SavedRoute["scope"]): DashboardScope | undefined {
   return typeof saved.id === "string" && saved.id.length > 0 ? { kind: saved.kind, id: saved.id } : undefined;
 }
 
+const MAX_KEY_LENGTH = 1024;
+
+function stringField(value: object, name: string): string | undefined {
+  const field: unknown = Reflect.get(value, name);
+  return typeof field === "string" ? field : undefined;
+}
+
+/** Reads a route out of whatever state the workspace layout hands back. */
+export function savedRouteOf(state: unknown): SavedRoute | null {
+  if (typeof state !== "object" || state === null) return null;
+  const scope: unknown = Reflect.get(state, "scope");
+  return {
+    screen: stringField(state, "screen"),
+    key: stringField(state, "key"),
+    scope:
+      typeof scope === "object" && scope !== null ? { kind: stringField(scope, "kind"), id: stringField(scope, "id") } : null,
+  };
+}
+
 /** A saved route made safe: unknown screens, and scoped screens without a scope, fall back home. */
 export function parseRoute(saved: SavedRoute | null | undefined): DashboardRoute {
   if (!saved || !isScreen(saved.screen)) return HOME_ROUTE;
   const scope = parseScope(saved.scope);
   if (SCOPED_SCREENS.has(saved.screen) && !scope) return HOME_ROUTE;
-  return scope ? { screen: saved.screen, scope } : { screen: saved.screen };
+  const route: DashboardRoute = { screen: saved.screen };
+  if (scope) route.scope = scope;
+  if (typeof saved.key === "string" && saved.key.length > 0 && saved.key.length <= MAX_KEY_LENGTH) route.key = saved.key;
+  return route;
 }
 
 /** The route as the layout should store it. */
 export function saveRoute(route: DashboardRoute): SavedRoute {
-  return route.scope ? { screen: route.screen, scope: { kind: route.scope.kind, id: route.scope.id } } : { screen: route.screen };
+  const saved: SavedRoute = { screen: route.screen };
+  if (route.scope) saved.scope = { kind: route.scope.kind, id: route.scope.id };
+  if (route.key) saved.key = route.key;
+  return saved;
 }
 
 export function sameRoute(a: DashboardRoute, b: DashboardRoute): boolean {
-  return a.screen === b.screen && a.scope?.kind === b.scope?.kind && a.scope?.id === b.scope?.id;
+  return a.screen === b.screen && a.scope?.kind === b.scope?.kind && a.scope?.id === b.scope?.id && a.key === b.key;
 }

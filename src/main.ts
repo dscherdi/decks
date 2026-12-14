@@ -2,7 +2,6 @@ import {
   Plugin,
   TFile,
   TFolder,
-  WorkspaceLeaf,
   Notice,
   TAbstractFile,
   MarkdownRenderChild,
@@ -146,8 +145,7 @@ import { resolveModelId } from "./utils/ai-model-options";
 import { type DecksSettings, DEFAULT_SETTINGS } from "./settings";
 import { DecksSettingTab } from "./components/settings/SettingsTab";
 
-import { DecksView } from "./components/DecksView";
-import { DecksViewModal } from "./components/DecksViewModal";
+import { DecksView, openDashboard } from "./components/DecksView";
 import { ReleaseNotesModal } from "./components/ReleaseNotesModal";
 import {
   ReleaseNotesView,
@@ -394,7 +392,7 @@ export default class DecksPlugin extends Plugin {
           );
           try {
             if (await this.peerAppDatabase.mergeIfChanged()) {
-              await this.getDecksView()?.refreshDecksAndStats();
+              await this.eachDecksView((view) => view.refreshDecksAndStats());
             }
           } catch (error) {
             this.logger.debug("startup app database merge failed", error);
@@ -450,7 +448,7 @@ export default class DecksPlugin extends Plugin {
         if (!this.settings.sectionDecksRereadV1Done) {
           this.app.workspace.onLayoutReady(() => void this.rereadSectionDecksOnce());
         }
-        void this.getDecksView()?.refresh();
+        void this.eachDecksView((view) => view.refresh());
       });
       this.dbPostInit = this.dbPostInit.catch((e) => {
         if (e instanceof DatabaseUnreadableError) {
@@ -501,7 +499,7 @@ export default class DecksPlugin extends Plugin {
         scheduleFullSync: () => this.scheduleFullSync(),
         scheduleStatsRefresh: () => this.scheduleStatsRefresh(),
         refreshStats: async () => {
-          await this.getDecksView()?.refreshStats();
+          await this.eachDecksView((view) => view.refreshStats());
         },
       });
 
@@ -758,26 +756,7 @@ export default class DecksPlugin extends Plugin {
 
       // Add ribbon icon
       this.addRibbonIcon("brain", I18n.t.ribbon.decks, () => {
-        new DecksViewModal(
-          this.app,
-          this.db,
-          this.deckSynchronizer,
-          this.deckManager,
-          this.scheduler,
-          this.statisticsService,
-          this.customDeckService,
-          this.settings,
-          this.logger,
-          () => this.getDecksView(),
-          () => this.saveSettings(),
-          (card) => this.openEditFlashcardModal(card),
-          (cards) => this.openBatchRefactorModal(cards),
-          () => void this.openAiWorkbench(),
-          () => this.openAnkiImportModal(),
-          this.examMissHooks(),
-          this.reviewRepairHooks(),
-          () => this.openDirectoryBrowser(),
-        ).open();
+        void openDashboard(this.app);
       });
 
       // Add command to show flashcards panel
@@ -920,7 +899,7 @@ export default class DecksPlugin extends Plugin {
             this.settings,
             undefined,
             async () => {
-              await this.getDecksView()?.refresh();
+              await this.eachDecksView((view) => view.refresh());
             },
             async () => {
               await this.deckManager.cleanupOrphanedDecks();
@@ -1052,7 +1031,7 @@ export default class DecksPlugin extends Plugin {
             .sync({ force: true })
             .then(() => {
               new Notice(I18n.t.notices.resyncComplete);
-              void this.getDecksView()?.refresh();
+              void this.eachDecksView((view) => view.refresh());
             })
             .catch((error) => {
               this.logger.error("Force resync failed", error);
@@ -1072,7 +1051,7 @@ export default class DecksPlugin extends Plugin {
             .pruneOrphanedFlashcards()
             .then((count) => {
               new Notice(I18n.format(I18n.t.notices.orphansCleaned, { count }));
-              if (count > 0) void this.getDecksView()?.refresh();
+              if (count > 0) void this.eachDecksView((view) => view.refresh());
             })
             .catch((error) =>
               this.logger.error("Orphan cleanup failed", error)
@@ -1080,31 +1059,12 @@ export default class DecksPlugin extends Plugin {
         },
       });
 
-      // Add command to open decks modal
+      // The id predates the tab and is kept for existing hotkeys.
       this.addCommand({
         id: "open-review-modal",
-        name: I18n.t.commands.openReview,
+        name: I18n.t.dashboard.openTab,
         callback: () => {
-          new DecksViewModal(
-            this.app,
-            this.db,
-            this.deckSynchronizer,
-            this.deckManager,
-            this.scheduler,
-            this.statisticsService,
-            this.customDeckService,
-            this.settings,
-            this.logger,
-            () => this.getDecksView(),
-            () => this.saveSettings(),
-            (card) => this.openEditFlashcardModal(card),
-            (cards) => this.openBatchRefactorModal(cards),
-            () => void this.openAiWorkbench(),
-            undefined,
-            this.examMissHooks(),
-            this.reviewRepairHooks(),
-            () => this.openDirectoryBrowser(),
-          ).open();
+          void openDashboard(this.app);
         },
       });
 
@@ -1345,18 +1305,18 @@ export default class DecksPlugin extends Plugin {
           this.db,
           this.saveSettings.bind(this),
           this.logger,
-          () => this.getDecksView()?.refresh() || Promise.resolve(),
+          () => this.eachDecksView((view) => view.refresh()),
           async () => {
-            await this.getDecksView()?.refreshStats();
+            await this.eachDecksView((view) => view.refreshStats());
           },
           () => {
-            this.getDecksView()?.restartBackgroundRefresh();
+            void this.eachDecksView((view) => view.restartBackgroundRefresh());
           },
           () => {
-            this.getDecksView()?.startBackgroundRefresh();
+            void this.eachDecksView((view) => view.startBackgroundRefresh());
           },
           () => {
-            this.getDecksView()?.stopBackgroundRefresh();
+            void this.eachDecksView((view) => view.stopBackgroundRefresh());
           },
           this.db.purgeDatabase.bind(this.db),
           this.backupService,
@@ -1421,7 +1381,7 @@ export default class DecksPlugin extends Plugin {
         .map((deck) => I18n.format(I18n.t.sectionDecks.rereadDeck, { deck: deck.name, count: deck.lost }))
         .join(", ");
       new Notice(I18n.format(I18n.t.sectionDecks.rereadNotice, { count: reread.length, list }), 15000);
-      await this.getDecksView()?.refreshDecksAndStats();
+      await this.eachDecksView((view) => view.refreshDecksAndStats());
     } catch (error) {
       this.logger.debug("section deck re-read failed", error);
     }
@@ -1550,7 +1510,7 @@ export default class DecksPlugin extends Plugin {
       for (const id of before) if (!after.has(id)) removed++;
       for (const id of after) if (!before.has(id)) added++;
     }
-    await this.getDecksView()?.refresh();
+    await this.eachDecksView((view) => view.refresh());
     return { removed, added };
   }
 
@@ -1561,7 +1521,7 @@ export default class DecksPlugin extends Plugin {
         if (!deck.filepath.toLowerCase().endsWith(".canvas")) continue;
         await this.deckSynchronizer.syncDeck(deck.id, { force: true });
       }
-      await this.getDecksView()?.refresh();
+      await this.eachDecksView((view) => view.refresh());
     } catch (error) {
       this.logger.error("Canvas resync failed", error);
     }
@@ -1602,28 +1562,9 @@ export default class DecksPlugin extends Plugin {
   }
 
   async activateView() {
-    const { workspace } = this.app;
-
-    let leaf: WorkspaceLeaf | null = null;
-    const leaves = workspace.getLeavesOfType(VIEW_TYPE_DECKS);
-
-    if (leaves.length > 0) {
-      // View already open
-      leaf = leaves[0];
-    } else {
-      // Open in right sidebar
-      leaf = workspace.getRightLeaf(false);
-      if (leaf) {
-        await leaf.setViewState({
-          type: VIEW_TYPE_DECKS,
-          active: true,
-        });
-      }
-    }
-
-    if (leaf) {
-      await workspace.revealLeaf(leaf);
-    }
+    const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_DECKS)[0];
+    if (leaf) await this.app.workspace.revealLeaf(leaf);
+    else await openDashboard(this.app);
   }
 
   /**
@@ -1719,7 +1660,7 @@ export default class DecksPlugin extends Plugin {
       await this.syncLog?.applyPending();
       await this.peerAppDatabase?.mergeIfChanged();
       // Repaint from the merged DB — no vault scan needed.
-      await this.getDecksView()?.refreshDecksAndStats();
+      await this.eachDecksView((view) => view.refreshDecksAndStats());
       this.scheduleAiStatus();
     } catch (error) {
       this.logger.debug("reloadFromDiskIfNewer failed", error);
@@ -2239,7 +2180,7 @@ export default class DecksPlugin extends Plugin {
       this.db,
       controller,
       async () => {
-        await this.getDecksView()?.refresh();
+        await this.eachDecksView((view) => view.refresh());
       },
     ).open();
   }
@@ -2329,7 +2270,7 @@ export default class DecksPlugin extends Plugin {
           .install(bytes, contents)
           .then(async () => {
             new Notice(I18n.format(installed ? t.updated : t.added, { title: manifest.title }));
-            await this.getDecksView()?.refresh();
+            await this.eachDecksView((view) => view.refresh());
           })
           .catch((error: Error) => new Notice(this.directoryErrorMessage(error)));
       },
@@ -2411,7 +2352,7 @@ export default class DecksPlugin extends Plugin {
       db: this.db,
       directory: this.directoryService,
       onChanged: async () => {
-        await this.getDecksView()?.refresh();
+        await this.eachDecksView((view) => view.refresh());
       },
     }).open();
   }
@@ -2431,7 +2372,7 @@ export default class DecksPlugin extends Plugin {
       this.db,
       controller,
       async () => {
-        await this.getDecksView()?.refresh();
+        await this.eachDecksView((view) => view.refresh());
       },
     ).open();
   }
@@ -2809,7 +2750,7 @@ export default class DecksPlugin extends Plugin {
       await this.db.updateDeck(deck.id, { profileId });
     }
     await this.deckSynchronizer.syncDeck(deck.id);
-    await this.getDecksView()?.refreshStats();
+    await this.eachDecksView((view) => view.refreshStats());
     return deck.id;
   }
 
@@ -2871,7 +2812,7 @@ export default class DecksPlugin extends Plugin {
         }
 
         // A new deck needs the deck list reloaded, not only the counts.
-        await this.getDecksView()?.refreshDecksAndStats();
+        await this.eachDecksView((view) => view.refreshDecksAndStats());
       }
     }
   }
@@ -2902,7 +2843,7 @@ export default class DecksPlugin extends Plugin {
   private async runDebouncedFullSync(): Promise<void> {
     try {
       await this.deckSynchronizer.sync();
-      await this.getDecksView()?.refresh({ skipSync: true });
+      await this.eachDecksView((view) => view.refresh({ skipSync: true }));
       // Only notes the sync left unmatched stay marked, so they do not ask again on every save.
       for (const path of [...this.awaitingDiscovery]) {
         const file = this.app.vault.getAbstractFileByPath(path);
@@ -2921,7 +2862,7 @@ export default class DecksPlugin extends Plugin {
     }
     this.pendingStatsRefresh = window.setTimeout(() => {
       this.pendingStatsRefresh = null;
-      void this.getDecksView()?.refreshStats();
+      void this.eachDecksView((view) => view.refreshStats());
     }, DecksPlugin.STATS_REFRESH_DEBOUNCE_MS);
   }
 
@@ -2941,7 +2882,7 @@ export default class DecksPlugin extends Plugin {
     try {
       await yieldToUI();
       await this.deckSynchronizer.syncDeck(deckId);
-      await this.getDecksView()?.refreshStatsById(deckId);
+      await this.eachDecksView((view) => view.refreshStatsById(deckId));
     } catch (error) {
       this.logger.error(`Debounced sync failed for deck ${deckId}`, error);
     }
@@ -2974,7 +2915,7 @@ export default class DecksPlugin extends Plugin {
       await yieldToUI();
 
       // Delegate to view for domain logic
-      await this.getDecksView()?.refresh();
+      await this.eachDecksView((view) => view.refresh());
 
       await yieldToUI();
 
@@ -3191,7 +3132,7 @@ export default class DecksPlugin extends Plugin {
 
         await this.db.save();
         // Refresh view if available
-        await this.getDecksView()?.refreshStats();
+        await this.eachDecksView((view) => view.refreshStats());
       }
     }
   }
@@ -3223,11 +3164,20 @@ export default class DecksPlugin extends Plugin {
       mtime: async () => (await adapter.stat(databasePath))?.mtime ?? null,
       merge: () => this.db.syncWithDisk(),
       onMerged: async () => {
-        await this.getDecksView()?.refreshStats();
+        await this.eachDecksView((view) => view.refreshStats());
       },
       log: (message, error) =>
         error === undefined ? this.logger.debug(message) : this.logger.debug(message, error),
     });
+  }
+
+  /** Runs `act` on every open Decks view: the sidebar and the tab can both be open. */
+  async eachDecksView(act: (view: DecksView) => unknown): Promise<void> {
+    const views = this.app.workspace
+      .getLeavesOfType(VIEW_TYPE_DECKS)
+      .map((leaf) => leaf.view)
+      .filter((view): view is DecksView => view instanceof DecksView);
+    await Promise.all(views.map((view) => Promise.resolve(act(view))));
   }
 
   getDecksView(): DecksView | null {

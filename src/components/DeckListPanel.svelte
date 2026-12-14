@@ -201,6 +201,35 @@
   export let onSetCollapsedIds: (ids: string[]) => Promise<void> | void =
     () => {};
 
+  // In the wide dashboard a click selects a row for the detail pane; a double click studies it.
+  export let selectable = false;
+  export let selectedNodeId: string | null = null;
+  export let onSelectNode: (node: TreeNode | null, exam: ExamNumbers | null) => void = () => {};
+
+  export function setSelection(canSelect: boolean, id: string | null): void {
+    selectable = canSelect;
+    selectedNodeId = id;
+  }
+
+  /** Studies every deck on the list but exam decks, as one session. */
+  export function studyEverything(name: string): void {
+    const deckIds = allDecks.filter((deck) => deck.profile.examEnabled !== true).map((deck) => deck.id);
+    if (deckIds.length === 0) return;
+    const everything: TreeNode = {
+      id: "sec:all",
+      kind: "section",
+      name,
+      depth: 0,
+      children: [],
+      deckIds,
+      newCount: 0,
+      dueCount: 0,
+      hasLimit: false,
+      pinned: false,
+    };
+    onDeckGroupClick(groupForNode(everything));
+  }
+
   let collapsedIds = new Set(collapsedDeckNodeIds);
   // Transient collapse state used only while a search is active, so the user can
   // still fold search results without touching (or persisting) the normal tree
@@ -398,7 +427,7 @@
     }
   }
 
-  // Called by DecksView / DecksViewModal when a non-user-initiated sync
+  // Called by DecksView when a non-user-initiated sync
   // is in flight. Bound to the same spinning-icon visual as the manual
   // refresh button so the user always sees consistent feedback.
   export function setSyncing(value: boolean): void {
@@ -476,6 +505,46 @@
   let examToken = 0;
   $: examDeckIds = new Set(allDecks.filter((deck) => deck.profile.examEnabled === true).map((deck) => deck.id));
   $: void refreshExams(tree, examDeckIds);
+  $: if (selectable) emitSelection(tree, examData, selectedNodeId, flattenedRows);
+
+  function findNode(current: DeckTree, id: string): TreeNode | null {
+    const stack = [...current.sections, current.pinned];
+    while (stack.length > 0) {
+      const node = stack.shift();
+      if (!node) break;
+      if (node.id === id) return node;
+      stack.push(...node.children);
+    }
+    return null;
+  }
+
+  function emitSelection(current: DeckTree, data: ExamData, id: string | null, rows: FlatRow[]): void {
+    const found = id ? findNode(current, id) : null;
+    const node = found ?? rows.find((row) => row.node.kind !== "section")?.node ?? null;
+    if (node && node.id !== id) selectedNodeId = node.id;
+    onSelectNode(node, node ? examOf(node, data) : null);
+  }
+
+  export function studyNode(node: TreeNode): void {
+    handleRowStudy(node);
+  }
+
+  export function browseNode(node: TreeNode): void {
+    if (node.fileDeck) onBrowseDeck(node.fileDeck);
+    else if (node.customDeck) onBrowseCustomDeck(node.customDeck);
+    else if (node.kind !== "section") onBrowseDeckGroup(groupForNode(node));
+  }
+
+  export function cramNode(node: TreeNode): void {
+    if (node.fileDeck) onCramDeck?.(node.fileDeck);
+    else if (node.customDeck) onCramCustomDeck?.(node.customDeck);
+    else if (node.kind !== "section") onCramDeckGroup?.(groupForNode(node));
+  }
+
+  function handleRowPrimary(node: TreeNode): void {
+    if (selectable && node.kind !== "section") selectedNodeId = node.id;
+    else handleRowStudy(node);
+  }
 
   async function refreshExams(current: DeckTree, ids: ReadonlySet<string>): Promise<void> {
     const token = ++examToken;
@@ -1825,6 +1894,7 @@
             <div
               class="decks-deck-row decks-tree-row-{node.kind}"
               class:decks-deck-row-pinned={node.pinned}
+              class:decks-deck-row-selected={selectable && node.id === selectedNodeId}
               in:fade|global={{ duration: 120 }}
             >
               <div class="decks-col-deck">
@@ -1857,8 +1927,9 @@
                 </span>
                 <span
                   class="decks-deck-name-link"
-                  on:click={(e) => handleTouchClick(() => handleRowStudy(node), e)}
-                  on:touchend={(e) => handleTouchClick(() => handleRowStudy(node), e)}
+                  on:click={(e) => handleTouchClick(() => handleRowPrimary(node), e)}
+                  on:touchend={(e) => handleTouchClick(() => handleRowPrimary(node), e)}
+                  on:dblclick={() => selectable && handleRowStudy(node)}
                   on:keydown={(e) => e.key === "Enter" && handleRowStudy(node)}
                   role="button"
                   tabindex="0"
@@ -2613,6 +2684,11 @@
   .decks-pin-indicator :global(svg) {
     width: 12px;
     height: 12px;
+  }
+
+  .decks-deck-row-selected,
+  .decks-deck-row-selected:hover {
+    background: var(--background-modifier-active-hover);
   }
 
   .decks-deck-row-pinned {

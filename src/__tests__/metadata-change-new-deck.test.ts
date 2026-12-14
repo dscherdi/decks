@@ -55,7 +55,7 @@ function makePlugin(deckPaths: string[] = [], indexedBefore = cacheWith()) {
     logger: { debug: jest.fn() },
     settings: { parsing: { deckTag: "#decks" } },
     db,
-    getDecksView: () => null,
+    eachDecksView: async () => {},
     scheduleFullSync,
     scheduleDeckSync,
     awaitingDiscovery,

@@ -1,4 +1,4 @@
-import { HOME_ROUTE, parseRoute, sameRoute, saveRoute, type DashboardRoute } from "../dashboard/route";
+import { HOME_ROUTE, parseRoute, savedRouteOf, sameRoute, saveRoute, type DashboardRoute } from "../dashboard/route";
 
 describe("the Decks tab's saved route", () => {
   it("comes back as it was saved", () => {
@@ -8,6 +8,9 @@ describe("the Decks tab's saved route", () => {
       { screen: "statistics", scope: { kind: "group", id: "#biology" } },
       { screen: "browse", scope: { kind: "all", id: "" } },
       { screen: "profiles" },
+      { screen: "decks", key: "dir:Biology/Cells" },
+      { screen: "statistics", key: "tag:#languages" },
+      { screen: "cards" },
     ];
     for (const route of routes) expect(parseRoute(saveRoute(route))).toEqual(route);
   });
@@ -24,7 +27,23 @@ describe("the Decks tab's saved route", () => {
     expect(parseRoute({ screen: "statistics", scope: { kind: "deck" } })).toEqual({ screen: "statistics" });
   });
 
-  it("compares routes by screen and deck", () => {
+  it("reads a route out of the layout's state, whatever it holds", () => {
+    expect(parseRoute(savedRouteOf({ screen: "cards", key: 5, other: true }))).toEqual({ screen: "cards" });
+    expect(parseRoute(savedRouteOf({ screen: "review", scope: { kind: "deck", id: "d1" } }))).toEqual({
+      screen: "review",
+      scope: { kind: "deck", id: "d1" },
+    });
+    expect(parseRoute(savedRouteOf("decks"))).toEqual(HOME_ROUTE);
+    expect(parseRoute(savedRouteOf(null))).toEqual(HOME_ROUTE);
+  });
+
+  it("drops a key it cannot use", () => {
+    expect(parseRoute({ screen: "decks", key: "" })).toEqual({ screen: "decks" });
+    expect(parseRoute({ screen: "decks", key: "x".repeat(2000) })).toEqual({ screen: "decks" });
+  });
+
+  it("compares routes by screen, deck and key", () => {
+    expect(sameRoute({ screen: "decks", key: "a" }, { screen: "decks", key: "b" })).toBe(false);
     expect(sameRoute({ screen: "review", scope: { kind: "deck", id: "a" } }, { screen: "review", scope: { kind: "deck", id: "a" } })).toBe(true);
     expect(sameRoute({ screen: "review", scope: { kind: "deck", id: "a" } }, { screen: "review", scope: { kind: "deck", id: "b" } })).toBe(false);
     expect(sameRoute({ screen: "decks" }, { screen: "statistics" })).toBe(false);

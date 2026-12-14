@@ -1187,7 +1187,9 @@
     <a href="https://www.buymeacoffee.com/dscherdil0">
       <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="40" />
     </a>
-    <button class="mod-cta" type="button" onclick={() => onClose?.()}>{s.close}</button>
+    {#if onClose}
+      <button class="mod-cta" type="button" onclick={() => onClose()}>{s.close}</button>
+    {/if}
   </div>
 </div>
 

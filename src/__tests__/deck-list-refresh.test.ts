@@ -129,7 +129,9 @@ function makeHarness(initial: DeckRow[]) {
       },
     },
     pendingStatsRefresh: null,
-    getDecksView: () => view,
+    eachDecksView: async (act: (each: DecksView) => unknown) => {
+      await act(view);
+    },
     scheduleStatsRefresh: DecksPlugin.prototype["scheduleStatsRefresh"],
     canvasFileEvents: null as CanvasFileEventHandlers | null,
   };

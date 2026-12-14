@@ -2227,3 +2227,340 @@ code.decks-code {
   text-align: right;
   margin: -4px 0 10px;
 }
+
+/* Decks tab: the header, the deck list with its detail pane, and the screens it opens. */
+.decks-dash {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.decks-dash .decks-dash-hidden {
+  display: none;
+}
+
+.decks-dash-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-4);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.decks-dash-header-sidebar {
+  padding: var(--size-4-2) var(--size-4-3) 0;
+  border-bottom: none;
+}
+
+.decks-dash .decks-dash-fullwidth {
+  width: 100%;
+  font-size: var(--font-ui-small);
+}
+
+.decks-dash-nav {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.decks-dash .decks-dash-nav-item {
+  height: auto;
+  min-width: 0;
+  padding: var(--size-4-1) var(--size-4-3);
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.decks-dash .decks-dash-nav-active {
+  background: var(--background-modifier-active-hover);
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.decks-dash-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.decks-dash-decks {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.decks-dash-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The column scrolls as one page, so the deck list grows to its rows instead of scrolling inside the panel. */
+.decks-dash .decks-dash-main {
+  overflow-y: auto;
+}
+
+.decks-dash-list {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.decks-dash .decks-dash-list .decks-deck-list-panel {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+
+.decks-dash .decks-dash-list .decks-deck-content,
+.decks-dash .decks-dash-list .decks-deck-table {
+  flex: none;
+  overflow: visible;
+}
+
+.decks-dash .decks-dash-list .decks-table-body {
+  max-height: none;
+  overflow-y: visible;
+}
+
+.decks-dash-foot {
+  flex: none;
+  padding: 0 var(--size-4-4) var(--size-4-2);
+  text-align: end;
+}
+
+.decks-dash-phone {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+
+.decks-dash-sidebar .decks-dash-foot {
+  display: none;
+}
+
+.decks-dash-screen {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.decks-dash-screen > * {
+  flex: 1;
+  min-height: 0;
+}
+
+/* What's next: today's work across every deck. */
+.decks-dash-next {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-3) var(--size-4-4);
+  margin: var(--size-4-3) var(--size-4-3) 0;
+  padding: var(--size-4-3) var(--size-4-4);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+  background: var(--background-secondary);
+}
+
+.decks-dash-next-text {
+  flex: 1;
+  min-width: 12em;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.decks-dash-overline {
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.decks-dash-next-headline {
+  font-size: var(--font-ui-large);
+  color: var(--text-normal);
+}
+
+.decks-dash-next-counts {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.decks-dash-due {
+  color: var(--color-green);
+  font-weight: var(--font-semibold);
+}
+
+.decks-dash-new {
+  color: var(--color-blue);
+  font-weight: var(--font-semibold);
+}
+
+.decks-dash-week {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 40px;
+}
+
+.decks-dash-week .decks-dash-bar {
+  width: 12px;
+}
+
+.decks-dash-bar {
+  height: calc(var(--decks-bar) * 100%);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-green) 40%, transparent);
+}
+
+.decks-dash-bar-today {
+  background: var(--color-green);
+}
+
+.decks-dash-bar-empty {
+  background: var(--background-modifier-border);
+}
+
+/* The selected deck, beside the list when the tab is wide enough. */
+.decks-dash-detail {
+  width: 340px;
+  flex: none;
+  display: none;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  overflow-y: auto;
+  padding: var(--size-4-4);
+  border-left: 1px solid var(--background-modifier-border);
+}
+
+@container (min-width: 760px) {
+  .decks-dash-detail {
+    display: flex;
+  }
+}
+
+@container (max-width: 559px) {
+  .decks-dash-week {
+    display: none;
+  }
+
+  .decks-dash .decks-dash-start {
+    width: 100%;
+  }
+}
+
+.decks-dash-sidebar .decks-dash-detail {
+  display: none;
+}
+
+.decks-dash-detail-empty {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.decks-dash-detail-head,
+.decks-dash-ring-text-col,
+.decks-dash-forecast {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.decks-dash-crumbs,
+.decks-dash-muted {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.decks-dash-detail-name {
+  font-size: var(--font-ui-large);
+  font-weight: var(--font-bold);
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+}
+
+.decks-dash-detail-load {
+  margin: 0;
+  color: var(--text-normal);
+}
+
+.decks-dash-ring-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-3);
+}
+
+.decks-dash-ring {
+  flex: none;
+}
+
+.decks-dash-ring-track {
+  stroke: var(--background-modifier-border);
+}
+
+.decks-dash-ring-fill {
+  stroke: var(--interactive-accent);
+}
+
+.decks-dash-ring-exam {
+  stroke: var(--color-green);
+}
+
+.decks-dash-ring-text {
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--text-normal);
+}
+
+.decks-dash-failed {
+  color: var(--color-red);
+}
+
+.decks-dash-forecast-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 40px;
+  margin-top: var(--size-4-1);
+}
+
+.decks-dash-forecast-bars .decks-dash-bar {
+  flex: 1;
+}
+
+.decks-dash .decks-dash-primary {
+  width: 100%;
+}
+
+.decks-dash-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: var(--size-4-2);
+}
+
+.decks-dash .decks-dash-link {
+  align-self: flex-start;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-accent);
+  font-size: var(--font-ui-small);
+}

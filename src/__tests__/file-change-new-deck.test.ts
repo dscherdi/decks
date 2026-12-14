@@ -32,7 +32,9 @@ function makePlugin(tags: string[], existingDeckId?: string) {
       getDeckByFilepath: jest.fn(async (path: string) => decks.get(path) ?? null),
       updateDeck: jest.fn().mockResolvedValue(undefined),
     },
-    getDecksView: () => view,
+    eachDecksView: async (act: (each: typeof view) => unknown) => {
+      await act(view);
+    },
     scheduleDeckSync,
   };
   return { plugin: plugin as unknown as DecksPlugin, view, deckSynchronizer, scheduleDeckSync };
