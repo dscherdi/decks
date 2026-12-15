@@ -41,6 +41,27 @@ Adicione a tag `#decks` a uma nota. Cada título vira a frente de um cartão, e 
 
 Mais no [guia de início rápido](https://decksmd.app/docs/getting-started/quick-start/).
 
+## Capturas de tela
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Uma nota e seus cartões, lado a lado"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Seus baralhos: o que está pendente e quanto você domina cada um"></td>
+  </tr>
+  <tr>
+    <td align="center">Uma nota e seus cartões, lado a lado</td>
+    <td align="center">Seus baralhos: o que está pendente e quanto você domina cada um</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Estatísticas"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Uma prova de treino"></td>
+  </tr>
+  <tr>
+    <td align="center">Estatísticas</td>
+    <td align="center">Uma prova de treino</td>
+  </tr>
+</table>
+
 ## Recursos
 
 - **[Formatos de cartão](https://decksmd.app/docs/cards/overview/)**: títulos, tabelas de duas colunas, `==cloze==`, oclusão de imagem, cartões de [canvas](https://decksmd.app/docs/cards/canvas/) e [cartões em linha](https://decksmd.app/docs/cards/inline/) opcionais, com o seu próprio delimitador.

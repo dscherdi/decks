@@ -41,6 +41,27 @@
 
 更多內容請見[快速入門指南](https://decksmd.app/docs/getting-started/quick-start/)。
 
+## 螢幕截圖
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="筆記與它的卡片並排顯示"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="你的牌組：待複習的內容與各牌組的熟練度"></td>
+  </tr>
+  <tr>
+    <td align="center">筆記與它的卡片並排顯示</td>
+    <td align="center">你的牌組：待複習的內容與各牌組的熟練度</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="統計"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="練習考試"></td>
+  </tr>
+  <tr>
+    <td align="center">統計</td>
+    <td align="center">練習考試</td>
+  </tr>
+</table>
+
 ## 功能
 
 - **[卡片格式](https://decksmd.app/docs/cards/overview/)**：標題、雙欄表格、`==cloze==` 填空、圖片遮罩、[Canvas](https://decksmd.app/docs/cards/canvas/) 卡片，以及可選用、使用你自訂分隔符號的[行內卡片](https://decksmd.app/docs/cards/inline/)。

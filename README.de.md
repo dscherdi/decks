@@ -41,6 +41,27 @@ Markiere eine Notiz mit `#decks`. Jede Überschrift wird zur Vorderseite einer K
 
 Mehr dazu in der [Schnellstart-Anleitung](https://decksmd.app/docs/getting-started/quick-start/).
 
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Eine Notiz und ihre Karten nebeneinander"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Deine Stapel: was fällig ist und wie gut du jeden kennst"></td>
+  </tr>
+  <tr>
+    <td align="center">Eine Notiz und ihre Karten nebeneinander</td>
+    <td align="center">Deine Stapel: was fällig ist und wie gut du jeden kennst</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistiken"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Eine Übungsprüfung"></td>
+  </tr>
+  <tr>
+    <td align="center">Statistiken</td>
+    <td align="center">Eine Übungsprüfung</td>
+  </tr>
+</table>
+
 ## Funktionen
 
 - **[Kartenformate](https://decksmd.app/docs/cards/overview/)**: Überschriften, zweispaltige Tabellen, `==cloze==`, Bildverdeckung, [Canvas](https://decksmd.app/docs/cards/canvas/)-Karten und optionale [Inline-Karten](https://decksmd.app/docs/cards/inline/) mit eigenem Trennzeichen.

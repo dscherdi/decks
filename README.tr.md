@@ -41,6 +41,27 @@ Bir notu `#decks` ile etiketleyin. Her başlık bir kartın ön yüzü, altında
 
 Ayrıntılar [hızlı başlangıç kılavuzunda](https://decksmd.app/docs/getting-started/quick-start/).
 
+## Ekran görüntüleri
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Bir not ve kartları yan yana"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Desteleriniz: tekrar zamanı gelenler ve her birini ne kadar iyi bildiğiniz"></td>
+  </tr>
+  <tr>
+    <td align="center">Bir not ve kartları yan yana</td>
+    <td align="center">Desteleriniz: tekrar zamanı gelenler ve her birini ne kadar iyi bildiğiniz</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="İstatistikler"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Bir deneme sınavı"></td>
+  </tr>
+  <tr>
+    <td align="center">İstatistikler</td>
+    <td align="center">Bir deneme sınavı</td>
+  </tr>
+</table>
+
 ## Özellikler
 
 - **[Kart biçimleri](https://decksmd.app/docs/cards/overview/)**: başlıklar, iki sütunlu tablolar, `==cloze==`, görsel örtme, [canvas](https://decksmd.app/docs/cards/canvas/) kartları ve kendi ayracınızla isteğe bağlı [satır içi kartlar](https://decksmd.app/docs/cards/inline/).

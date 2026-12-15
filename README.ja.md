@@ -41,6 +41,27 @@
 
 詳しくは [クイックスタートガイド](https://decksmd.app/docs/getting-started/quick-start/) を参照してください。
 
+## スクリーンショット
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="ノートとそのカードを並べて表示"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="デッキ一覧：今日の復習と各デッキの習熟度"></td>
+  </tr>
+  <tr>
+    <td align="center">ノートとそのカードを並べて表示</td>
+    <td align="center">デッキ一覧：今日の復習と各デッキの習熟度</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="統計"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="模擬試験"></td>
+  </tr>
+  <tr>
+    <td align="center">統計</td>
+    <td align="center">模擬試験</td>
+  </tr>
+</table>
+
 ## 機能
 
 - **[カードのフォーマット](https://decksmd.app/docs/cards/overview/)**：見出し、2 列のテーブル、`==cloze==`、画像の穴埋め、[canvas](https://decksmd.app/docs/cards/canvas/) カード、そして独自の区切り文字を使う任意の [インラインカード](https://decksmd.app/docs/cards/inline/)。

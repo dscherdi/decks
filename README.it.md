@@ -41,6 +41,27 @@ Aggiungi il tag `#decks` a una nota. Ogni intestazione diventa il fronte di una 
 
 Altro nella [guida all'avvio rapido](https://decksmd.app/docs/getting-started/quick-start/).
 
+## Screenshot
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Una nota e le sue carte, fianco a fianco"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="I tuoi mazzi: cosa è da ripassare e quanto conosci ciascuno"></td>
+  </tr>
+  <tr>
+    <td align="center">Una nota e le sue carte, fianco a fianco</td>
+    <td align="center">I tuoi mazzi: cosa è da ripassare e quanto conosci ciascuno</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistiche"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Un esame di prova"></td>
+  </tr>
+  <tr>
+    <td align="center">Statistiche</td>
+    <td align="center">Un esame di prova</td>
+  </tr>
+</table>
+
 ## Funzionalità
 
 - **[Formati delle carte](https://decksmd.app/docs/cards/overview/)**: intestazioni, tabelle a due colonne, `==cloze==`, occlusione d'immagine, carte [canvas](https://decksmd.app/docs/cards/canvas/) e [carte in linea](https://decksmd.app/docs/cards/inline/) opzionali con un delimitatore a tua scelta.

@@ -41,6 +41,27 @@ Etiqueta una nota con `#decks`. Cada encabezado se convierte en el anverso de un
 
 Más en la [guía de inicio rápido](https://decksmd.app/docs/getting-started/quick-start/).
 
+## Capturas de pantalla
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Una nota y sus tarjetas, lado a lado"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Tus mazos: lo que toca repasar y cuánto dominas cada uno"></td>
+  </tr>
+  <tr>
+    <td align="center">Una nota y sus tarjetas, lado a lado</td>
+    <td align="center">Tus mazos: lo que toca repasar y cuánto dominas cada uno</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Estadísticas"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Un examen de práctica"></td>
+  </tr>
+  <tr>
+    <td align="center">Estadísticas</td>
+    <td align="center">Un examen de práctica</td>
+  </tr>
+</table>
+
 ## Funciones
 
 - **[Formatos de tarjeta](https://decksmd.app/docs/cards/overview/)**: encabezados, tablas de dos columnas, `==cloze==`, oclusión de imágenes, tarjetas de [canvas](https://decksmd.app/docs/cards/canvas/) y [tarjetas en línea](https://decksmd.app/docs/cards/inline/) opcionales con tu propio delimitador.

@@ -41,6 +41,27 @@
 
 Подробнее — в [руководстве по быстрому старту](https://decksmd.app/docs/getting-started/quick-start/).
 
+## Скриншоты
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Заметка и её карточки рядом"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Ваши колоды: что пора повторить и насколько хорошо вы знаете каждую"></td>
+  </tr>
+  <tr>
+    <td align="center">Заметка и её карточки рядом</td>
+    <td align="center">Ваши колоды: что пора повторить и насколько хорошо вы знаете каждую</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Статистика"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Пробный экзамен"></td>
+  </tr>
+  <tr>
+    <td align="center">Статистика</td>
+    <td align="center">Пробный экзамен</td>
+  </tr>
+</table>
+
 ## Возможности
 
 - **[Форматы карточек](https://decksmd.app/docs/cards/overview/)**: заголовки, таблицы из двух колонок, `==cloze==`, скрытие частей изображения, карточки на [канвасе](https://decksmd.app/docs/cards/canvas/) и необязательные [строчные карточки](https://decksmd.app/docs/cards/inline/) с вашим собственным разделителем.

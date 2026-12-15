@@ -41,6 +41,27 @@ Etiketo një shënim me `#decks`. Çdo titull bëhet pjesa e përparme e një ka
 
 Më shumë në [udhëzuesin e fillimit të shpejtë](https://decksmd.app/docs/getting-started/quick-start/).
 
+## Pamje nga ekrani
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Një shënim dhe kartat e tij, krah për krah"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Pakot e tua: çfarë duhet përsëritur dhe sa mirë e njeh secilën"></td>
+  </tr>
+  <tr>
+    <td align="center">Një shënim dhe kartat e tij, krah për krah</td>
+    <td align="center">Pakot e tua: çfarë duhet përsëritur dhe sa mirë e njeh secilën</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistikat"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Një provim praktik"></td>
+  </tr>
+  <tr>
+    <td align="center">Statistikat</td>
+    <td align="center">Një provim praktik</td>
+  </tr>
+</table>
+
 ## Veçoritë
 
 - **[Formatet e kartave](https://decksmd.app/docs/cards/overview/)**: tituj, tabela me dy kolona, `==cloze==`, mbulim imazhesh, karta [canvas](https://decksmd.app/docs/cards/canvas/) dhe [karta në rresht](https://decksmd.app/docs/cards/inline/) opsionale me ndarësin tënd.

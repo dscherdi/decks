@@ -41,6 +41,27 @@ Tag a note with `#decks`. Each heading becomes the front of a card and the text 
 
 More in the [quick start guide](https://decksmd.app/docs/getting-started/quick-start/).
 
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="A note and its cards, side by side"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Your decks, what's due and how well you know each"></td>
+  </tr>
+  <tr>
+    <td align="center">A note and its cards, side by side</td>
+    <td align="center">Your decks, what's due and how well you know each</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistics"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="A practice exam"></td>
+  </tr>
+  <tr>
+    <td align="center">Statistics</td>
+    <td align="center">A practice exam</td>
+  </tr>
+</table>
+
 ## Features
 
 - **[Card formats](https://decksmd.app/docs/cards/overview/)**: headings, two-column tables, `==cloze==`, image occlusion, [canvas](https://decksmd.app/docs/cards/canvas/) cards and optional [inline cards](https://decksmd.app/docs/cards/inline/) with your own delimiter.

@@ -41,6 +41,27 @@
 
 المزيد في [دليل البدء السريع](https://decksmd.app/docs/getting-started/quick-start/).
 
+## لقطات الشاشة
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="ملاحظة وبطاقاتها جنبًا إلى جنب"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="رزمك: ما حان موعد مراجعته ومدى إتقانك لكل رزمة"></td>
+  </tr>
+  <tr>
+    <td align="center">ملاحظة وبطاقاتها جنبًا إلى جنب</td>
+    <td align="center">رزمك: ما حان موعد مراجعته ومدى إتقانك لكل رزمة</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="الإحصائيات"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="امتحان تدريبي"></td>
+  </tr>
+  <tr>
+    <td align="center">الإحصائيات</td>
+    <td align="center">امتحان تدريبي</td>
+  </tr>
+</table>
+
 ## الميزات
 
 - **[تنسيقات البطاقات](https://decksmd.app/docs/cards/overview/)**: العناوين، والجداول ذات العمودين، و`==cloze==`، وإخفاء أجزاء من الصور (image occlusion)، وبطاقات [canvas](https://decksmd.app/docs/cards/canvas/)، و[البطاقات داخل النص](https://decksmd.app/docs/cards/inline/) الاختيارية بفاصل من اختيارك.

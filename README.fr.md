@@ -41,6 +41,27 @@ Ajoutez l'étiquette `#decks` à une note. Chaque titre devient le recto d'une c
 
 Plus de détails dans le [guide de démarrage rapide](https://decksmd.app/docs/getting-started/quick-start/).
 
+## Captures d'écran
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Une note et ses cartes, côte à côte"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Vos paquets : ce qui est à réviser et votre maîtrise de chacun"></td>
+  </tr>
+  <tr>
+    <td align="center">Une note et ses cartes, côte à côte</td>
+    <td align="center">Vos paquets : ce qui est à réviser et votre maîtrise de chacun</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistiques"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Un examen d'entraînement"></td>
+  </tr>
+  <tr>
+    <td align="center">Statistiques</td>
+    <td align="center">Un examen d'entraînement</td>
+  </tr>
+</table>
+
 ## Fonctionnalités
 
 - **[Formats de cartes](https://decksmd.app/docs/cards/overview/)** : titres, tableaux à deux colonnes, `==cloze==`, occlusion d'image, cartes [canvas](https://decksmd.app/docs/cards/canvas/) et [cartes en ligne](https://decksmd.app/docs/cards/inline/) facultatives avec votre propre délimiteur.

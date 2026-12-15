@@ -41,6 +41,27 @@
 
 अधिक जानकारी [त्वरित आरंभ गाइड](https://decksmd.app/docs/getting-started/quick-start/) में।
 
+## स्क्रीनशॉट
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="एक नोट और उसके कार्ड, साथ-साथ"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="आपके डेक: क्या दोहराना है और आप हर डेक को कितना जानते हैं"></td>
+  </tr>
+  <tr>
+    <td align="center">एक नोट और उसके कार्ड, साथ-साथ</td>
+    <td align="center">आपके डेक: क्या दोहराना है और आप हर डेक को कितना जानते हैं</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="आँकड़े"></td>
+    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="एक अभ्यास परीक्षा"></td>
+  </tr>
+  <tr>
+    <td align="center">आँकड़े</td>
+    <td align="center">एक अभ्यास परीक्षा</td>
+  </tr>
+</table>
+
 ## सुविधाएँ
 
 - **[कार्ड प्रारूप](https://decksmd.app/docs/cards/overview/)**: हैडर, दो-कॉलम वाली टेबल, `==cloze==`, इमेज ऑक्लूज़न, [canvas](https://decksmd.app/docs/cards/canvas/) कार्ड और आपके अपने विभाजक (delimiter) वाले वैकल्पिक [इनलाइन कार्ड](https://decksmd.app/docs/cards/inline/)।
