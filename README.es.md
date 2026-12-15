@@ -43,24 +43,29 @@ Más en la [guía de inicio rápido](https://decksmd.app/docs/getting-started/qu
 
 ## Capturas de pantalla
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Una nota y sus tarjetas, lado a lado"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Tus mazos: lo que toca repasar y cuánto dominas cada uno"></td>
-  </tr>
-  <tr>
-    <td align="center">Una nota y sus tarjetas, lado a lado</td>
-    <td align="center">Tus mazos: lo que toca repasar y cuánto dominas cada uno</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Estadísticas"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Un examen de práctica"></td>
-  </tr>
-  <tr>
-    <td align="center">Estadísticas</td>
-    <td align="center">Un examen de práctica</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Una nota y sus tarjetas, lado a lado">
+  <br>
+  <em>Una nota y sus tarjetas, lado a lado</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Tus mazos: lo que toca repasar y cuánto dominas cada uno">
+  <br>
+  <em>Tus mazos: lo que toca repasar y cuánto dominas cada uno</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Estadísticas">
+  <br>
+  <em>Estadísticas</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Un examen de práctica">
+  <br>
+  <em>Un examen de práctica</em>
+</p>
 
 ## Funciones
 

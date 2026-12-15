@@ -43,24 +43,29 @@
 
 ## 截图
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="笔记和它的卡片并排显示"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="你的牌组：待复习的内容和每个牌组的掌握程度"></td>
-  </tr>
-  <tr>
-    <td align="center">笔记和它的卡片并排显示</td>
-    <td align="center">你的牌组：待复习的内容和每个牌组的掌握程度</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="统计"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="练习考试"></td>
-  </tr>
-  <tr>
-    <td align="center">统计</td>
-    <td align="center">练习考试</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="笔记和它的卡片并排显示">
+  <br>
+  <em>笔记和它的卡片并排显示</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="你的牌组：待复习的内容和每个牌组的掌握程度">
+  <br>
+  <em>你的牌组：待复习的内容和每个牌组的掌握程度</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="统计">
+  <br>
+  <em>统计</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="练习考试">
+  <br>
+  <em>练习考试</em>
+</p>
 
 ## 功能
 

@@ -43,24 +43,29 @@
 
 ## Скриншоты
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Заметка и её карточки рядом"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Ваши колоды: что пора повторить и насколько хорошо вы знаете каждую"></td>
-  </tr>
-  <tr>
-    <td align="center">Заметка и её карточки рядом</td>
-    <td align="center">Ваши колоды: что пора повторить и насколько хорошо вы знаете каждую</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Статистика"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Пробный экзамен"></td>
-  </tr>
-  <tr>
-    <td align="center">Статистика</td>
-    <td align="center">Пробный экзамен</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Заметка и её карточки рядом">
+  <br>
+  <em>Заметка и её карточки рядом</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Ваши колоды: что пора повторить и насколько хорошо вы знаете каждую">
+  <br>
+  <em>Ваши колоды: что пора повторить и насколько хорошо вы знаете каждую</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Статистика">
+  <br>
+  <em>Статистика</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Пробный экзамен">
+  <br>
+  <em>Пробный экзамен</em>
+</p>
 
 ## Возможности
 

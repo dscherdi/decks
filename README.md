@@ -43,24 +43,29 @@ More in the [quick start guide](https://decksmd.app/docs/getting-started/quick-s
 
 ## Screenshots
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="A note and its cards, side by side"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Your decks, what's due and how well you know each"></td>
-  </tr>
-  <tr>
-    <td align="center">A note and its cards, side by side</td>
-    <td align="center">Your decks, what's due and how well you know each</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistics"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="A practice exam"></td>
-  </tr>
-  <tr>
-    <td align="center">Statistics</td>
-    <td align="center">A practice exam</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="A note and its cards, side by side">
+  <br>
+  <em>A note and its cards, side by side</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Your decks, what's due and how well you know each">
+  <br>
+  <em>Your decks, what's due and how well you know each</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistics">
+  <br>
+  <em>Statistics</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="A practice exam">
+  <br>
+  <em>A practice exam</em>
+</p>
 
 ## Features
 

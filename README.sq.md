@@ -43,24 +43,29 @@ Më shumë në [udhëzuesin e fillimit të shpejtë](https://decksmd.app/docs/ge
 
 ## Pamje nga ekrani
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Një shënim dhe kartat e tij, krah për krah"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Pakot e tua: çfarë duhet përsëritur dhe sa mirë e njeh secilën"></td>
-  </tr>
-  <tr>
-    <td align="center">Një shënim dhe kartat e tij, krah për krah</td>
-    <td align="center">Pakot e tua: çfarë duhet përsëritur dhe sa mirë e njeh secilën</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistikat"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Një provim praktik"></td>
-  </tr>
-  <tr>
-    <td align="center">Statistikat</td>
-    <td align="center">Një provim praktik</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Një shënim dhe kartat e tij, krah për krah">
+  <br>
+  <em>Një shënim dhe kartat e tij, krah për krah</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Pakot e tua: çfarë duhet përsëritur dhe sa mirë e njeh secilën">
+  <br>
+  <em>Pakot e tua: çfarë duhet përsëritur dhe sa mirë e njeh secilën</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistikat">
+  <br>
+  <em>Statistikat</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Një provim praktik">
+  <br>
+  <em>Një provim praktik</em>
+</p>
 
 ## Veçoritë
 

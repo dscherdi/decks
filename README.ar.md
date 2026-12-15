@@ -43,24 +43,29 @@
 
 ## لقطات الشاشة
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="ملاحظة وبطاقاتها جنبًا إلى جنب"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="رزمك: ما حان موعد مراجعته ومدى إتقانك لكل رزمة"></td>
-  </tr>
-  <tr>
-    <td align="center">ملاحظة وبطاقاتها جنبًا إلى جنب</td>
-    <td align="center">رزمك: ما حان موعد مراجعته ومدى إتقانك لكل رزمة</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="الإحصائيات"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="امتحان تدريبي"></td>
-  </tr>
-  <tr>
-    <td align="center">الإحصائيات</td>
-    <td align="center">امتحان تدريبي</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="ملاحظة وبطاقاتها جنبًا إلى جنب">
+  <br>
+  <em>ملاحظة وبطاقاتها جنبًا إلى جنب</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="رزمك: ما حان موعد مراجعته ومدى إتقانك لكل رزمة">
+  <br>
+  <em>رزمك: ما حان موعد مراجعته ومدى إتقانك لكل رزمة</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="الإحصائيات">
+  <br>
+  <em>الإحصائيات</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="امتحان تدريبي">
+  <br>
+  <em>امتحان تدريبي</em>
+</p>
 
 ## الميزات
 

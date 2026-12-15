@@ -43,24 +43,29 @@ Ayrıntılar [hızlı başlangıç kılavuzunda](https://decksmd.app/docs/gettin
 
 ## Ekran görüntüleri
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Bir not ve kartları yan yana"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Desteleriniz: tekrar zamanı gelenler ve her birini ne kadar iyi bildiğiniz"></td>
-  </tr>
-  <tr>
-    <td align="center">Bir not ve kartları yan yana</td>
-    <td align="center">Desteleriniz: tekrar zamanı gelenler ve her birini ne kadar iyi bildiğiniz</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="İstatistikler"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Bir deneme sınavı"></td>
-  </tr>
-  <tr>
-    <td align="center">İstatistikler</td>
-    <td align="center">Bir deneme sınavı</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Bir not ve kartları yan yana">
+  <br>
+  <em>Bir not ve kartları yan yana</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Desteleriniz: tekrar zamanı gelenler ve her birini ne kadar iyi bildiğiniz">
+  <br>
+  <em>Desteleriniz: tekrar zamanı gelenler ve her birini ne kadar iyi bildiğiniz</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="İstatistikler">
+  <br>
+  <em>İstatistikler</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Bir deneme sınavı">
+  <br>
+  <em>Bir deneme sınavı</em>
+</p>
 
 ## Özellikler
 

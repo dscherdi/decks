@@ -43,24 +43,29 @@ Mais no [guia de início rápido](https://decksmd.app/docs/getting-started/quick
 
 ## Capturas de tela
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Uma nota e seus cartões, lado a lado"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Seus baralhos: o que está pendente e quanto você domina cada um"></td>
-  </tr>
-  <tr>
-    <td align="center">Uma nota e seus cartões, lado a lado</td>
-    <td align="center">Seus baralhos: o que está pendente e quanto você domina cada um</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Estatísticas"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Uma prova de treino"></td>
-  </tr>
-  <tr>
-    <td align="center">Estatísticas</td>
-    <td align="center">Uma prova de treino</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Uma nota e seus cartões, lado a lado">
+  <br>
+  <em>Uma nota e seus cartões, lado a lado</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Seus baralhos: o que está pendente e quanto você domina cada um">
+  <br>
+  <em>Seus baralhos: o que está pendente e quanto você domina cada um</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Estatísticas">
+  <br>
+  <em>Estatísticas</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Uma prova de treino">
+  <br>
+  <em>Uma prova de treino</em>
+</p>
 
 ## Recursos
 

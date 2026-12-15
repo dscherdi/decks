@@ -43,24 +43,29 @@ Altro nella [guida all'avvio rapido](https://decksmd.app/docs/getting-started/qu
 
 ## Screenshot
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Una nota e le sue carte, fianco a fianco"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="I tuoi mazzi: cosa è da ripassare e quanto conosci ciascuno"></td>
-  </tr>
-  <tr>
-    <td align="center">Una nota e le sue carte, fianco a fianco</td>
-    <td align="center">I tuoi mazzi: cosa è da ripassare e quanto conosci ciascuno</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistiche"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Un esame di prova"></td>
-  </tr>
-  <tr>
-    <td align="center">Statistiche</td>
-    <td align="center">Un esame di prova</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Una nota e le sue carte, fianco a fianco">
+  <br>
+  <em>Una nota e le sue carte, fianco a fianco</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="I tuoi mazzi: cosa è da ripassare e quanto conosci ciascuno">
+  <br>
+  <em>I tuoi mazzi: cosa è da ripassare e quanto conosci ciascuno</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistiche">
+  <br>
+  <em>Statistiche</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Un esame di prova">
+  <br>
+  <em>Un esame di prova</em>
+</p>
 
 ## Funzionalità
 

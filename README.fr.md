@@ -43,24 +43,29 @@ Plus de détails dans le [guide de démarrage rapide](https://decksmd.app/docs/g
 
 ## Captures d'écran
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Une note et ses cartes, côte à côte"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Vos paquets : ce qui est à réviser et votre maîtrise de chacun"></td>
-  </tr>
-  <tr>
-    <td align="center">Une note et ses cartes, côte à côte</td>
-    <td align="center">Vos paquets : ce qui est à réviser et votre maîtrise de chacun</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistiques"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Un examen d'entraînement"></td>
-  </tr>
-  <tr>
-    <td align="center">Statistiques</td>
-    <td align="center">Un examen d'entraînement</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="Une note et ses cartes, côte à côte">
+  <br>
+  <em>Une note et ses cartes, côte à côte</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="Vos paquets : ce qui est à réviser et votre maîtrise de chacun">
+  <br>
+  <em>Vos paquets : ce qui est à réviser et votre maîtrise de chacun</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistiques">
+  <br>
+  <em>Statistiques</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="Un examen d'entraînement">
+  <br>
+  <em>Un examen d'entraînement</em>
+</p>
 
 ## Fonctionnalités
 

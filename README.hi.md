@@ -43,24 +43,29 @@
 
 ## स्क्रीनशॉट
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="एक नोट और उसके कार्ड, साथ-साथ"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="आपके डेक: क्या दोहराना है और आप हर डेक को कितना जानते हैं"></td>
-  </tr>
-  <tr>
-    <td align="center">एक नोट और उसके कार्ड, साथ-साथ</td>
-    <td align="center">आपके डेक: क्या दोहराना है और आप हर डेक को कितना जानते हैं</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="आँकड़े"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="एक अभ्यास परीक्षा"></td>
-  </tr>
-  <tr>
-    <td align="center">आँकड़े</td>
-    <td align="center">एक अभ्यास परीक्षा</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="एक नोट और उसके कार्ड, साथ-साथ">
+  <br>
+  <em>एक नोट और उसके कार्ड, साथ-साथ</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="आपके डेक: क्या दोहराना है और आप हर डेक को कितना जानते हैं">
+  <br>
+  <em>आपके डेक: क्या दोहराना है और आप हर डेक को कितना जानते हैं</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="आँकड़े">
+  <br>
+  <em>आँकड़े</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="एक अभ्यास परीक्षा">
+  <br>
+  <em>एक अभ्यास परीक्षा</em>
+</p>
 
 ## सुविधाएँ
 

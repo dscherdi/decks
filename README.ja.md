@@ -43,24 +43,29 @@
 
 ## スクリーンショット
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="ノートとそのカードを並べて表示"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="デッキ一覧：今日の復習と各デッキの習熟度"></td>
-  </tr>
-  <tr>
-    <td align="center">ノートとそのカードを並べて表示</td>
-    <td align="center">デッキ一覧：今日の復習と各デッキの習熟度</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="統計"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="模擬試験"></td>
-  </tr>
-  <tr>
-    <td align="center">統計</td>
-    <td align="center">模擬試験</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="ノートとそのカードを並べて表示">
+  <br>
+  <em>ノートとそのカードを並べて表示</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="デッキ一覧：今日の復習と各デッキの習熟度">
+  <br>
+  <em>デッキ一覧：今日の復習と各デッキの習熟度</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="統計">
+  <br>
+  <em>統計</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="模擬試験">
+  <br>
+  <em>模擬試験</em>
+</p>
 
 ## 機能
 

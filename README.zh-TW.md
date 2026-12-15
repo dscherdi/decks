@@ -43,24 +43,29 @@
 
 ## 螢幕截圖
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="筆記與它的卡片並排顯示"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="你的牌組：待複習的內容與各牌組的熟練度"></td>
-  </tr>
-  <tr>
-    <td align="center">筆記與它的卡片並排顯示</td>
-    <td align="center">你的牌組：待複習的內容與各牌組的熟練度</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="統計"></td>
-    <td><img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="練習考試"></td>
-  </tr>
-  <tr>
-    <td align="center">統計</td>
-    <td align="center">練習考試</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/note-and-review.png" alt="筆記與它的卡片並排顯示">
+  <br>
+  <em>筆記與它的卡片並排顯示</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/decks.png" alt="你的牌組：待複習的內容與各牌組的熟練度">
+  <br>
+  <em>你的牌組：待複習的內容與各牌組的熟練度</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="統計">
+  <br>
+  <em>統計</em>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/exam.png" alt="練習考試">
+  <br>
+  <em>練習考試</em>
+</p>
 
 ## 功能
 
