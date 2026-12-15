@@ -388,12 +388,6 @@ Escolha um perfil na janela (ou use o padrão) — o nível de título e as conf
 
 O Decks é construído sobre o **[`@decks/core`](https://github.com/dscherdi/decks-core)** — o motor de código aberto (AGPL-3.0) que implementa a análise, o agendamento FSRS, o log de sincronização e a orquestração de IA. O plugin é a camada específica do Obsidian em volta dele.
 
-## Agradecimentos
-
-Um enorme obrigado ao plugin original [Spaced Repetition](https://github.com/st3v3nmw/obsidian-spaced-repetition), de **st3v3nmw**. Ele foi pioneiro nos cartões dentro do Obsidian.
-
-O Decks foi criado como alternativa para quem quer uma abordagem de arquitetura diferente: Markdown estrutural, com cartões em linha opcionais, e sincronização sem conflitos por meio de um banco de dados SQLite local. Se você vem do plugin original e quer experimentar essa abordagem, use o migrador de um clique do Decks para trazer seus cartões e seu histórico de revisão!
-
 ## Licença
 
 Este projeto é licenciado sob a **GNU Affero General Public License v3.0 ou posterior** (AGPL-3.0-or-later).
