@@ -390,11 +390,11 @@ Pick a profile in the dialog (or use the default) — its header level and sched
 
 Decks is built on **[`@decks/core`](https://github.com/dscherdi/decks-core)** — the open-source (AGPL-3.0) engine that implements the parsing, FSRS scheduling, sync log, and AI orchestration. The plugin is the Obsidian-specific shell around it.
 
-## Acknowledgements & alternatives
+## Acknowledgements
 
-A huge thank you to the original [Spaced Repetition](https://github.com/st3v3nmw/obsidian-spaced-repetition) plugin by **st3v3nmw**. It pioneered flashcards within Obsidian and remains an excellent choice for users who prefer writing inline `::` cards.
+A huge thank you to the original [Spaced Repetition](https://github.com/st3v3nmw/obsidian-spaced-repetition) plugin by **st3v3nmw**. It pioneered flashcards within Obsidian.
 
-Decks was built as an alternative for users who want a different architectural approach: purely structural Markdown (no special syntax) and conflict-free syncing via a local SQLite database. If you are coming from the original plugin and want to try this approach, use the Decks one-click migrator to bring your cards and review history with you!
+Decks was built as an alternative for users who want a different architectural approach: structural Markdown, with optional inline cards, and conflict-free syncing via a local SQLite database. If you are coming from the original plugin and want to try this approach, use the Decks one-click migrator to bring your cards and review history with you!
 
 ## License
 
