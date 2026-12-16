@@ -2386,9 +2386,9 @@ code.decks-code {
   min-height: 0;
 }
 
-/* Obsidian's floating bottom bar on phones would cover the end of the column. */
-.is-floating-nav .decks-dash .decks-dash-main,
-.is-floating-nav .decks-dash .decks-dash-screen {
+/* Obsidian's floating bottom bar on phones would cover the end of the column; tablets and the native bar have none. */
+body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-dash-main,
+body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-dash-screen {
   padding-bottom: calc(var(--navbar-height) + var(--size-4-2));
 }
 

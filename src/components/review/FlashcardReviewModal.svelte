@@ -3925,9 +3925,9 @@
         }
     }*/
 
-  /* In a tab the bar keeps its own inset, which also holds it clear of the app's floating bar. */
+  /* The tab's own bottom padding holds the safe area and clears Obsidian's status and floating bars. */
   .decks-action-buttons {
-    padding-bottom: calc(20px + var(--safe-area-inset-bottom));
+    padding-bottom: 8px;
     position: relative;
     bottom: 0;
   }
@@ -3946,9 +3946,8 @@
         }
     }*/
 
-  /* Insets for the review in a tab; the modal-scoped rule above clears them inside a modal. */
+  /* Side insets for the review in a tab; the tab's own padding covers the bottom. */
   .decks-review-modal {
-    padding-bottom: var(--safe-area-inset-bottom);
     padding-left: var(--safe-area-inset-left);
     padding-right: var(--safe-area-inset-right);
     box-sizing: border-box;
