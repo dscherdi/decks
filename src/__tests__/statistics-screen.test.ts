@@ -79,6 +79,11 @@ describe("statistics periods", () => {
     ]);
     expect(streaksOf(counts, NOW)).toEqual({ current: 2, longest: 3 });
     expect(streaksOf(new Map([["2026-12-02", 1]]), NOW)).toEqual({ current: 0, longest: 1 });
+    // Before the day-start hour the study day is still the day before, so yesterday's run continues.
+    const early = new Date(2026, 11, 6, 2);
+    expect(streaksOf(new Map([["2026-12-04", 1], ["2026-12-05", 1]]), early, 4)).toEqual({ current: 2, longest: 2 });
+    expect(streaksOf(new Map([["2026-12-03", 1], ["2026-12-04", 1]]), early, 4)).toEqual({ current: 2, longest: 2 });
+    expect(streaksOf(new Map([["2026-12-03", 1], ["2026-12-04", 1]]), early, 0)).toEqual({ current: 0, longest: 2 });
   });
 });
 

@@ -1,4 +1,4 @@
-import { toLocalDateString } from "@decks/core";
+import { studyDayKey, studyStreak, toLocalDateString } from "@decks/core";
 
 /** The statistics screen's period choices; `dates` is a span the user picked. */
 export type Timeframe = "week" | "30days" | "3months" | "12months" | "all" | "dates";
@@ -103,24 +103,7 @@ export interface Activity {
 }
 
 /** The streak running now and the longest one; a streak survives today being unstudied. */
-export function streaksOf(counts: Map<string, number>, now: Date): Activity {
-  const active = new Set<string>();
-  for (const [date, count] of counts) if (count > 0) active.add(date);
-  if (active.size === 0) return { current: 0, longest: 0 };
-  const today = toLocalDateString(now);
-  let cursor = active.has(today) ? today : addDays(today, -1);
-  let current = 0;
-  while (active.has(cursor)) {
-    current += 1;
-    cursor = addDays(cursor, -1);
-  }
-  let longest = 0;
-  let run = 0;
-  let previous: string | null = null;
-  for (const date of [...active].sort()) {
-    run = previous !== null && addDays(previous, 1) === date ? run + 1 : 1;
-    longest = Math.max(longest, run);
-    previous = date;
-  }
+export function streaksOf(counts: Map<string, number>, now: Date, nextDayStartsAt = 0): Activity {
+  const { current, longest } = studyStreak(counts, studyDayKey(now, nextDayStartsAt));
   return { current, longest };
 }

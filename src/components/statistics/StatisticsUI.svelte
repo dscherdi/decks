@@ -22,6 +22,7 @@
     findScope,
     isCustomSelection,
     rememberScope,
+    studyDayKey,
   } from "@decks/core";
   import DocInfoButton from "../DocInfoButton.svelte";
   import ScopePicker from "./ScopePicker.svelte";
@@ -475,7 +476,7 @@
   // ── Habit ───────────────────────────────────────────────────────────────
 
   const activity = $derived(read?.screen.activity ?? new Map<string, number>());
-  const streaks = $derived(read ? streaksOf(activity, read.now) : { current: 0, longest: 0 });
+  const streaks = $derived(read ? streaksOf(activity, read.now, nextDayStartsAt) : { current: 0, longest: 0 });
   const daysStudied = $derived.by(() => {
     if (!span) return 0;
     let count = 0;
@@ -1060,7 +1061,7 @@
           {@render head("streak", s.habitTitle, habitSentence)}
           {#if shows("streak") && span}
             <div class="decks-stats-body decks-stats-habit">
-              <YearHeatmap getYearCounts={yearCounts} firstYear={read?.firstYear ?? new Date().getFullYear()} token={read} />
+              <YearHeatmap getYearCounts={yearCounts} firstYear={read?.firstYear ?? new Date().getFullYear()} token={read} today={studyDayKey(read?.now ?? new Date(), nextDayStartsAt)} />
               <div class="decks-stats-tiles">
                 <div class="decks-stats-tile">
                   <span class="decks-stats-tile-value">{formatDays(streaks.current)}</span>

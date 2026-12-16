@@ -5,20 +5,21 @@
 
   /** One calendar year of reviews as twelve month blocks, with buttons to the years before and after. */
   interface Props {
-    /** Review counts keyed by local `YYYY-MM-DD`, covering at least the given year. */
+    /** Review counts keyed by study day `YYYY-MM-DD`, covering at least the given year. */
     getYearCounts: (year: number) => Promise<Map<string, number>>;
     /** The first year with reviews; the year buttons stop there. */
     firstYear: number;
     /** Changing it reads the counts again. */
     token?: unknown;
+    /** The current study day; counts are keyed by study day. */
+    today?: string;
   }
 
-  const { getYearCounts, firstYear, token }: Props = $props();
+  const { getYearCounts, firstYear, token, today = toLocalDateString(new Date()) }: Props = $props();
 
   const t = I18n.t;
   const s = t.statistics.screen;
   const thisYear = new Date().getFullYear();
-  const today = toLocalDateString(new Date());
 
   type Cell = { date: string; count: number } | null;
 
