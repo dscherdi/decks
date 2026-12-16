@@ -21,6 +21,7 @@ import { AnchorStamper } from "../services/AnchorStamper";
 import { ObsidianNoteAccess } from "../services/ObsidianNoteAccess";
 import { ttsService } from "../services/TtsService";
 import { parsingSettings } from "../utils/parsing-settings";
+import { openFigureLightbox } from "../components/ImageLightbox";
 
 export type StudyMode = "review" | "browse" | "cram";
 
@@ -133,6 +134,7 @@ export class ReviewScreen {
           if (!this.closing) this.onSessionReport(sessionId);
         },
         onBack: () => host.onDone(),
+        onEnlarge: (figure: HTMLElement) => openFigureLightbox(host.app, figure),
         onComplete: (event: CompleteEventDetail) => {
           if (this.closing) return;
           const ended = !browseMode && !cramMode && event.reason !== "cram-complete";
@@ -282,6 +284,7 @@ export class ExamScreen {
           host.onDone();
         },
         isActive: host.isActive,
+        onEnlarge: (figure: HTMLElement) => openFigureLightbox(host.app, figure),
       },
     });
   }

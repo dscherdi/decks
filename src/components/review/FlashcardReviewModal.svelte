@@ -37,6 +37,7 @@
   import DocInfoButton from "../DocInfoButton.svelte";
   import BackButton from "../../dashboard/BackButton.svelte";
   import { listenOnHostWindow, windowOf } from "../../utils/host-window";
+  import { enlargeFigures } from "../../utils/zoomable-figures";
   import {
     DEFAULT_REVIEW_SHORTCUTS,
     matchesShortcut,
@@ -103,6 +104,8 @@
   export let onSessionReport: ((sessionId: string | null) => void) | undefined = undefined;
   /** Shown before the title when the screen fills its tab. */
   export let onBack: (() => void) | undefined = undefined;
+  /** Opens a picture, diagram or occlusion image from the card in the lightbox. */
+  export let onEnlarge: (figure: HTMLElement) => void = () => {};
   let rootEl: HTMLDivElement;
   let stopHostListeners: (() => void) | null = null;
   /** Re-read and repair for a card that keeps lapsing. Null when the workbench
@@ -2171,7 +2174,7 @@
           {/each}
         {/if}
       {/snippet}
-      <div class="decks-review-card">
+      <div class="decks-review-card" use:enlargeFigures={onEnlarge}>
         <div class="decks-review-card-bar">
           <div class="decks-review-card-meta">{@render cardMeta()}</div>
           {@render cardTools()}
@@ -2886,7 +2889,8 @@
     text-wrap: pretty;
   }
 
-  .decks-card-side .decks-card-text:has(:global(:is(img, table, pre, canvas, video, iframe))) {
+  /* :is() lifts it above the two caps, so wide content gets the card's whole width. */
+  .decks-card-side:is(.decks-front, .decks-back) .decks-card-text:has(:global(:is(img, table, pre, canvas, video, iframe))) {
     max-width: 100%;
   }
 

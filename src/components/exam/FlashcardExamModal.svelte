@@ -21,6 +21,7 @@
   } from "@decks/core";
   import type { Flashcard } from "../../database/types";
   import { listenOnHostWindow } from "../../utils/host-window";
+  import { enlargeFigures } from "../../utils/zoomable-figures";
   import DocInfoButton from "../DocInfoButton.svelte";
   import BackButton from "../../dashboard/BackButton.svelte";
 
@@ -39,6 +40,8 @@
   export let onRetake: () => void;
   export let onComplete: () => void;
   export let isActive: (() => boolean) | undefined = undefined;
+  /** Opens a picture, diagram or occlusion image from a question in the lightbox. */
+  export let onEnlarge: (figure: HTMLElement) => void = () => {};
   /** A back arrow before the title that quits as the Quit button does. */
   export let showBack = false;
   /** Where the missed cards came from, and how many cards each page carries.
@@ -659,7 +662,7 @@
   {/if}
 
   {#if phase === "question" && question}
-    <div class="decks-exam-body">
+    <div class="decks-exam-body" use:enlargeFigures={onEnlarge}>
       <div class="decks-exam-card">
         {#key exercise.key}
           <div class="decks-exam-exercise" class:decks-exam-exercise-split={!!exercise.material?.body.trim()}>
@@ -813,7 +816,7 @@
     {@const reviewIndex = reviewQueue[reviewPos] ?? 0}
     {@const reviewQuestion = attempt.questions[reviewIndex]}
     {@const reviewShared = exercises[exerciseAt[reviewIndex] ?? 0]?.material ?? null}
-    <div class="decks-exam-body">
+    <div class="decks-exam-body" use:enlargeFigures={onEnlarge}>
       <div class="decks-exam-review-title">{t.reviewAnswersTitle}</div>
       <div class="decks-exam-check-note">{checkFailed ? t.checkUnavailable : t.reviewAnswersIntro}</div>
       <div class="decks-exam-progress">
