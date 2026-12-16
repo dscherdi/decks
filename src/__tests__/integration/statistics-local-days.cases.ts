@@ -10,10 +10,10 @@ const COLUMNS =
 
 type Row = (string | number | null)[];
 
-/** The day queries as they read before local-day keys: SQLite's 'localtime' on every review. */
+/** The day queries as they read before local-day keys: SQLite's 'localtime' on every review; counts by study day. */
 const REFERENCE = {
   counts: (decks: string) =>
-    `SELECT DATE(rl.reviewed_at, 'localtime') AS d, COUNT(*) FROM review_logs rl ${decks} rl.reviewed_at >= ? GROUP BY d ORDER BY d`,
+    `SELECT DATE(rl.reviewed_at, '-${DEFAULT_SETTINGS.review.nextDayStartsAt} hours', 'localtime') AS d, COUNT(*) FROM review_logs rl ${decks} rl.reviewed_at >= ? GROUP BY d ORDER BY d`,
   ratings: (decks: string) =>
     `SELECT DATE(rl.reviewed_at, 'localtime') AS d, rl.rating, COUNT(*) FROM review_logs rl ${decks} rl.reviewed_at >= ? GROUP BY d, rl.rating ORDER BY d`,
   daily: (decks: string) => `SELECT DATE(rl.reviewed_at, 'localtime') AS d, COUNT(*), SUM(rl.time_elapsed_ms / 1000.0),
