@@ -77,7 +77,7 @@ Plus de détails dans le [guide de démarrage rapide](https://decksmd.app/docs/g
 - **[Modèles](https://decksmd.app/docs/cards/templates/)** : un seul design de carte pour chaque ligne d'un tableau.
 - **[Statistiques](https://decksmd.app/docs/organizing/statistics/)** : carte de chaleur, rétention, prévision, simulation d'étude et plus encore.
 - **[Synchronisation](https://decksmd.app/docs/sync/)** : révisez sur plusieurs appareils via iCloud, Obsidian Sync, Dropbox ou Syncthing, et l'historique est fusionné.
-- **[Annuaire de paquets](https://decksmd.app/decks)** : des paquets prêts à l'emploi que vous ajoutez en un clic.
+- **[Bibliothèque de paquets](https://decksmd.app/decks)** : des paquets prêts à l'emploi que vous ajoutez en un clic.
 - **[Assistance IA](https://decksmd.app/docs/ai/)** (facultative) : générez, réécrivez et scindez des cartes.
 
 ## Migration depuis Anki ou Spaced Repetition
@@ -88,7 +88,7 @@ Importez un `.apkg` Anki avec ses médias et son historique de révision, ou mig
 
 Decks fonctionne hors ligne et n'envoie aucune télémétrie. Il n'utilise le réseau que pour ces fonctionnalités :
 
-- **Annuaire de paquets.** Télécharger un paquet nécessite un compte DecksMD gratuit, avec lequel vous êtes connecté sur le site web. Le plugin récupère les détails et le fichier du paquet depuis `decksmd.app`, ainsi qu'une image de paquet manquante par le hachage de son contenu. Rien de votre coffre n'est envoyé. [Conditions de l'annuaire de paquets](https://decksmd.app/legal/deck-directory).
+- **Bibliothèque de paquets.** Télécharger un paquet nécessite un compte DecksMD gratuit, avec lequel vous êtes connecté sur le site web. Le plugin récupère les détails et le fichier du paquet depuis `decksmd.app`, ainsi qu'une image de paquet manquante par le hachage de son contenu. Rien de votre coffre n'est envoyé. [Conditions de la bibliothèque de paquets](https://decksmd.app/legal/deck-directory).
 - **Fonctionnalités IA.** Désactivées tant que vous n'ajoutez pas de clé API ou ne liez pas DecksMD Pro, un abonnement payant avec essai gratuit. Avec votre propre clé, les requêtes vont directement au fournisseur que vous choisissez ; avec Pro, au backend DecksMD, qui charge votre forfait et votre quota lorsque vous ouvrez les paramètres. Une requête ne contient que ce sur quoi la fonctionnalité travaille, jamais tout votre coffre ni votre historique de révision.
 - **Les clés API** sont conservées dans `ai-keys.json` dans le dossier du plugin, pas dans `data.json`. Un service qui synchronise tout le dossier du coffre, comme iCloud Drive ou Dropbox, copie aussi ce fichier ; excluez-le dans ce service si vous ne le souhaitez pas.
 - **Lien vers l'application mobile.** Le pied de l'onglet Decks renvoie vers la page de l'application DecksMD. C'est du texte intégré au plugin : rien n'est récupéré pour l'afficher.

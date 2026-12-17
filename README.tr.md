@@ -77,7 +77,7 @@ Ayrıntılar [hızlı başlangıç kılavuzunda](https://decksmd.app/docs/gettin
 - **[Şablonlar](https://decksmd.app/docs/cards/templates/)**: bir tablonun her satırı için tek bir kart tasarımı.
 - **[İstatistikler](https://decksmd.app/docs/organizing/statistics/)**: ısı haritası, akılda tutma, tahmin, çalışma simülasyonu ve daha fazlası.
 - **[Senkronizasyon](https://decksmd.app/docs/sync/)**: iCloud, Obsidian Sync, Dropbox veya Syncthing üzerinden birden fazla cihazda tekrar yapın; geçmiş birleştirilir.
-- **[Deste dizini](https://decksmd.app/decks)**: tek tıkla eklediğiniz hazır desteler.
+- **[Deste kitaplığı](https://decksmd.app/decks)**: tek tıkla eklediğiniz hazır desteler.
 - **[Yapay zekâ desteği](https://decksmd.app/docs/ai/)** (isteğe bağlı): kart oluşturun, yeniden yazın ve bölün.
 
 ## Anki'den veya Spaced Repetition'dan geçiş
@@ -88,7 +88,7 @@ Bir Anki `.apkg` dosyasını medyası ve tekrar geçmişiyle birlikte içe aktar
 
 Decks çevrimdışı çalışır ve telemetri göndermez. Ağı yalnızca şu özellikler için kullanır:
 
-- **Deste dizini.** Bir desteyi indirmek için web sitesinde oturum açılmış ücretsiz bir DecksMD hesabı gerekir. Eklenti destenin bilgilerini ve dosyasını `decksmd.app` adresinden, eksik bir deste görselini ise içerik karmasıyla (hash) alır. Kasanızdan hiçbir şey gönderilmez. [Deste dizini koşulları](https://decksmd.app/legal/deck-directory).
+- **Deste kitaplığı.** Bir desteyi indirmek için web sitesinde oturum açılmış ücretsiz bir DecksMD hesabı gerekir. Eklenti destenin bilgilerini ve dosyasını `decksmd.app` adresinden, eksik bir deste görselini ise içerik karmasıyla (hash) alır. Kasanızdan hiçbir şey gönderilmez. [Deste kitaplığı koşulları](https://decksmd.app/legal/deck-directory).
 - **Yapay zekâ özellikleri.** Bir API anahtarı ekleyene veya ücretsiz deneme sürümü olan ücretli bir abonelik olan DecksMD Pro'yu bağlayana kadar kapalıdır. Kendi anahtarınızla istekler doğrudan seçtiğiniz sağlayıcıya gider; Pro ile, ayarları açtığınızda planınızı ve kullanım hakkınızı yükleyen DecksMD arka ucuna gider. Bir istek yalnızca o özelliğin üzerinde çalıştığı içeriği taşır; asla kasanızın tamamını veya tekrar geçmişinizi taşımaz.
 - **API anahtarları** `data.json` içinde değil, eklenti klasöründeki `ai-keys.json` içinde tutulur. iCloud Drive veya Dropbox gibi kasa klasörünün tamamını senkronize eden bir hizmet bu dosyayı da kopyalar; bunu istemiyorsanız dosyayı orada hariç tutun.
 - **Telefon uygulamasına bağlantı.** Decks sekmesinin alt bilgisi DecksMD uygulamasının sayfasına bağlantı verir. Bu, eklentiyle birlikte gelen bir metindir: göstermek için hiçbir şey indirilmez.

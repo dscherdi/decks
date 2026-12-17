@@ -4,20 +4,31 @@ import {
   AnkiCollectionParser,
   AnkiDeckRenderer,
   AnkiHistoryImporter,
+  ankiLibraryTitle,
+  deriveDirectoryCardId,
+  directoryDeckId,
+  directoryMediaMime,
   generateDeckId,
   isZstd,
   mapWithConcurrency,
+  newDirectoryPublisherId,
+  planAnkiLibraryPackages,
   readAnkiEarlierRows,
   readAnkiPins,
+  sha256Hex,
   yieldEvery,
 } from "@decks/core";
 import type {
   AnkiParseResult,
   AnkiDeckItem,
   AnkiTemplateFile,
+  DeckProfile,
+  DpkgMediaEntry,
+  DpkgPublisher,
   MigrationProfileFsrs,
   RawDatabase,
 } from "@decks/core";
+import type { DirectoryService } from "@/services/DirectoryService";
 import type { Database } from "sql.js";
 import type { DecksSettings } from "@/settings";
 import type { DeckSynchronizer } from "@/services/DeckSynchronizer";
@@ -38,7 +49,13 @@ export type AnkiProgress = (
   detail?: string
 ) => void;
 
+/** Where imported decks go: the Decks library, or notes in the vault. */
+export type AnkiDestination = "library" | "notes";
+
 export interface AnkiImportOptions {
+  destination: AnkiDestination;
+  /** The .apkg's name; a library package without one top-level deck is named after it. */
+  fileName: string;
   targetFolder: string; // vault folder the imported decks are written under
   profileId: string;
   split: boolean; // break large decks into numbered part-files (subdecks always split)
@@ -101,7 +118,10 @@ export class AnkiImportController {
     // Optional: refresh the template cache + persist the template folder after
     // generated templates are written (so multi-field cards render immediately).
     private readonly templateSyncService?: { syncFile(file: TFile): Promise<void> },
-    private readonly saveSettings?: () => Promise<void>
+    private readonly saveSettings?: () => Promise<void>,
+    // Where library imports keep their media; without it only notes can be imported.
+    private readonly directory?: DirectoryService,
+    private readonly generator = "decks-plugin"
   ) {}
 
   // Cached desktop fs writer: undefined = not resolved yet, null = unavailable.
@@ -159,6 +179,9 @@ export class AnkiImportController {
         getMediaText: (name) => AnkiImportController.mediaText(loaded, name),
         getMediaSize: (name) => AnkiImportController.mediaSize(loaded, name),
       });
+      if (opts.destination === "library") {
+        return await this.importToLibrary(parsed, loaded, rawDb, opts, profile, profileFsrs, onProgress);
+      }
       const base = normalizePath(opts.targetFolder.trim());
       // A re-import keeps the ids an earlier import anchored, and any " (n)" front it wrote.
       const pins = await readAnkiPins(this.db);
@@ -286,6 +309,124 @@ export class AnkiImportController {
       loaded.db.close();
       this.deckSynchronizer.isMigrating = false;
     }
+  }
+
+  /** One package per import in the Decks library: no notes, media kept by content hash. */
+  private async importToLibrary(
+    parsed: AnkiParseResult,
+    loaded: LoadedCollection,
+    rawDb: RawDatabase,
+    opts: AnkiImportOptions,
+    profile: DeckProfile | null,
+    profileFsrs: MigrationProfileFsrs,
+    onProgress?: AnkiProgress
+  ): Promise<AnkiImportSummary> {
+    const directory = this.directory;
+    if (!directory) throw new Error("The Decks library is not available");
+    const media = await this.storeLibraryMedia(parsed, loaded, directory, (done, total) =>
+      onProgress?.(done, total, "media")
+    );
+    const packages = planAnkiLibraryPackages(parsed.cards, parsed.templateFiles, {
+      title: ankiLibraryTitle(parsed.deckNames, opts.fileName),
+      publisher: await this.publisher(),
+      collectionKey: String(AnkiCollectionParser.readCollectionCreatedMs(rawDb) ?? opts.fileName),
+      profile,
+      media,
+      generator: this.generator,
+    });
+
+    const items: AnkiDeckItem[] = [];
+    let decksCreated = 0;
+    let cardsImported = 0;
+    for (let i = 0; i < packages.length; i++) {
+      const pkg = packages[i];
+      onProgress?.(i + 1, packages.length, "write", pkg.input.title);
+      await this.db.storeOwnPackage(pkg.input);
+      decksCreated += pkg.input.decks.length;
+      cardsImported += pkg.input.decks.reduce((sum, deck) => sum + deck.cards.length, 0);
+      items.push({
+        deckId: directoryDeckId(pkg.ref),
+        profileFsrs,
+        cards: pkg.ankiCards,
+        cardIdOf: (id) => deriveDirectoryCardId(pkg.ref, id),
+      });
+    }
+
+    const { injected, reviews } = await AnkiHistoryImporter.importHistory(this.db, items, {
+      collectionCreatedMs: AnkiCollectionParser.readCollectionCreatedMs(rawDb),
+      revlogByCard: AnkiCollectionParser.readRevlog(rawDb),
+      onProgress: (done, historyTotal) => onProgress?.(done, historyTotal, "import"),
+    });
+    return {
+      decksCreated,
+      cardsImported,
+      duplicateFronts: Math.max(0, parsed.cardCount - cardsImported),
+      mediaCopied: media.size,
+      reviewsImported: reviews,
+      withHistory: injected,
+      templatesWritten: 0,
+    };
+  }
+
+  // The handle own packages are published under; made once, as an export does.
+  private async publisher(): Promise<DpkgPublisher> {
+    const current = this.settings.directoryPublisher;
+    if (current?.id) return { id: current.id, name: "" };
+    this.settings.directoryPublisher = { id: newDirectoryPublisherId(), name: current?.name ?? "" };
+    await this.saveSettings?.();
+    return { id: this.settings.directoryPublisher.id, name: "" };
+  }
+
+  // Referenced media into the library's folder under its content hash; a file already there is kept.
+  private async storeLibraryMedia(
+    parsed: AnkiParseResult,
+    loaded: LoadedCollection,
+    directory: DirectoryService,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<Map<string, DpkgMediaEntry>> {
+    const entries = new Map<string, DpkgMediaEntry>();
+    const total = parsed.mediaFiles.length;
+    if (total === 0) return entries;
+    const folder = directory.mediaFolder;
+    await this.ensureFolderFor(`${folder}/.`);
+    const present = new Set<string>();
+    try {
+      for (const file of (await this.app.vault.adapter.list(folder)).files) present.add(file.slice(file.lastIndexOf("/") + 1));
+    } catch (error) {
+      this.logger.debug("Could not list the library media folder", folder, error);
+    }
+
+    const writes: Array<{ name: string; target: string; buffer: ArrayBuffer }> = [];
+    for (let i = 0; i < total; i++) {
+      const name = parsed.mediaFiles[i];
+      const entryKey = loaded.mediaByName.get(name);
+      let data = entryKey ? loaded.entries[entryKey] : undefined;
+      const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+      if (!data || !name.includes(".") || !/^[a-z0-9]{1,8}$/.test(ext)) continue;
+      if (isZstd(data)) data = decompressZstd(data);
+      const sha256 = await sha256Hex(data);
+      const stored = `${sha256}.${ext}`;
+      entries.set(name, { sha256, ext, mime: directoryMediaMime(ext) ?? "application/octet-stream", size: data.length });
+      if (!present.has(stored)) {
+        present.add(stored);
+        writes.push({ name: stored, target: normalizePath(`${folder}/${stored}`), buffer: toArrayBuffer(data) });
+      }
+      if ((i + 1) % 50 === 0) onProgress?.(i + 1, total);
+      await yieldEvery(i, 100);
+    }
+
+    const written = await mapWithConcurrency(writes, MEDIA_WRITE_CONCURRENCY, async ({ name, target, buffer }) => {
+      try {
+        await this.writeBinary(target, buffer);
+        return name;
+      } catch (error) {
+        this.logger.debug("Could not store Anki media in the library", target, error);
+        return null;
+      }
+    });
+    directory.remember(written.filter((name): name is string => name !== null));
+    onProgress?.(total, total);
+    return entries;
   }
 
   // Write the generated per-model HTML templates into the template folder (auto-

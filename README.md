@@ -77,7 +77,7 @@ More in the [quick start guide](https://decksmd.app/docs/getting-started/quick-s
 - **[Templates](https://decksmd.app/docs/cards/templates/)**: one card design for every row of a table.
 - **[Statistics](https://decksmd.app/docs/organizing/statistics/)**: heatmap, retention, forecast, study simulation and more.
 - **[Sync](https://decksmd.app/docs/sync/)**: review on several devices through iCloud, Obsidian Sync, Dropbox or Syncthing, and the history merges.
-- **[Deck directory](https://decksmd.app/decks)**: ready-made decks you add in one click.
+- **[Decks library](https://decksmd.app/decks)**: ready-made decks you add in one click.
 - **[AI assistance](https://decksmd.app/docs/ai/)** (optional): generate, rewrite and split cards.
 
 ## Coming from Anki or Spaced Repetition
@@ -88,7 +88,7 @@ Import an Anki `.apkg` with its media and review history, or migrate cards and s
 
 Decks works offline and sends no telemetry. It uses the network only for these features:
 
-- **Deck directory.** Downloading a deck needs a free DecksMD account, signed in on the website. The plugin fetches the deck's details and file from `decksmd.app`, and a missing deck image by its content hash. Nothing from your vault is sent. [Deck directory terms](https://decksmd.app/legal/deck-directory).
+- **Decks library.** Downloading a deck needs a free DecksMD account, signed in on the website. The plugin fetches the deck's details and file from `decksmd.app`, and a missing deck image by its content hash. Nothing from your vault is sent. [Decks library terms](https://decksmd.app/legal/deck-directory).
 - **AI features.** Off until you add an API key or link DecksMD Pro, a paid subscription with a free trial. With your own key, requests go straight to the provider you choose; with Pro, to the DecksMD backend, which loads your plan and allowance when you open the settings. A request carries only what that feature works on, never your whole vault or review history.
 - **API keys** are kept in `ai-keys.json` in the plugin folder, not in `data.json`. A service that syncs the whole vault folder, such as iCloud Drive or Dropbox, copies that file too; exclude it there if you don't want that.
 - **Link to the phone app.** The Decks tab's footer links to the DecksMD app's page. It is bundled text: nothing is fetched to show it.

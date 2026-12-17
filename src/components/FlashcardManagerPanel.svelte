@@ -1291,8 +1291,8 @@
                 <button
                   type="button"
                   class="decks-fm-edit-button clickable-icon"
-                  aria-label={spatialClozeBlocked ? "Edit this card on the canvas directly" : "Edit flashcard"}
-                  title={spatialClozeBlocked ? "Edit this card on the canvas directly" : "Edit flashcard"}
+                  aria-label={spatialClozeBlocked ? t.modals.editFlashcard.editOnCanvas : t.modals.editFlashcard.title}
+                  title={spatialClozeBlocked ? t.modals.editFlashcard.editOnCanvas : t.modals.editFlashcard.title}
                   disabled={spatialClozeBlocked}
                   on:click|stopPropagation={() => !spatialClozeBlocked && handleEditCard(card)}
                 >

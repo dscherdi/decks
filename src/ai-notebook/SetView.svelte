@@ -91,6 +91,8 @@
         onStop={() => nb.stop()}
       />
     </div>
+  {:else if nb.critiquing && rows.length > 0}
+    <p class="decks-nb-meta decks-nb-pulse">{g.critiqueRunning}</p>
   {/if}
 
   {#if rows.length > 0}

@@ -1,5 +1,6 @@
 import type { DeckLevels, ExamNumbers, TreeNode } from "@decks/core";
 import type { AnkiImportController } from "../services/AnkiImportController";
+import type { LibraryCopyService } from "../services/LibraryCopyService";
 import type { AiWorkbenchOptions } from "../components/ai-workbench-types";
 import type { DirectoryScreenOptions } from "./tool-screens";
 import type { OwnKeyProvider } from "../utils/ai-model-options";
@@ -12,10 +13,14 @@ export type DashboardTab = "decks" | "statistics" | "cards" | "ai";
 export interface HostScreens {
   ankiImport: () => AnkiImportController;
   directory: () => DirectoryScreenOptions;
+  /** Copies an own library package to notes; absent where the library is unavailable. */
+  libraryCopy?: () => LibraryCopyService;
   aiHub: () => AiWorkbenchOptions;
   aiSetup: () => AiSetupOptions;
   /** A notebook by id, or "new" for one the plugin is about to seed. */
   aiNotebook: (key: string, nav: { back: () => void; stored: (id: string) => void }) => NotebookScreenOptions;
+  /** A note deck's AI actions, which open the note's notebook; absent while AI is off. */
+  noteAi?: () => ((path: string, action: "cards" | "gaps" | "ask") => void) | null;
 }
 
 /** What the AI tab's setup screen asks of the plugin while AI is off or missing its key. */

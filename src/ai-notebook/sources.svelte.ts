@@ -1,18 +1,22 @@
-import { type App, TFile } from "obsidian";
+import { type App, TFile, arrayBufferToBase64 } from "obsidian";
 import {
   ESTIMATED_PAGE_CHARS,
+  hashImage,
   noteUnits,
   sourceKeyFor,
+  sourceTitle,
   textSourceKey,
   type AiNotebookSource,
   type ChunkUnit,
   type OcrRunner,
   type PdfParseMode,
+  type ReadingUnit,
   type RefactorImage,
   type SourceUnit,
 } from "@decks/core";
 import {
   buildSectionContent,
+  buildSectionPages,
   extractOutline,
   hashPdf,
   loadPdf,
@@ -48,7 +52,39 @@ export interface SourceStoreDeps {
   /** A copy of a PDF from outside the vault, by hash. */
   keepSourcePdf?: (hash: string, bytes: ArrayBuffer) => Promise<void>;
   readSourcePdf?: (hash: string) => Promise<ArrayBuffer | null>;
+  /** A copy of a photo from outside the vault, by hash. */
+  keepSourceImage?: (hash: string, bytes: ArrayBuffer) => Promise<void>;
+  readSourceImage?: (hash: string) => Promise<RefactorImage | null>;
   ownerDocument?: () => Document | undefined;
+}
+
+/** Longest edge kept for a photo from outside the vault, as the app keeps them. */
+const PHOTO_MAX_EDGE_PX = 1600;
+
+/** A photo id is a vault path, or the `hashImage` of a kept copy (`<hash>.jpg`). */
+function isKeptPhotoId(id: string): boolean {
+  return /^img_[0-9a-z]+_[0-9a-z]+$/.test(id);
+}
+
+/** Decode a photo, shrink it to the cap and re-encode it as JPEG, like the app's photos. */
+async function photoAsJpeg(file: File): Promise<ArrayBuffer> {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, PHOTO_MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+    const canvas = new OffscreenCanvas(
+      Math.max(1, Math.round(bitmap.width * scale)),
+      Math.max(1, Math.round(bitmap.height * scale))
+    );
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no 2d context");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
+    return await blob.arrayBuffer();
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** The sources of the open notebook as this vault has them; parsed PDFs and photo bytes stay outside the reactive state. */
@@ -56,6 +92,8 @@ export class SourceStore {
   loaded = $state<Record<string, LoadedSource>>({});
   private docs = new Map<string, PdfDoc>();
   private images = new Map<string, RefactorImage[]>();
+  /** Page texts read for chat, by source, reading mode and the pages in use. */
+  private pageTexts = new Map<string, Array<{ page: number; text: string }>>();
 
   constructor(private readonly deps: SourceStoreDeps) {}
 
@@ -102,12 +140,24 @@ export class SourceStore {
     return source;
   }
 
-  /** Vault images as one source; their paths are kept in `selectedIds`. */
+  /** Vault images and photos from this computer as one source: vault paths and kept copies' hashes in `selectedIds`. */
   async addImages(
     paths: string[],
     label: string,
-    now: string
+    now: string,
+    files: File[] = []
   ): Promise<AiNotebookSource> {
+    const kept: string[] = [];
+    for (const file of files) {
+      const bytes = await photoAsJpeg(file);
+      const hash = hashImage({
+        mimeType: "image/jpeg",
+        dataBase64: arrayBufferToBase64(bytes),
+      });
+      await this.deps.keepSourceImage?.(hash, bytes);
+      kept.push(hash);
+    }
+    paths = [...paths, ...kept];
     const source: AiNotebookSource = {
       key: sourceKeyFor(
         "photos",
@@ -152,8 +202,11 @@ export class SourceStore {
         await this.openPdf(source.key, bytes);
       } else if (source.kind === "photos") {
         const found: RefactorImage[] = [];
-        for (const path of source.selectedIds) {
-          const image = await readImageAsBase64(app, path);
+        for (const id of source.selectedIds) {
+          const image =
+            app.vault.getAbstractFileByPath(id) instanceof TFile || !isKeptPhotoId(id)
+              ? await readImageAsBase64(app, id)
+              : ((await this.deps.readSourceImage?.(id)) ?? null);
           if (image) found.push(image);
         }
         this.images.set(source.key, found);
@@ -280,6 +333,40 @@ export class SourceStore {
     const chosen =
       pages && pages.length > 0 ? [...pages] : this.pagesInUse(source);
     return buildSectionContent(doc, chosen, read.mode, read.ocr, onProgress);
+  }
+
+  /** A source as the parts chat can read: PDF pages in use under their chapter, or a note's sections. */
+  async readingUnits(
+    source: AiNotebookSource,
+    read: { mode: PdfParseMode; ocr: OcrRunner }
+  ): Promise<ReadingUnit[]> {
+    const base = { sourceKey: source.key, sourceTitle: sourceTitle(source) };
+    if (source.kind === "note") {
+      return this.noteUnits(source).map((u) => ({
+        ...base,
+        n: u.n,
+        pdf: false,
+        heading: u.heading,
+        text: u.text,
+      }));
+    }
+    const doc = this.docs.get(source.key);
+    if (source.kind !== "pdf" || !doc) return [];
+    const chosen = this.pagesInUse(source);
+    const cacheKey = `${source.key}|${read.mode}|${chosen.join(",")}`;
+    let pages = this.pageTexts.get(cacheKey);
+    if (!pages) {
+      pages = await buildSectionPages(doc, chosen, read.mode, read.ocr);
+      this.pageTexts.set(cacheKey, pages);
+    }
+    const chapterOf = new Map(this.units(source).map((u) => [u.page, u.section]));
+    return pages.map((p) => ({
+      ...base,
+      n: p.page,
+      pdf: true,
+      heading: chapterOf.get(p.page),
+      text: p.text,
+    }));
   }
 
   imagesOf(source: AiNotebookSource): RefactorImage[] {

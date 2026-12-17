@@ -77,7 +77,7 @@
 - **[範本](https://decksmd.app/docs/cards/templates/)**：為表格的每一列套用同一種卡片設計。
 - **[統計](https://decksmd.app/docs/organizing/statistics/)**：熱力圖、留存率、預測、學習模擬等。
 - **[同步](https://decksmd.app/docs/sync/)**：透過 iCloud、Obsidian Sync、Dropbox 或 Syncthing 在多台裝置上複習，複習歷史會合併。
-- **[牌組目錄](https://decksmd.app/decks)**：一鍵即可加入的現成牌組。
+- **[牌組庫](https://decksmd.app/decks)**：一鍵即可加入的現成牌組。
 - **[AI 協助](https://decksmd.app/docs/ai/)**（可選）：產生、改寫與拆分卡片。
 
 ## 從 Anki 或 Spaced Repetition 遷移
@@ -88,7 +88,7 @@
 
 Decks 可離線運作，不傳送任何遙測資料。它只在下列功能中使用網路：
 
-- **牌組目錄。** 下載牌組需要一個免費的 DecksMD 帳號，並在網站上登入。外掛會從 `decksmd.app` 取得牌組的詳細資訊與檔案，並依內容雜湊值取得缺少的牌組圖片。不會傳送你儲存庫中的任何內容。[牌組目錄條款](https://decksmd.app/legal/deck-directory)。
+- **牌組庫。** 下載牌組需要一個免費的 DecksMD 帳號，並在網站上登入。外掛會從 `decksmd.app` 取得牌組的詳細資訊與檔案，並依內容雜湊值取得缺少的牌組圖片。不會傳送你儲存庫中的任何內容。[牌組庫條款](https://decksmd.app/legal/deck-directory)。
 - **AI 功能。** 在你加入 API 金鑰或連結 DecksMD Pro（一項提供免費試用的付費訂閱）之前都是關閉的。使用自己的金鑰時，請求會直接傳送到你選擇的供應商；使用 Pro 時，請求會傳送到 DecksMD 後端，開啟設定時也會從該後端載入你的方案與額度。每個請求只包含該功能所處理的內容，絕不包含你的整個儲存庫或複習歷史。
 - **API 金鑰** 存放在外掛資料夾中的 `ai-keys.json`，而非 `data.json`。同步整個儲存庫資料夾的服務（例如 iCloud Drive 或 Dropbox）也會複製該檔案；若你不希望如此，請在該服務中將其排除。
 - **手機應用程式連結。** Decks 分頁的頁尾連結到 DecksMD 應用程式的頁面。這段文字內建於外掛中：顯示它時不會擷取任何內容。

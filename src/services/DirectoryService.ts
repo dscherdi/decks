@@ -9,6 +9,7 @@ import {
   directoryMediaUrl,
   directoryPackageUrl,
   directoryRecordRef,
+  hostedDirectoryMedia,
   manifestPackageRef,
   matchesDirectoryLink,
   parseDirectoryDeckInfo,
@@ -40,6 +41,7 @@ export class DirectoryService {
   private cached = new Set<string>();
   private fetching = new Set<string>();
   private ready: Promise<void> | null = null;
+  private hosted: { at: number; names: Promise<Set<string>> } | null = null;
 
   constructor(
     private adapter: DataAdapter,
@@ -63,8 +65,18 @@ export class DirectoryService {
     }
   }
 
-  private mediaPath(ref: DirectoryMediaRef): string {
+  /** The vault folder packaged media is kept in. */
+  get mediaFolder(): string {
+    return this.mediaDir;
+  }
+
+  mediaPath(ref: DirectoryMediaRef): string {
     return `${this.mediaDir}/${ref.sha256}.${ref.ext}`;
+  }
+
+  /** Files written into the media folder by someone else, such as an import. */
+  remember(names: readonly string[]): void {
+    for (const name of names) this.cached.add(name);
   }
 
   /** A loadable URL for a cached file; a missing one is fetched in the background. */
@@ -168,7 +180,7 @@ export class DirectoryService {
         this.cached.add(name);
         return;
       }
-      if (!url) return;
+      if (!url || !(await this.isHosted(name))) return;
       const response = await requestUrl({ url, throw: false });
       if (response.status !== 200) return;
       const data = new Uint8Array(response.arrayBuffer);
@@ -180,6 +192,15 @@ export class DirectoryService {
     } finally {
       this.fetching.delete(name);
     }
+  }
+
+  /** Only media a decksmd.app package lists is asked for there; own decks' files never leave as requests. */
+  private async isHosted(name: string): Promise<boolean> {
+    const now = Date.now();
+    if (!this.hosted || now - this.hosted.at > 30_000) {
+      this.hosted = { at: now, names: this.db.listDirectoryDecks().then(hostedDirectoryMedia) };
+    }
+    return (await this.hosted.names.catch(() => new Set<string>())).has(name);
   }
 
   private async ensureMediaDir(): Promise<void> {

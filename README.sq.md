@@ -77,7 +77,7 @@ Më shumë në [udhëzuesin e fillimit të shpejtë](https://decksmd.app/docs/ge
 - **[Shabllonet](https://decksmd.app/docs/cards/templates/)**: një dizajn karte për çdo rresht të një tabele.
 - **[Statistikat](https://decksmd.app/docs/organizing/statistics/)**: harta e nxehtësisë, mbajtja mend, parashikimi, simulimi i studimit dhe më shumë.
 - **[Sinkronizimi](https://decksmd.app/docs/sync/)**: përsërit në disa pajisje përmes iCloud, Obsidian Sync, Dropbox ose Syncthing, dhe historiku bashkohet.
-- **[Drejtoria e pakove](https://decksmd.app/decks)**: pako të gatshme që i shton me një klikim.
+- **[Biblioteka e pakove](https://decksmd.app/decks)**: pako të gatshme që i shton me një klikim.
 - **[Ndihma me IA](https://decksmd.app/docs/ai/)** (opsionale): krijo, rishkruaj dhe ndaj karta.
 
 ## Po vjen nga Anki ose Spaced Repetition
@@ -88,7 +88,7 @@ Importo një `.apkg` të Anki-t me mediat dhe historikun e përsëritjeve, ose m
 
 Decks funksionon pa internet dhe nuk dërgon telemetri. Rrjetin e përdor vetëm për këto veçori:
 
-- **Drejtoria e pakove.** Shkarkimi i një pakoje kërkon një llogari falas DecksMD, me hyrje në uebfaqe. Shtojca merr të dhënat dhe skedarin e pakos nga `decksmd.app`, dhe një imazh pakoje që mungon sipas hash-it të përmbajtjes së tij. Asgjë nga kasaforta jote nuk dërgohet. [Kushtet e drejtorisë së pakove](https://decksmd.app/legal/deck-directory).
+- **Biblioteka e pakove.** Shkarkimi i një pakoje kërkon një llogari falas DecksMD, me hyrje në uebfaqe. Shtojca merr të dhënat dhe skedarin e pakos nga `decksmd.app`, dhe një imazh pakoje që mungon sipas hash-it të përmbajtjes së tij. Asgjë nga kasaforta jote nuk dërgohet. [Kushtet e bibliotekës së pakove](https://decksmd.app/legal/deck-directory).
 - **Veçoritë e IA-së.** Të çaktivizuara derisa të shtosh një çelës API ose të lidhësh DecksMD Pro, një abonim me pagesë me provë falas. Me çelësin tënd, kërkesat shkojnë drejtpërdrejt te ofruesi që zgjedh; me Pro, te backend-i i DecksMD, i cili ngarkon planin dhe kuotën tënde kur hap cilësimet. Një kërkesë mbart vetëm atë me të cilën punon ajo veçori, kurrë gjithë kasafortën ose historikun e përsëritjeve.
 - **Çelësat API** ruhen në `ai-keys.json` në dosjen e shtojcës, jo në `data.json`. Një shërbim që sinkronizon gjithë dosjen e kasafortës, si iCloud Drive ose Dropbox, e kopjon edhe atë skedar; përjashtoje atje nëse nuk e dëshiron këtë.
 - **Lidhja me aplikacionin e telefonit.** Fundi i skedës Decks lidhet me faqen e aplikacionit DecksMD. Është tekst i përfshirë në shtojcë: asgjë nuk shkarkohet për ta shfaqur.

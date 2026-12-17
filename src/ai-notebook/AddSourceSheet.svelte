@@ -19,6 +19,9 @@
   let query = $state("");
   let picked = $state<Set<string>>(new Set());
   let images = $state<string[]>([]);
+  let photoFiles = $state<File[]>([]);
+  let photoInput = $state<HTMLInputElement | null>(null);
+  const photoCount = $derived(images.length + photoFiles.length);
   let busy = $state(false);
   let error = $state<string | null>(null);
 
@@ -87,7 +90,7 @@
     new FilePickerModal(
       nb.app,
       files,
-      (file) => (images = [...images, file.path].slice(0, 10)),
+      (file) => (images = [...images, file.path].slice(0, 10 - photoFiles.length)),
       g.deckSearchPlaceholder
     ).open();
   }
@@ -95,12 +98,12 @@
   async function add(): Promise<void> {
     busy = true;
     for (const path of picked) await nb.addNote(path);
-    if (images.length > 0) {
+    if (photoCount > 0) {
       const date = new Date().toLocaleDateString(undefined, {
         day: "numeric",
         month: "short",
       });
-      await nb.addImages(images, I18n.format(t.photosLabel, { date }));
+      await nb.addImages(images, I18n.format(t.photosLabel, { date }), photoFiles);
     }
     busy = false;
     onClose();
@@ -154,11 +157,39 @@
             class="decks-nb-meta"
             >{images.length > 0
               ? I18n.format(t.photoCount, { count: images.length })
-              : I18n.format(t.kindPhotosSub, { max: 10 })}</span
+              : t.kindPdfVault}</span
+          ></span
+        >
+      </button>
+      <button
+        class="decks-nb-kind"
+        type="button"
+        disabled={busy || photoCount >= 10}
+        onclick={() => photoInput?.click()}
+      >
+        <span class="decks-nb-plate"><span use:icon={"image-plus"}></span></span>
+        <span
+          ><span class="decks-nb-kind-name">{t.kindPhotos}</span><span
+            class="decks-nb-meta"
+            >{photoFiles.length > 0
+              ? I18n.format(t.photoCount, { count: photoFiles.length })
+              : t.kindPdfComputer}</span
           ></span
         >
       </button>
     </div>
+    <input
+      class="decks-nb-file"
+      type="file"
+      accept="image/png,image/jpeg,image/webp,image/gif"
+      multiple
+      bind:this={photoInput}
+      onchange={(e) => {
+        const files = Array.from(e.currentTarget.files ?? []);
+        e.currentTarget.value = "";
+        photoFiles = [...photoFiles, ...files].slice(0, 10 - images.length);
+      }}
+    />
     <input
       class="decks-nb-file"
       type="file"
@@ -209,11 +240,11 @@
     <button
       class="decks-nb-btn decks-nb-btn-primary"
       type="button"
-      disabled={(picked.size === 0 && images.length === 0) || busy}
+      disabled={(picked.size === 0 && photoCount === 0) || busy}
       onclick={() => void add()}
     >
-      {images.length > 0 && picked.size === 0
-        ? I18n.format(t.addPhotos, { count: images.length })
+      {photoCount > 0 && picked.size === 0
+        ? I18n.format(t.addPhotos, { count: photoCount })
         : I18n.format(t.addNotes, { count: picked.size })}
     </button>
     <button class="decks-nb-btn" type="button" onclick={onClose}
@@ -225,7 +256,7 @@
 <style>
   .decks-nb-kinds {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 

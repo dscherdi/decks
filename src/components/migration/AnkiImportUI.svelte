@@ -5,6 +5,7 @@
   import type { DeckProfile } from "@decks/core";
   import type { IDatabaseService } from "@/database/DatabaseFactory";
   import type {
+    AnkiDestination,
     AnkiImportController,
     AnkiImportSummary,
     AnkiScanResult,
@@ -21,6 +22,11 @@
   export let onComplete: (() => void) | undefined = undefined;
   export let oncancel: (() => void) | undefined = undefined;
 
+  let destination: AnkiDestination = "library";
+  const destinations: Array<{ id: AnkiDestination; label: string; desc: string }> = [
+    { id: "library", label: t.destinationLibrary, desc: t.destinationLibraryDesc },
+    { id: "notes", label: t.destinationNotes, desc: t.destinationNotesDesc },
+  ];
   let targetFolder = "Anki Import";
   let profileId = "";
   let split = true;
@@ -54,10 +60,15 @@
     if (!settingsContainer) return;
     settingsContainer.empty();
 
+    // Folder and file splitting only shape notes; the library keeps every deck whole.
+    const notesOnly = destination === "library";
     new Setting(settingsContainer)
       .setName(t.targetFolderName)
-      .setDesc(t.targetFolderDesc)
-      .addText((text) => text.setValue(targetFolder).onChange((v) => (targetFolder = v)));
+      .setDesc(notesOnly ? t.forNotesOnly : t.targetFolderDesc)
+      .setDisabled(notesOnly)
+      .addText((text) => {
+        text.setValue(targetFolder).setDisabled(notesOnly).onChange((v) => (targetFolder = v));
+      });
 
     new Setting(settingsContainer)
       .setName(t.profileName)
@@ -71,15 +82,19 @@
 
     new Setting(settingsContainer)
       .setName(t.splitName)
-      .setDesc(t.splitDesc)
-      .addToggle((toggle) =>
-        toggle.setValue(split).onChange((v) => {
-          split = v;
-          buildSettings();
-        })
-      );
+      .setDesc(notesOnly ? t.forNotesOnly : t.splitDesc)
+      .setDisabled(notesOnly)
+      .addToggle((toggle) => {
+        toggle
+          .setValue(split)
+          .setDisabled(notesOnly)
+          .onChange((v) => {
+            split = v;
+            buildSettings();
+          });
+      });
 
-    if (split) {
+    if (split && !notesOnly) {
       new Setting(settingsContainer)
         .setName(t.chunkSizeName)
         .setDesc(t.chunkSizeDesc)
@@ -95,6 +110,18 @@
             })
         );
     }
+  }
+
+  function setDestination(next: AnkiDestination): void {
+    if (importing || destination === next) return;
+    destination = next;
+    buildSettings();
+  }
+
+  function onDestinationKey(event: KeyboardEvent, next: AnkiDestination): void {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    setDestination(next);
   }
 
   async function handleFileChange(event: Event): Promise<void> {
@@ -140,14 +167,16 @@
     try {
       summary = await controller.import(
         fileBytes,
-        { targetFolder, profileId, split, cardsPerFile },
+        { destination, fileName, targetFolder, profileId, split, cardsPerFile },
         (done, total, phase, detail) => {
           progressPct = total > 0 ? (done / total) * 100 : 0;
           progressLabel =
             phase === "read"
               ? t.progressReading
               : phase === "write"
-                ? I18n.format(t.progressWriting, { deck: detail ?? "" })
+                ? destination === "library"
+                  ? t.progressStoring
+                  : I18n.format(t.progressWriting, { deck: detail ?? "" })
                 : phase === "media"
                   ? I18n.format(t.progressCopyingMedia, { done, total })
                   : phase === "sync"
@@ -202,7 +231,30 @@
       <p class="decks-anki-file-desc">{fileName || t.noFileSelected}</p>
     </div>
 
+    <div class="decks-anki-dest" role="radiogroup" aria-label={t.destinationName}>
+      <div class="decks-anki-dest-heading">{t.destinationName}</div>
+      {#each destinations as option (option.id)}
+        <div
+          class="decks-anki-dest-option"
+          class:decks-anki-dest-on={destination === option.id}
+          role="radio"
+          tabindex="0"
+          aria-checked={destination === option.id}
+          aria-disabled={importing}
+          on:click={() => setDestination(option.id)}
+          on:keydown={(e) => onDestinationKey(e, option.id)}
+        >
+          <span class="decks-anki-dest-radio" aria-hidden="true"></span>
+          <span class="decks-anki-dest-text">
+            <span class="decks-anki-dest-label">{option.label}</span>
+            <span class="decks-anki-dest-desc">{option.desc}</span>
+          </span>
+        </div>
+      {/each}
+    </div>
+
     <div class="decks-sr-migration-settings" bind:this={settingsContainer}></div>
+    <p class="decks-anki-history-note">{t.historyEitherWay}</p>
 
     {#if scanned}
       <p class="decks-sr-migration-scan">
@@ -296,6 +348,56 @@
     color: var(--text-muted);
     font-size: var(--font-ui-smaller);
     margin-top: 6px;
+  }
+  .decks-anki-dest {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .decks-anki-dest-heading {
+    font-weight: 600;
+  }
+  .decks-anki-dest-option {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border-radius: var(--radius-m);
+    border: 1px solid var(--background-modifier-border);
+    cursor: pointer;
+  }
+  .decks-anki-dest-option:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 1px;
+  }
+  .decks-anki-dest-on {
+    border-color: var(--interactive-accent);
+    background: color-mix(in srgb, var(--interactive-accent, #8a5cf5) 12%, transparent);
+  }
+  .decks-anki-dest-radio {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    border-radius: 50%;
+    border: 1.5px solid var(--text-faint);
+  }
+  .decks-anki-dest-on .decks-anki-dest-radio {
+    border: 5px solid var(--interactive-accent, #8a5cf5);
+  }
+  .decks-anki-dest-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .decks-anki-dest-label {
+    font-weight: 600;
+  }
+  .decks-anki-dest-desc,
+  .decks-anki-history-note {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
   }
   .decks-sr-migration-scan,
   .decks-sr-migration-done {

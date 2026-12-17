@@ -6,7 +6,7 @@ import { toArrayBuffer, transferOf } from "../utils/bytes";
 import { BaseDatabaseService } from "./BaseDatabaseService";
 import type { QueryConfig } from "./BaseDatabaseService";
 import { materialiseChangedAnything } from "@decks/core";
-import type { DpkgImportResult, MaterialiseAllResult, SqlJsValue, SyncData, SyncResult } from "@decks/core";
+import type { DpkgImportResult, HistoryLink, MaterialiseAllResult, OwnPackageInput, SqlJsValue, SyncData, SyncResult } from "@decks/core";
 import type { DatabaseWorkerMessage } from "../workers/worker-entry";
 import { ProgressTracker } from "../utils/progress";
 import { getEmbeddedAssets } from "./embedded-assets";
@@ -461,6 +461,29 @@ export class WorkerDatabaseService extends BaseDatabaseService {
     })) as DpkgImportResult;
     // No sync op carries an import, so it is on disk before anything else can happen.
     await this.save();
+    return result;
+  }
+
+  async storeOwnPackage(input: OwnPackageInput): Promise<DpkgImportResult> {
+    const result = (await this.sendMessage("storeOwnPackage", {
+      input,
+      now: new Date().toISOString(),
+    })) as DpkgImportResult;
+    // No sync op carries the package, so it is on disk before anything else can happen.
+    await this.save();
+    return result;
+  }
+
+  protected async finishLibraryCopyRows(
+    packageId: string,
+    links: HistoryLink[],
+    now: string
+  ): Promise<{ moved: number; removed: boolean }> {
+    const result = (await this.sendMessage("finishLibraryCopy", { packageId, links, now })) as {
+      moved: number;
+      removed: boolean;
+    };
+    this.markDirty(true);
     return result;
   }
 

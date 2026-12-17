@@ -62,6 +62,7 @@ import {
 } from "@decks/core";
 
 import DeckListPanel from "./DeckListPanel.svelte";
+import { LibraryCopyModal } from "./directory/LibraryCopyModal";
 import { mount, unmount } from "svelte";
 import { ProgressTracker } from "@/utils/progress";
 import { openDeckSourceFile } from "@/utils/deck-source";
@@ -157,6 +158,12 @@ export class DecksView extends ItemView {
 
     this.progressTracker = progressTracker;
     this.painted = new Promise((resolve) => (this.markPainted = resolve));
+  }
+
+  private openLibraryCopy(packageId: string, title: string): void {
+    const service = this.hostScreens?.libraryCopy?.();
+    if (!service) return;
+    new LibraryCopyModal(this.app, service, packageId, title, () => this.refresh()).open();
   }
 
   private async togglePin(id: string): Promise<void> {
@@ -822,6 +829,7 @@ export class DecksView extends ItemView {
         onEditCustomDeck: (customDeck: CustomDeckGroup) => this.openEditCustomDeck(customDeck),
         onOpenSource: (deck: DeckWithProfile) =>
           openDeckSourceFile(this.app, deck.filepath).catch(console.error),
+        noteAi: () => this.hostScreens?.noteAi?.() ?? null,
         onExamDeck: (deck: DeckWithProfile) =>
           this.startExamForSelection({ ...deck, type: "file" }, deck.profile),
         onExamDeckGroup: (deckGroup: DeckGroup) =>
@@ -851,6 +859,9 @@ export class DecksView extends ItemView {
         collapsedDeckNodeIds: this.settings.ui.collapsedDeckNodeIds,
         onSetCollapsedIds: (ids: string[]) => this.setCollapsedIds(ids),
         onSelectNode: (node: TreeNode | null, exam: ExamNumbers | null) => this.onSelectNode(node, exam),
+        onCopyLibraryDeck: this.hostScreens?.libraryCopy
+          ? (packageId: string, title: string) => this.openLibraryCopy(packageId, title)
+          : undefined,
       },
     }) as DeckListPanelComponent;
 

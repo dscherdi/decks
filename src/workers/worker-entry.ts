@@ -35,12 +35,30 @@ import {
   materialiseDirectoryDecks,
   mergeDirectoryTables,
   remapCardIdsToDeckIndependent,
+  finishLibraryCopy,
   sha256Hex,
+  storeOwnPackage,
   unpackDpkg,
 } from "@decks/core";
-import type { DpkgImportResult, MaterialiseAllResult } from "@decks/core";
+import type { DpkgImportResult, HistoryLink, MaterialiseAllResult, OwnPackageInput } from "@decks/core";
 import { isSqliteFile, type PeerDirectoryMergeResult } from "../database/peer-directory";
 import { transferOf } from "../utils/bytes";
+
+function isOwnPackageRequest(data: object | undefined): data is { input: OwnPackageInput; now: string } {
+  return !!data && "input" in data && typeof data.input === "object" && "now" in data && typeof data.now === "string";
+}
+
+function isLibraryCopyRequest(data: object | undefined): data is { packageId: string; links: HistoryLink[]; now: string } {
+  return (
+    !!data &&
+    "packageId" in data &&
+    typeof data.packageId === "string" &&
+    "links" in data &&
+    Array.isArray(data.links) &&
+    "now" in data &&
+    typeof data.now === "string"
+  );
+}
 
 // Schema version at which card IDs became deck-independent. Upgrading from an
 // earlier version re-points review history to the new IDs before the rebuild.
@@ -413,6 +431,30 @@ class SimpleDatabaseWorker {
       return result;
     } catch (error) {
       this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /** Store a package the user's own import built, in one transaction. */
+  storeOwnPackage(input: OwnPackageInput, now: string): DpkgImportResult {
+    return this.inTransaction((db) => storeOwnPackage(db, input, now));
+  }
+
+  /** Move a copied library package's history onto its note cards and remove it, in one transaction. */
+  finishLibraryCopy(packageId: string, links: HistoryLink[], now: string): { moved: number; removed: boolean } {
+    return this.inTransaction((db) => finishLibraryCopy(db, packageId, links, now));
+  }
+
+  private inTransaction<T>(work: (db: Database) => T): T {
+    const db = this.db;
+    if (!db || !this.initialized) throw new Error("Database not initialized");
+    db.exec("BEGIN TRANSACTION");
+    try {
+      const result = work(db);
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
       throw error;
     }
   }
@@ -1124,6 +1166,14 @@ self.onmessage = async (event: MessageEvent<DatabaseWorkerMessage>) => {
         if (data && "bytes" in data && data.bytes instanceof Uint8Array && "now" in data && typeof data.now === "string") {
           result = await worker.importDirectoryPackage(data.bytes, data.now);
         }
+        break;
+
+      case "storeOwnPackage":
+        if (isOwnPackageRequest(data)) result = worker.storeOwnPackage(data.input, data.now);
+        break;
+
+      case "finishLibraryCopy":
+        if (isLibraryCopyRequest(data)) result = worker.finishLibraryCopy(data.packageId, data.links, data.now);
         break;
 
       case "materialiseDirectoryDecks":

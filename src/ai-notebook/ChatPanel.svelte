@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import {
+    readLabel,
     CHAT_SET_ID,
     I18n,
     formatPageList,
@@ -75,11 +76,11 @@
     );
   });
 
-  async function send(text = draft): Promise<void> {
+  async function send(text = draft, whole = false): Promise<void> {
     const question = text.trim();
     if (!question || nb.asking) return;
     if (text === draft) draft = "";
-    await nb.ask(question, { noTicked: t.noTicked, failed: g.chat.failed });
+    await nb.ask(question, { noTicked: t.noTicked, failed: g.chat.failed }, whole);
   }
 
   function noCards(): void {
@@ -149,7 +150,7 @@
               class="decks-nb-chip"
               type="button"
               disabled={nb.asking || !canAsk}
-              onclick={() => void send(t.suggestMiss)}>{t.suggestMiss}</button
+              onclick={() => void send(t.suggestMiss, true)}>{t.suggestMiss}</button
             >
             {#if explainTerm}
               {@const ask = I18n.format(t.suggestExplain, {
@@ -231,6 +232,9 @@
                 </span>
               {/if}
             </div>
+            {#if item.read}
+              <p class="decks-nb-meta decks-nb-read">{readLabel(item.read)}</p>
+            {/if}
             {#if item.cardRowId}
               <div class="decks-nb-receipt">
                 <span use:icon={"check"}></span>
@@ -350,6 +354,10 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+
+  .decks-nb-read {
+    margin: 6px 0 0;
   }
 
   .decks-nb-cites {

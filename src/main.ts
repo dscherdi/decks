@@ -147,6 +147,7 @@ import {
 } from "./components/ReleaseNotesView";
 import { shouldShowReleaseNotes } from "./utils/release-notes";
 import { AnkiImportController } from "./services/AnkiImportController";
+import { LibraryCopyService } from "./services/LibraryCopyService";
 import { TestDeckService } from "./services/TestDeckService";
 import { CustomDeckService } from "@decks/core";
 import type { ExamMissHooks } from "./components/exam/exam-miss-props";
@@ -635,6 +636,17 @@ export default class DecksPlugin extends Plugin {
             (cards) => this.openBatchRefactorModal(cards),
             {
               ankiImport: () => this.ankiImportController(),
+              libraryCopy: () =>
+                new LibraryCopyService(
+                  this.app,
+                  this.db,
+                  this.deckSynchronizer,
+                  this.settings,
+                  this.directoryService,
+                  this.logger,
+                  this.templateSyncService,
+                  () => this.saveSettings(),
+                ),
               directory: () => ({
                 app: this.app,
                 http: new ObsidianHttpClient(),
@@ -647,6 +659,14 @@ export default class DecksPlugin extends Plugin {
               aiHub: () => this.aiWorkbenchOptions(),
               aiSetup: () => this.aiSetupOptions(),
               aiNotebook: (key, nav) => this.notebookOptions(key, nav),
+              noteAi: () =>
+                this.settings.ai.enabled
+                  ? (path, action) =>
+                      this.openAiGeneratorModal(undefined, {
+                        note: path,
+                        ...(action === "ask" ? {} : { do: action }),
+                      })
+                  : null,
             },
             this.examMissHooks(),
             this.reviewRepairHooks(),
@@ -2048,6 +2068,8 @@ export default class DecksPlugin extends Plugin {
       onModelChange: (id: string) => void this.setAiModel(id),
       keepSourcePdf: (hash: string, bytes: ArrayBuffer) => this.aiSourcePdfs.keep(hash, bytes),
       readSourcePdf: (hash: string) => this.aiSourcePdfs.read(hash),
+      keepSourceImage: (hash: string, bytes: ArrayBuffer) => this.aiSourcePdfs.keepImage(hash, bytes),
+      readSourceImage: (hash: string) => this.aiSourcePdfs.readImage(hash),
       pdfPaneWidth: this.settings.ui.aiPdfPaneWidth,
       onPdfPaneWidth: (width: number) => {
         this.settings.ui.aiPdfPaneWidth = width;
@@ -2286,6 +2308,8 @@ export default class DecksPlugin extends Plugin {
       this.logger,
       this.templateSyncService,
       () => this.saveSettings(),
+      this.directoryService,
+      `decks-plugin/${this.manifest.version}`,
     );
   }
 
@@ -2448,7 +2472,12 @@ export default class DecksPlugin extends Plugin {
       if (sessions.length === 0) return;
       const keep = new Set(
         sessions
-          .flatMap((s) => [s.sourceHash, ...(s.notebook?.sources ?? []).map((source) => source.hash)])
+          .flatMap((s) => [
+            s.sourceHash,
+            ...(s.notebook?.sources ?? []).flatMap((source) =>
+              source.kind === "photos" ? source.selectedIds : [source.hash]
+            ),
+          ])
           .filter((h): h is string => Boolean(h))
       );
       await this.aiSourcePdfs.prune(keep);

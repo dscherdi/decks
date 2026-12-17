@@ -119,7 +119,12 @@
   async function start(): Promise<void> {
     try {
       if (sessionId) await nb.open(sessionId);
-      if (seed) await applySeed(seed);
+      // A note's own AI actions return to the notebook made over it.
+      const reused =
+        !sessionId && seed?.note && !seed.from && !seed.pdfPath
+          ? await nb.openNoteNotebook(seed.note)
+          : false;
+      if (seed) await applySeed(reused ? { ...seed, note: undefined } : seed);
     } catch (e) {
       console.warn("Decks: could not open the notebook", e);
     }

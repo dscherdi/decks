@@ -142,6 +142,9 @@ export interface AiGeneratorOptions {
   /** Copies of PDFs attached from outside the vault, by hash, so Resume can reopen them. */
   keepSourcePdf?: (hash: string, bytes: ArrayBuffer) => Promise<void>;
   readSourcePdf?: (hash: string) => Promise<ArrayBuffer | null>;
+  /** Copies of photos attached from outside the vault, by hash. */
+  keepSourceImage?: (hash: string, bytes: ArrayBuffer) => Promise<void>;
+  readSourceImage?: (hash: string) => Promise<RefactorImage | null>;
   /** The PDF pane's remembered width, and where a dragged width is kept. */
   pdfPaneWidth?: number;
   onPdfPaneWidth?: (width: number) => void;

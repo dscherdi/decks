@@ -60,7 +60,9 @@ import {
   directoryTemplateFromRow,
   type DirectoryDeckRecord,
   type DpkgImportResult,
+  type HistoryLink,
   type MaterialiseAllResult,
+  type OwnPackageInput,
 } from "@decks/core";
 import type {
   SqlJsValue,
@@ -480,6 +482,24 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     // Retires the package's own profiles.
     await this.materialiseDirectoryDecks();
     await this.save();
+  }
+
+  abstract storeOwnPackage(input: OwnPackageInput): Promise<DpkgImportResult>;
+  protected abstract finishLibraryCopyRows(
+    packageId: string,
+    links: HistoryLink[],
+    now: string
+  ): Promise<{ moved: number; removed: boolean }>;
+
+  async finishLibraryCopy(packageId: string, links: HistoryLink[]): Promise<number> {
+    const now = new Date().toISOString();
+    const result = await this.finishLibraryCopyRows(packageId, links, now);
+    // The removal goes first, so another device has dropped the library cards before their history moves.
+    if (result.removed) this.emitSyncOp({ o: "directory_deck_remove", p: { deckId: packageId, at: now } });
+    for (const op of historyRelinkOps(links, now)) this.emitSyncOp(op);
+    await this.materialiseDirectoryDecks();
+    await this.save();
+    return result.moved;
   }
 
   async setDirectoryProfileSettings(

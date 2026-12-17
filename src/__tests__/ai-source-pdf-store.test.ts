@@ -108,3 +108,33 @@ describe("kept copies of computer PDFs", () => {
     expect(await store.prune(new Set(), NOW)).toBe(0);
   });
 });
+
+describe("kept copies of computer photos", () => {
+  const jpeg = (text: string) => new TextEncoder().encode(`JFIF ${text}`).buffer;
+
+  it("keeps a photo as <hash>.jpg and reads it back as JPEG", async () => {
+    const mem = memoryAdapter();
+    const store = new AiSourcePdfStore(mem.adapter, DIR);
+    await store.keepImage("img_a_1", jpeg("board"));
+    expect(mem.files.has(`${DIR}/img_a_1.jpg`)).toBe(true);
+    const back = await store.readImage("img_a_1");
+    expect(back?.mimeType).toBe("image/jpeg");
+    expect(back?.dataBase64.length).toBeGreaterThan(0);
+    expect(await store.readImage("img_gone_2")).toBeNull();
+  });
+
+  it("prunes old photos no notebook uses, and spares the ones in use", async () => {
+    const mem = memoryAdapter();
+    const writer = new AiSourcePdfStore(mem.adapter, DIR);
+    await writer.keepImage("img_a_1", jpeg("used"));
+    await writer.keepImage("img_b_2", jpeg("stray"));
+    for (const name of ["img_a_1", "img_b_2"]) {
+      const f = mem.files.get(`${DIR}/${name}.jpg`);
+      if (f) f.mtime = NOW - PRUNE_AFTER_MS - 1;
+    }
+    const store = new AiSourcePdfStore(mem.adapter, DIR);
+    expect(await store.prune(new Set(["img_a_1"]), NOW)).toBe(1);
+    expect(mem.files.has(`${DIR}/img_a_1.jpg`)).toBe(true);
+    expect(mem.files.has(`${DIR}/img_b_2.jpg`)).toBe(false);
+  });
+});

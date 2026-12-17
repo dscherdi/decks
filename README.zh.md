@@ -77,7 +77,7 @@
 - **[模板](https://decksmd.app/docs/cards/templates/)**：为表格的每一行使用同一种卡片设计。
 - **[统计](https://decksmd.app/docs/organizing/statistics/)**：热力图、记忆率、预测、学习模拟等。
 - **[同步](https://decksmd.app/docs/sync/)**：通过 iCloud、Obsidian Sync、Dropbox 或 Syncthing 在多台设备上复习，复习历史会合并。
-- **[牌组目录](https://decksmd.app/decks)**：一键即可添加的现成牌组。
+- **[牌组库](https://decksmd.app/decks)**：一键即可添加的现成牌组。
 - **[AI 辅助](https://decksmd.app/docs/ai/)**（可选）：生成、改写和拆分卡片。
 
 ## 从 Anki 或 Spaced Repetition 迁移
@@ -88,7 +88,7 @@
 
 Decks 可以离线使用，不发送任何遥测数据。它只在以下功能中使用网络：
 
-- **牌组目录。** 下载牌组需要一个免费的 DecksMD 账号，并在网站上登录。插件会从 `decksmd.app` 获取牌组的详细信息和文件，并按内容哈希获取缺失的牌组图片。你仓库中的任何内容都不会被发送。[牌组目录条款](https://decksmd.app/legal/deck-directory)。
+- **牌组库。** 下载牌组需要一个免费的 DecksMD 账号，并在网站上登录。插件会从 `decksmd.app` 获取牌组的详细信息和文件，并按内容哈希获取缺失的牌组图片。你仓库中的任何内容都不会被发送。[牌组库条款](https://decksmd.app/legal/deck-directory)。
 - **AI 功能。** 在你添加 API 密钥或关联 DecksMD Pro（一项提供免费试用的付费订阅）之前处于关闭状态。使用你自己的密钥时，请求会直接发送到你选择的提供商；使用 Pro 时，请求会发送到 DecksMD 后端，打开设置时也会从该后端加载你的套餐和额度。每个请求只包含该功能所处理的内容，绝不包含你的整个仓库或复习历史。
 - **API 密钥** 保存在插件文件夹中的 `ai-keys.json` 里，而不是 `data.json` 中。同步整个仓库文件夹的服务（例如 iCloud Drive 或 Dropbox）也会复制该文件；如果你不希望这样，请在该服务中将其排除。
 - **手机应用链接。** Decks 标签页的页脚链接到 DecksMD 应用的页面。这段文字随插件内置：显示它时不会获取任何内容。

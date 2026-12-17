@@ -19,12 +19,14 @@ import {
   materialiseDirectoryDecks,
   mergeDirectoryTables,
   remapCardIdsToDeckIndependent,
+  finishLibraryCopy,
   sha256Hex,
+  storeOwnPackage,
   unpackDpkg,
   yieldToUI,
 } from "@decks/core";
 import { materialiseChangedAnything } from "@decks/core";
-import type { DpkgImportResult, MaterialiseAllResult } from "@decks/core";
+import type { DpkgImportResult, HistoryLink, MaterialiseAllResult, OwnPackageInput } from "@decks/core";
 
 // Schema version at which card IDs became deck-independent.
 const DECK_INDEPENDENT_ID_VERSION = 36;
@@ -1322,6 +1324,40 @@ export class MainDatabaseService extends BaseDatabaseService {
     }
     await this.save();
     return result;
+  }
+
+  async storeOwnPackage(input: OwnPackageInput): Promise<DpkgImportResult> {
+    const result = this.inTransaction((db) => storeOwnPackage(db, input, new Date().toISOString()));
+    await this.save();
+    return result;
+  }
+
+  protected finishLibraryCopyRows(
+    packageId: string,
+    links: HistoryLink[],
+    now: string
+  ): Promise<{ moved: number; removed: boolean }> {
+    try {
+      const result = this.inTransaction((db) => finishLibraryCopy(db, packageId, links, now));
+      this.markDirty(true);
+      return Promise.resolve(result);
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  private inTransaction<T>(work: (db: Database) => T): T {
+    const db = this.db;
+    if (!db) throw new Error("Database not initialized");
+    db.exec("BEGIN TRANSACTION");
+    try {
+      const result = work(db);
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   materialiseDirectoryDecks(): Promise<MaterialiseAllResult> {

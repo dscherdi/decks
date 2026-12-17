@@ -24,7 +24,9 @@
     directoryPackageRefOfNode,
     scopeOfTreeNode,
     directoryPackageLabel,
+    directoryPackageSource,
     directoryRecordRef,
+    isOwnDirectoryPackage,
     packageExamDeckId,
     examNumbersFor,
     examTargets,
@@ -101,6 +103,10 @@
   export let onEditCustomDeck: (customDeck: CustomDeckGroup) => void;
   export let onOpenSource: ((deck: DeckWithProfile) => void) | undefined =
     undefined;
+  /** A note deck's AI actions, read when its menu opens, so a change to the AI setting shows at once. */
+  export let noteAi:
+    | (() => ((path: string, action: "cards" | "gaps" | "ask") => void) | null)
+    | undefined = undefined;
 
   // Exam entry points: shown only where exam questions are enabled — per row
   // via item.profile for file decks and groups, via the vault-level flag for
@@ -182,6 +188,8 @@
   export let selectable = false;
   export let selectedNodeId: string | null = null;
   export let onSelectNode: (node: TreeNode | null, exam: ExamNumbers | null) => void = () => {};
+  // Copies the user's own library package to notes; absent where the library is unavailable.
+  export let onCopyLibraryDeck: ((packageId: string, title: string) => void) | undefined = undefined;
 
   export function setSelection(canSelect: boolean, id: string | null): void {
     selectable = canSelect;
@@ -640,11 +648,27 @@
           : node.customDeck.flashcardIds.length
       );
     }
+    const packageRef = directoryPackageRefOfNode(node);
+    if (packageRef) return sourceOf(directoryDeckId(packageRef));
     if (node.fileDeck) {
       const total = getDeckStats(node.fileDeck.id).totalCount;
-      return total > 0 ? cardsLabel(total) : "";
+      const cards = total > 0 ? cardsLabel(total) : "";
+      // A package of one deck is that deck's row, so the row says where it came from.
+      const single = isDirectoryDeckPath(node.fileDeck.filepath) && directoryDeckKeyFromPath(node.fileDeck.filepath) === "";
+      const source = single ? sourceOf(directoryPackageIdFromPath(node.fileDeck.filepath) ?? "") : "";
+      return [cards, source].filter((part) => part.length > 0).join(" · ");
     }
     return "";
+  }
+
+  // Where an installed package came from: decksmd.app, an Anki import, or nothing to say.
+  function sourceOf(packageId: string): string {
+    const record = directoryRecords.find((candidate) => candidate.id === packageId);
+    return record ? directoryPackageSource(record) : "";
+  }
+
+  function ownPackage(packageId: string): DirectoryDeckRecord | undefined {
+    return directoryRecords.find((candidate) => candidate.id === packageId && isOwnDirectoryPackage(candidate));
   }
 
   function rowTitle(node: TreeNode): string {
@@ -992,11 +1016,23 @@
     // A directory deck has no note to open and is not the user's to re-export.
     const fromDirectory = isDirectoryDeckPath(deck.filepath);
     if (onOpenSource && !fromDirectory) dropdown.appendChild(openSourceOption);
+    const openNoteAi = noteAi?.();
+    if (openNoteAi && !fromDirectory && /\.(md|markdown)$/i.test(deck.filepath)) {
+      const nb = t.modals.aiGenerator.notebook;
+      const path = deck.filepath;
+      dropdown.appendChild(buildDropdownOption(nb.entryMakeCards, () => openNoteAi(path, "cards")));
+      dropdown.appendChild(buildDropdownOption(nb.entryFillGaps, () => openNoteAi(path, "gaps")));
+      dropdown.appendChild(buildDropdownOption(nb.entryAsk, () => openNoteAi(path, "ask")));
+    }
     if (!fromDirectory) dropdown.appendChild(exportOption);
     dropdown.appendChild(configOption);
     dropdown.appendChild(resetOption);
     // A deck of a larger package is removed with its package, from the package's folder.
     if (fromDirectory && directoryDeckKeyFromPath(deck.filepath) === "") {
+      const packageId = directoryPackageIdFromPath(deck.filepath) ?? deck.id;
+      if (onCopyLibraryDeck && ownPackage(packageId)) {
+        dropdown.appendChild(buildDropdownOption(t.directory.copyToNotes, () => onCopyLibraryDeck?.(packageId, deck.name)));
+      }
       const removeOption = activeDocument.createElement("div");
       removeOption.className = "decks-dropdown-option decks-dropdown-option-danger";
       removeOption.textContent = t.directory.removeAction;
@@ -1421,6 +1457,11 @@
         const examGroup = examProfile ? { ...group, profile: examProfile } : group;
         dropdown.appendChild(buildDropdownOption(t.exam.startExam, () => onExamDeckGroup?.(examGroup)));
       }
+      if (onCopyLibraryDeck && ownPackage(directoryDeckId(packageRef))) {
+        dropdown.appendChild(
+          buildDropdownOption(t.directory.copyToNotes, () => onCopyLibraryDeck?.(directoryDeckId(packageRef), node.name)),
+        );
+      }
       const removeOption = buildDropdownOption(t.directory.removeAction, () =>
         confirmRemoveDirectoryPackage(directoryDeckId(packageRef), node.name),
       );
@@ -1476,7 +1517,8 @@
   function confirmRemoveDirectoryPackage(packageId: string, title: string) {
     new ConfirmModal(app, {
       title: t.directory.removeTitle,
-      message: I18n.format(t.directory.removeMessage, { title }),
+      // An own package exists nowhere else, so it can't be added back.
+      message: I18n.format(ownPackage(packageId) ? t.directory.removeOwnMessage : t.directory.removeMessage, { title }),
       confirmText: t.directory.removeButton,
       isDanger: true,
       onConfirm: () => {

@@ -77,7 +77,7 @@ Más en la [guía de inicio rápido](https://decksmd.app/docs/getting-started/qu
 - **[Plantillas](https://decksmd.app/docs/cards/templates/)**: un solo diseño de tarjeta para cada fila de una tabla.
 - **[Estadísticas](https://decksmd.app/docs/organizing/statistics/)**: mapa de calor, retención, previsión, simulación de estudio y más.
 - **[Sincronización](https://decksmd.app/docs/sync/)**: repasa en varios dispositivos a través de iCloud, Obsidian Sync, Dropbox o Syncthing, y el historial se fusiona.
-- **[Directorio de mazos](https://decksmd.app/decks)**: mazos ya hechos que añades con un clic.
+- **[Biblioteca de mazos](https://decksmd.app/decks)**: mazos ya hechos que añades con un clic.
 - **[Asistencia con IA](https://decksmd.app/docs/ai/)** (opcional): genera, reescribe y divide tarjetas.
 
 ## Migrar desde Anki o Spaced Repetition
@@ -88,7 +88,7 @@ Importa un `.apkg` de Anki con su multimedia y su historial de repasos, o migra 
 
 Decks funciona sin conexión y no envía telemetría. Solo usa la red para estas funciones:
 
-- **Directorio de mazos.** Para descargar un mazo necesitas una cuenta gratuita de DecksMD, con la sesión iniciada en el sitio web. El plugin obtiene los detalles y el archivo del mazo de `decksmd.app`, y una imagen de mazo que falte mediante el hash de su contenido. No se envía nada de tu vault. [Términos del directorio de mazos](https://decksmd.app/legal/deck-directory).
+- **Biblioteca de mazos.** Para descargar un mazo necesitas una cuenta gratuita de DecksMD, con la sesión iniciada en el sitio web. El plugin obtiene los detalles y el archivo del mazo de `decksmd.app`, y una imagen de mazo que falte mediante el hash de su contenido. No se envía nada de tu vault. [Términos de la biblioteca de mazos](https://decksmd.app/legal/deck-directory).
 - **Funciones de IA.** Desactivadas hasta que añadas una clave de API o vincules DecksMD Pro, una suscripción de pago con prueba gratuita. Con tu propia clave, las peticiones van directamente al proveedor que elijas; con Pro, al backend de DecksMD, que carga tu plan y tu cuota cuando abres los ajustes. Una petición lleva solo aquello con lo que trabaja esa función, nunca todo tu vault ni tu historial de repasos.
 - **Las claves de API** se guardan en `ai-keys.json` en la carpeta del plugin, no en `data.json`. Un servicio que sincroniza toda la carpeta del vault, como iCloud Drive o Dropbox, también copia ese archivo; exclúyelo allí si no quieres que lo haga.
 - **Enlace a la app del móvil.** El pie de la pestaña Decks enlaza a la página de la app DecksMD. Es texto incluido en el plugin: no se descarga nada para mostrarlo.

@@ -1,5 +1,9 @@
 import type { App } from "obsidian";
 import {
+  CHAT_SOURCE_CHARS,
+  mapReading,
+  type ChatRead,
+  type ReadingUnit,
   AiError,
   EXAMS_PROFILE_ID,
   I18n,
@@ -149,6 +153,8 @@ export class NotebookController {
       app,
       keepSourcePdf: svc.keepSourcePdf,
       readSourcePdf: svc.readSourcePdf,
+      keepSourceImage: svc.keepSourceImage,
+      readSourceImage: svc.readSourceImage,
       ownerDocument,
     });
   }
@@ -277,6 +283,12 @@ export class NotebookController {
 
   // --- Opening ------------------------------------------------------------
 
+  /** Opens the newest notebook made over this note alone, if there is one. */
+  async openNoteNotebook(path: string): Promise<boolean> {
+    const id = await AiSession.newestForNote(this.db, path);
+    return id ? this.open(id) : false;
+  }
+
   async open(id: string): Promise<boolean> {
     const ok = await this.session.restore(this.db, id);
     if (!ok) return false;
@@ -373,10 +385,10 @@ export class NotebookController {
     }
   }
 
-  async addImages(paths: string[], label: string): Promise<void> {
-    if (paths.length === 0) return;
+  async addImages(paths: string[], label: string, files: File[] = []): Promise<void> {
+    if (paths.length + files.length === 0) return;
     await this.add(
-      await this.store.addImages(paths, label, new Date().toISOString())
+      await this.store.addImages(paths, label, new Date().toISOString(), files)
     );
   }
 
@@ -938,6 +950,29 @@ export class NotebookController {
     return parts.join("\n\n");
   }
 
+  /** What chat sends: the ticked sources whole, or a map and the parts the question needs when they are long. */
+  private async chatReading(
+    question: string,
+    whole: boolean
+  ): Promise<{ source: string; read: ChatRead | null }> {
+    const units: ReadingUnit[] = [];
+    for (const source of this.ticked) {
+      units.push(...(await this.store.readingUnits(source, this.readFor(source))));
+    }
+    const total = units.reduce((n, u) => n + u.text.length, 0);
+    if (total <= CHAT_SOURCE_CHARS) return { source: await this.chatSource(), read: null };
+    return mapReading(question, units, { cited: this.lastCited(), whole });
+  }
+
+  /** The pages the last answer cited, so a follow-up reads them again. */
+  private lastCited(): Array<{ sourceKey: string; n: number }> {
+    const last = [...this.session.blocks].reverse().find((b) => b.kind === "answer");
+    if (!last || last.kind !== "answer") return [];
+    return this.ticked
+      .filter((s) => s.kind === "pdf")
+      .flatMap((s) => last.pages.map((n) => ({ sourceKey: s.key, n })));
+  }
+
   private knownFronts(): string[] {
     const keys = new Set(this.ticked.map((s) => s.key));
     const fromHere = this.session.rows
@@ -959,9 +994,11 @@ export class NotebookController {
     );
   }
 
+  /** `whole` questions (what did I miss) read a long source's map rather than a few of its parts. */
   async ask(
     question: string,
-    strings: { noTicked: string; failed: string }
+    strings: { noTicked: string; failed: string },
+    whole = false
   ): Promise<void> {
     const asked = question.trim();
     const ask = this.svc.ask;
@@ -970,8 +1007,11 @@ export class NotebookController {
     this.asking = true;
     this.session.beginQuestion(asked);
     try {
-      const source = await this.chatSource();
-      if (!source.trim()) {
+      const { source, read } = await this.chatReading(asked, whole);
+      const images = this.ticked.flatMap((s) =>
+        s.kind === "photos" ? this.store.imagesOf(s) : []
+      );
+      if (!source.trim() && images.length === 0) {
         this.chatError = strings.noTicked;
         return;
       }
@@ -985,8 +1025,9 @@ export class NotebookController {
             .map((r) => r.term)
         ),
         history: this.session.chatHistory(),
+        images,
       });
-      this.session.addAnswer(answer.text, answer.pages, answer.gaps);
+      this.session.addAnswer(answer.text, answer.pages, answer.gaps, undefined, read);
       await this.persistNow();
     } catch (e) {
       this.chatError =

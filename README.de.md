@@ -77,7 +77,7 @@ Mehr dazu in der [Schnellstart-Anleitung](https://decksmd.app/docs/getting-start
 - **[Vorlagen](https://decksmd.app/docs/cards/templates/)**: ein Kartendesign für jede Zeile einer Tabelle.
 - **[Statistiken](https://decksmd.app/docs/organizing/statistics/)**: Heatmap, Retention, Vorschau, Lernsimulation und mehr.
 - **[Synchronisierung](https://decksmd.app/docs/sync/)**: Wiederhole auf mehreren Geräten über iCloud, Obsidian Sync, Dropbox oder Syncthing, und der Verlauf wird zusammengeführt.
-- **[Stapelverzeichnis](https://decksmd.app/decks)**: fertige Stapel, die du mit einem Klick hinzufügst.
+- **[Stapelbibliothek](https://decksmd.app/decks)**: fertige Stapel, die du mit einem Klick hinzufügst.
 - **[KI-Unterstützung](https://decksmd.app/docs/ai/)** (optional): Karten generieren, überarbeiten und aufteilen.
 
 ## Umstieg von Anki oder Spaced Repetition
@@ -88,7 +88,7 @@ Importiere eine Anki-`.apkg` mit ihren Medien und ihrem Wiederholungsverlauf, od
 
 Decks funktioniert offline und sendet keine Telemetrie. Das Netzwerk nutzt es nur für diese Funktionen:
 
-- **Stapelverzeichnis.** Zum Herunterladen eines Stapels brauchst du ein kostenloses DecksMD-Konto, mit dem du auf der Website angemeldet bist. Das Plugin ruft die Angaben und die Datei des Stapels von `decksmd.app` ab, und ein fehlendes Stapelbild über seinen Inhalts-Hash. Aus deinem Vault wird nichts gesendet. [Nutzungsbedingungen des Stapelverzeichnisses](https://decksmd.app/legal/deck-directory).
+- **Stapelbibliothek.** Zum Herunterladen eines Stapels brauchst du ein kostenloses DecksMD-Konto, mit dem du auf der Website angemeldet bist. Das Plugin ruft die Angaben und die Datei des Stapels von `decksmd.app` ab, und ein fehlendes Stapelbild über seinen Inhalts-Hash. Aus deinem Vault wird nichts gesendet. [Nutzungsbedingungen der Stapelbibliothek](https://decksmd.app/legal/deck-directory).
 - **KI-Funktionen.** Deaktiviert, bis du einen API-Schlüssel hinzufügst oder DecksMD Pro verknüpfst, ein kostenpflichtiges Abonnement mit kostenloser Testphase. Mit deinem eigenen Schlüssel gehen Anfragen direkt an den Anbieter deiner Wahl; mit Pro an das DecksMD-Backend, das deinen Tarif und dein Kontingent lädt, wenn du die Einstellungen öffnest. Eine Anfrage enthält nur das, woran die jeweilige Funktion arbeitet, nie deinen ganzen Vault oder deinen Wiederholungsverlauf.
 - **API-Schlüssel** liegen in `ai-keys.json` im Plugin-Ordner, nicht in `data.json`. Ein Dienst, der den ganzen Vault-Ordner synchronisiert, etwa iCloud Drive oder Dropbox, kopiert auch diese Datei; schließe sie dort aus, wenn du das nicht möchtest.
 - **Link zur Handy-App.** Die Fußzeile des Decks-Tabs verlinkt auf die Seite der DecksMD-App. Es ist mitgelieferter Text: Um ihn anzuzeigen, wird nichts abgerufen.

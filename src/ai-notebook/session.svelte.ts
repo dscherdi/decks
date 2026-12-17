@@ -2,6 +2,7 @@ import type {
   AiNotebook,
   AiSessionTurn,
   AiTurnAction,
+  ChatRead,
   ChatTurn,
   AiSourceKind,
   CardOrigin,
@@ -27,6 +28,7 @@ import {
   notebookSources,
   primarySourceColumns,
   pruneBlocks,
+  sourceKeyFor,
   supersededIds,
   threadFromTurns,
   turnsFromThread,
@@ -287,13 +289,22 @@ export class AiSession {
     text: string,
     pages: number[],
     gaps: Array<{ term: string; page: number | null }>,
-    action?: AiTurnAction
+    action?: AiTurnAction,
+    read?: ChatRead | null
   ): string {
     const id = `blk-${this.blockCounter++}`;
     this.saidAt.set(id, new Date().toISOString());
     this.blocks = [
       ...this.blocks,
-      { kind: "answer", id, text, pages, gaps, ...(action ? { action } : {}) },
+      {
+        kind: "answer",
+        id,
+        text,
+        pages,
+        gaps,
+        ...(action ? { action } : {}),
+        ...(read ? { read } : {}),
+      },
     ];
     return id;
   }
@@ -774,6 +785,22 @@ export class AiSession {
   ): Promise<string | null> {
     const sessions = await db.getAiSessions(false);
     return sessions.find((s) => s.sourceRef === ref)?.id ?? null;
+  }
+
+  /** The newest notebook made over this note alone, so the note's AI actions return to it. */
+  static async newestForNote(
+    db: IDatabaseService,
+    path: string
+  ): Promise<string | null> {
+    const key = sourceKeyFor("note", path, null);
+    const sessions = await db.getAiSessions(false);
+    return (
+      sessions.find((s) => {
+        const sources = s.notebook?.sources;
+        if (sources) return sources.length === 1 && sources[0].key === key;
+        return s.sourceKind === "note" && s.sourceRef === path;
+      })?.id ?? null
+    );
   }
 
   /** The newest session over this document, however it was named when attached. */
