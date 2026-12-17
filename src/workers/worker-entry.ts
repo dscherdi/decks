@@ -507,7 +507,7 @@ class SimpleDatabaseWorker {
       this.mergeAppendOnly(remoteDb, "exam_answers");
       // AI workbench: a pile started on one device is triaged on another.
       // Sessions are plain newer-wins; staged cards need one extra rule.
-      this.mergeByModified(remoteDb, "ai_sessions");
+      this.mergeByModified(remoteDb, "ai_sessions", true);
       this.mergeStagedCards(remoteDb);
       // The ledger is a cache of what a source contains, so either device's copy
       // is equally right and first writer wins.
@@ -634,7 +634,7 @@ class SimpleDatabaseWorker {
     }
   }
 
-  private mergeByModified(remoteDb: Database, table: string): void {
+  private mergeByModified(remoteDb: Database, table: string, keepLocalColumns = false): void {
     if (!this.db) return;
     try {
       const result = remoteDb.exec(`SELECT * FROM ${table}`);
@@ -645,7 +645,9 @@ class SimpleDatabaseWorker {
       const placeholders = columns.map(() => "?").join(",");
       const columnList = columns.join(",");
       const stmt = this.db.prepare(
-        `INSERT OR REPLACE INTO ${table} (${columnList}) VALUES (${placeholders})`
+        keepLocalColumns
+          ? upsertKeepingLocalColumns(table, columns)
+          : `INSERT OR REPLACE INTO ${table} (${columnList}) VALUES (${placeholders})`
       );
       const local = rowLookup(this.db, `SELECT modified FROM ${table} WHERE id = ?`);
       try {
@@ -674,11 +676,7 @@ class SimpleDatabaseWorker {
       const modIndex = columns.indexOf("modified");
       const idIndex = columns.indexOf("id");
       const statusIndex = columns.indexOf("status");
-      const placeholders = columns.map(() => "?").join(",");
-      const columnList = columns.join(",");
-      const stmt = this.db.prepare(
-        `INSERT OR REPLACE INTO ai_staged_cards (${columnList}) VALUES (${placeholders})`
-      );
+      const stmt = this.db.prepare(upsertKeepingLocalColumns("ai_staged_cards", columns));
       const local = rowLookup(this.db, "SELECT modified, status FROM ai_staged_cards WHERE id = ?");
       try {
         for (const row of result[0].values) {
@@ -1172,3 +1170,14 @@ self.onmessage = async (event: MessageEvent<DatabaseWorkerMessage>) => {
     self.postMessage(response);
   }
 };
+
+/** An upsert by id that writes only the other copy's columns, so a column an older build lacks keeps its local value. */
+function upsertKeepingLocalColumns(table: string, columns: readonly string[]): string {
+  const placeholders = columns.map(() => "?").join(",");
+  const updates = columns
+    .filter((c) => c !== "id")
+    .map((c) => `${c} = excluded.${c}`)
+    .join(", ");
+  return `INSERT INTO ${table} (${columns.join(",")}) VALUES (${placeholders})
+    ON CONFLICT(id) DO UPDATE SET ${updates}`;
+}

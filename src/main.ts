@@ -96,8 +96,7 @@ import { BackupService } from "./services/BackupService";
 import { StatisticsService } from "@decks/core";
 import { FlashcardWriter, type FlashcardEdits } from "./services/FlashcardWriter";
 import { FlashcardEditModalWrapper } from "./components/FlashcardEditModalWrapper";
-import { stagedCardsFromSnapshot } from "./services/ai-session-rows";
-import { AiChatService, AiConceptService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, missesSessionPrompt, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GeneratedCardType, buildConceptRows, generateDeckId, hubTotals, I18n, localRowId, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
+import { AiChatService, AiConceptService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GeneratedCardType, buildConceptRows, generateDeckId, hubTotals, I18n, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
 import { AiKeyStore } from "./services/AiKeyStore";
 import { DecksProAuth } from "./services/DecksProAuth";
 import { ObsidianHttpClient } from "./services/ObsidianHttpClient";
@@ -118,10 +117,6 @@ import type {
   TriageAction,
 } from "./components/ai-workbench-types";
 import { buildModelOptions, type OwnKeyProvider } from "./utils/ai-model-options";
-import type {
-  AiSessionRestore,
-  AiSessionSnapshot,
-} from "./components/ai-generator-types";
 import { AiGeneratorController } from "./services/AiGeneratorController";
 import { PdfOcrCache } from "@decks/core";
 import { ObsidianFileStore } from "./services/ObsidianFileStore";
@@ -129,11 +124,9 @@ import { buildSectionContent, hashPdf, loadPdf, renderPageImage } from "./utils/
 import { buildAiConfig, isAiReady } from "./services/ai-config";
 import { FlashcardComposer } from "./services/FlashcardComposer";
 import { AiBatchRefactorModalWrapper } from "./components/AiBatchRefactorModalWrapper";
-import type { AiGeneratorOptions, AiSessionSeed } from "./components/ai-generator-types";
-import {
-  AiGeneratorView,
-  VIEW_TYPE_AI_GENERATOR,
-} from "./components/AiGeneratorView";
+import type { AiGeneratorOptions } from "./components/ai-generator-types";
+import type { NotebookSeed } from "./ai-notebook/seed";
+import type { NotebookScreenOptions } from "./ai-notebook/mount";
 import type { GeneratorSaveRequest } from "./components/generator-save";
 import type { Flashcard } from "./database/types";
 import { Logger, formatTime } from "./utils/logging";
@@ -144,7 +137,8 @@ import { type DecksSettings, DEFAULT_SETTINGS } from "./settings";
 import { DecksSettingTab } from "./components/settings/SettingsTab";
 
 import { DecksView, handOverToDashboard, openDashboard } from "./components/DecksView";
-import { RETIRED_VIEWS, RetiredView } from "./dashboard/retired-view";
+import { RETIRED_VIEWS, RetiredView, VIEW_TYPE_AI_GENERATOR } from "./dashboard/retired-view";
+import type { DashboardRoute } from "./dashboard/route";
 import type { AiSetupOptions } from "./dashboard/types";
 import { ReleaseNotesModal } from "./components/ReleaseNotesModal";
 import {
@@ -261,7 +255,8 @@ export default class DecksPlugin extends Plugin {
   // during typing) into one trailing-edge sync per deck after the user pauses.
   private pendingDeckSyncs = new Map<string, number>();
   /** Options for the generator leaf being opened; the view takes them in setState. */
-  private pendingGeneratorOptions: AiGeneratorOptions | null = null;
+  /** What the next new notebook opens with; taken when its screen mounts. */
+  private pendingNotebookSeed: NotebookSeed | null = null;
   private aiStatusEl: HTMLElement | null = null;
   private aiStatusTimer: number | null = null;
   private static readonly FILE_MODIFY_DEBOUNCE_MS = 3000;
@@ -651,6 +646,7 @@ export default class DecksPlugin extends Plugin {
               }),
               aiHub: () => this.aiWorkbenchOptions(),
               aiSetup: () => this.aiSetupOptions(),
+              aiNotebook: (key, nav) => this.notebookOptions(key, nav),
             },
             this.examMissHooks(),
             this.reviewRepairHooks(),
@@ -671,19 +667,11 @@ export default class DecksPlugin extends Plugin {
       this.aiStatusEl.hide();
       this.aiStatusEl.onClickEvent(() => void this.openAiWorkbench());
 
-      // Register the AI generator tab view
+      // The generator tab earlier versions opened becomes its notebook in the Decks tab.
       this.registerView(
         VIEW_TYPE_AI_GENERATOR,
         (leaf) =>
-          new AiGeneratorView(
-            leaf,
-            () => {
-              const pending = this.pendingGeneratorOptions;
-              this.pendingGeneratorOptions = null;
-              return pending;
-            },
-            (sessionId) => this.buildAiGeneratorOptions(sessionId ?? undefined),
-          ),
+          new RetiredView(leaf, VIEW_TYPE_AI_GENERATOR, { screen: "ai" }, (from, route) => handOverToDashboard(this.app, from, route), notebookRouteOf)
       );
 
       // Register the release notes tab view
@@ -751,7 +739,19 @@ export default class DecksPlugin extends Plugin {
             );
             return;
           }
-          if (!(file instanceof TFile) || file.extension !== "md") return;
+          if (!(file instanceof TFile)) return;
+          if (this.settings.ai.enabled && (file.extension === "md" || file.extension === "pdf")) {
+            const nb = I18n.t.modals.aiGenerator.notebook;
+            const from: NotebookSeed = file.extension === "pdf" ? { pdfPath: file.path } : { note: file.path };
+            menu.addItem((item) =>
+              item.setTitle(nb.entryMakeCards).setIcon("sparkles").onClick(() => this.openAiGeneratorModal(undefined, { ...from, do: "cards" }))
+            );
+            menu.addItem((item) =>
+              item.setTitle(nb.entryFillGaps).setIcon("lightbulb").onClick(() => this.openAiGeneratorModal(undefined, { ...from, do: "gaps" }))
+            );
+            menu.addItem((item) => item.setTitle(nb.entryAsk).setIcon("message-square").onClick(() => this.openAiGeneratorModal(undefined, from)));
+          }
+          if (file.extension !== "md") return;
           menu.addItem((item) =>
             item
               .setTitle(I18n.t.directory.exportMenu)
@@ -760,6 +760,47 @@ export default class DecksPlugin extends Plugin {
           );
         })
       );
+
+      // A selection in a note becomes a notebook making cards from just that passage.
+      this.registerEvent(
+        this.app.workspace.on("editor-menu", (menu, editor, view) => {
+          const selection = editor.getSelection().trim();
+          const path = view.file?.path;
+          if (!this.settings.ai.enabled || !selection || !path) return;
+          menu.addItem((item) =>
+            item
+              .setTitle(I18n.t.modals.aiGenerator.notebook.entrySelection)
+              .setIcon("sparkles")
+              .onClick(() => this.openAiGeneratorModal(undefined, { note: path, do: "passage", passage: selection }))
+          );
+        })
+      );
+
+      this.addCommand({
+        id: "make-cards-from-note",
+        name: I18n.t.modals.aiGenerator.notebook.commandNoteCards,
+        checkCallback: (checking) => {
+          const file = this.app.workspace.getActiveFile();
+          if (!this.settings.ai.enabled || !file || (file.extension !== "md" && file.extension !== "pdf")) return false;
+          if (!checking) {
+            const from: NotebookSeed = file.extension === "pdf" ? { pdfPath: file.path } : { note: file.path };
+            this.openAiGeneratorModal(undefined, { ...from, do: "cards" });
+          }
+          return true;
+        },
+      });
+
+      this.addCommand({
+        id: "make-cards-from-selection",
+        name: I18n.t.modals.aiGenerator.notebook.entrySelection,
+        editorCheckCallback: (checking, editor, view) => {
+          const selection = editor.getSelection().trim();
+          const path = view.file?.path;
+          if (!this.settings.ai.enabled || !selection || !path) return false;
+          if (!checking) this.openAiGeneratorModal(undefined, { note: path, do: "passage", passage: selection });
+          return true;
+        },
+      });
 
       // Add command to open the AI workbench hub
       this.addCommand({
@@ -775,7 +816,7 @@ export default class DecksPlugin extends Plugin {
         id: "open-ai-generator",
         name: I18n.t.commands.openAiGenerator,
         callback: () => {
-          this.openAiGeneratorModal();
+          void this.openAiWorkbench();
         },
       });
 
@@ -1850,21 +1891,29 @@ export default class DecksPlugin extends Plugin {
     );
   }
 
-  openAiGeneratorModal(
-    sessionId?: string,
-    seed?: AiSessionSeed,
-    focus?: { rowId: string },
-  ): void {
-    this.pendingGeneratorOptions = this.buildAiGeneratorOptions(sessionId, seed, focus);
-    this.showAiGeneratorLeaf(sessionId);
+  /** Opens a notebook in the Decks tab: a stored one by id, or a new one with what it should start from. */
+  openAiGeneratorModal(sessionId?: string, seed?: NotebookSeed): void {
+    this.pendingNotebookSeed = seed ?? null;
+    void openDashboard(this.app, { screen: "ai", key: sessionId ?? `${NEW_NOTEBOOK_PREFIX}${Date.now().toString(36)}` });
   }
 
-  /** The generator leaf, when it is showing this stored session. */
-  private generatorShowing(sessionId: string): AiGeneratorView | null {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_AI_GENERATOR)) {
-      if (leaf.view instanceof AiGeneratorView && leaf.view.showsSession(sessionId)) return leaf.view;
-    }
-    return null;
+  /** What a notebook screen needs, built when the Decks tab draws it. */
+  private notebookOptions(key: string, nav: { back: () => void; stored: (id: string) => void }): NotebookScreenOptions {
+    const sessionId = key.startsWith(NEW_NOTEBOOK_PREFIX) ? null : key;
+    const seed = this.pendingNotebookSeed;
+    this.pendingNotebookSeed = null;
+    return {
+      app: this.app,
+      db: this.db,
+      svc: this.buildAiGeneratorOptions(),
+      sessionId,
+      seed,
+      onBack: nav.back,
+      onStored: (id) => {
+        nav.stored(id);
+        this.scheduleAiStatus();
+      },
+    };
   }
 
   /**
@@ -1873,18 +1922,10 @@ export default class DecksPlugin extends Plugin {
    * if it is still waiting.
    */
   private async triageAiCard(card: AiStagedCard, action: TriageAction): Promise<void> {
-    const view = this.generatorShowing(card.sessionId);
-    const rowId = localRowId(card.sessionId, card.id);
     if (action === "fix") {
-      if (view) {
-        view.focusRow(rowId);
-        void this.app.workspace.revealLeaf(view.leaf);
-      } else {
-        this.openAiGeneratorModal(card.sessionId, undefined, { rowId });
-      }
+      this.openAiGeneratorModal(card.sessionId);
       return;
     }
-    if (view && (await view.applyTriage(rowId, action).catch(() => false))) return;
     const current = (await this.db.getAiStagedCards(card.sessionId)).find((c) => c.id === card.id);
     if (!current || current.rubricVerdict !== "flagged") return;
     if (current.status !== "proposed" && current.status !== "kept") return;
@@ -1930,29 +1971,12 @@ export default class DecksPlugin extends Plugin {
 
   /** Resume the session with a round for its uncovered concepts written, not sent. */
   private openGapSession(gap: AiWorkbenchGap): void {
-    const terms = gap.concepts.map((c) => `${c.term} (p. ${c.page})`).join(", ");
-    this.openAiGeneratorModal(gap.sessionId, {
-      prompt: I18n.format(I18n.t.modals.aiGenerator.coverage.conceptPrompt, { terms }),
-    });
+    this.openAiGeneratorModal(gap.sessionId, { do: "gaps" });
   }
 
-  /** What a generator leaf needs to run. Also used when the workspace restores a
-   *  leaf, so a session tab reopens after a restart instead of coming back blank. */
-  private buildAiGeneratorOptions(
-    sessionId?: string,
-    seed?: AiSessionSeed,
-    focus?: { rowId: string },
-  ): AiGeneratorOptions {
+  /** The AI services a notebook runs on. */
+  private buildAiGeneratorOptions(): AiGeneratorOptions {
     return {
-      seed,
-      focus,
-      // Loaded on mount rather than passed in: the PDF must be re-read, from the vault
-      // or from its kept copy, before its chapters mean anything.
-      restoreSession: sessionId
-        ? () => this.loadAiSessionForResume(sessionId)
-        : undefined,
-      persistSession: (snapshot: AiSessionSnapshot) =>
-        this.persistAiSession(snapshot),
       generate: ({ model, ...rest }, handlers, signal) =>
         this.aiGeneratorController.generateStream(
           { ...rest, modelOverride: model },
@@ -2076,35 +2100,6 @@ export default class DecksPlugin extends Plugin {
           this.db.updateProfile(id, { examSettings }),
       },
     };
-  }
-
-  private showAiGeneratorLeaf(sessionId?: string): void {
-    // Always a leaf: a session is a place you return to, and a modal cannot be
-    // reopened with the workspace or dragged into a split.
-    const { workspace } = this.app;
-    const existing = workspace.getLeavesOfType(VIEW_TYPE_AI_GENERATOR);
-    // Resuming a different session reuses the leaf rather than stacking tabs;
-    // one workbench session at a time matches the hub it came from.
-    const leaf = existing.length > 0 ? existing[0] : workspace.getLeaf("tab");
-    // The label goes in with the state, so the tab reads right on first paint.
-    void (sessionId ? this.db.getAiSession(sessionId).catch(() => null) : Promise.resolve(null))
-      .then((session) => {
-        const label = session ? sourceDisplayName(session.sourceRef) : null;
-        return leaf.setViewState({
-          type: VIEW_TYPE_AI_GENERATOR,
-          active: true,
-          state: sessionId ? (label ? { sessionId, label } : { sessionId }) : {},
-        });
-      })
-      .then(() => {
-        // setState normally takes the pending options; this covers a leaf that was not asked.
-        const view = leaf.view;
-        const pending = this.pendingGeneratorOptions;
-        this.pendingGeneratorOptions = null;
-        if (pending && view instanceof AiGeneratorView) view.setOptions(pending);
-        void workspace.revealLeaf(leaf);
-      })
-      .catch(console.error);
   }
 
   openSrMigrationModal(): void {
@@ -2321,6 +2316,7 @@ export default class DecksPlugin extends Plugin {
       load: () => this.loadAiWorkbench(),
       onOpenSession: (id) => this.openAiGeneratorModal(id),
       onNewSession: () => this.openAiGeneratorModal(),
+      onNewNotebook: (seed) => this.openAiGeneratorModal(undefined, seed),
       // Archiving must not float the session back to the top of the hub, so the touch is suppressed.
       setArchived: (id, archived) => this.db.updateAiSession(id, { archived }, { touch: false }),
       triage: (card, action) => this.triageAiCard(card, action),
@@ -2329,62 +2325,6 @@ export default class DecksPlugin extends Plugin {
     };
   }
 
-
-  // Write the kept generated cards to disk, then register/sync the deck so the
-  // new cards appear. Returns a result the modal surfaces to the user.
-  /** Reconcile a generator pile into the database. The session is created on
-   *  the first write, so opening the generator alone leaves nothing behind. */
-  private async persistAiSession(
-    snapshot: AiSessionSnapshot,
-  ): Promise<string | null> {
-    if (snapshot.rows.length === 0 && !snapshot.sessionId) return null;
-
-    let id = snapshot.sessionId;
-    const deckId = snapshot.destinationPath ? generateDeckId(snapshot.destinationPath) : null;
-    if (id) {
-      // The source follows the PDF in use; a view without its PDF never erases the one stored.
-      const source =
-        snapshot.sourceKind === "pdf" && snapshot.sourceHash
-          ? {
-              sourceKind: snapshot.sourceKind,
-              sourceRef: snapshot.sourceRef,
-              sourceHash: snapshot.sourceHash,
-              selectedIds: snapshot.selectedIds,
-            }
-          : {};
-      await this.db.updateAiSession(id, {
-        ...source,
-        model: snapshot.model,
-        turns: snapshot.turns,
-        // Only once the session has saved somewhere; an unsaved one keeps what it had.
-        deckId: deckId ?? undefined,
-        profileId: snapshot.profileId ?? undefined,
-      });
-    } else {
-      id = await this.db.createAiSession({
-        sourceKind: snapshot.sourceKind,
-        sourceRef: snapshot.sourceRef,
-        sourceHash: snapshot.sourceHash,
-        selectedIds: snapshot.selectedIds,
-        deckId,
-        profileId: snapshot.profileId,
-        model: snapshot.model,
-        spendCents: 0,
-        turns: snapshot.turns,
-        archived: false,
-      });
-    }
-
-    // An upsert, so re-writing the whole pile is idempotent and a row's latest
-    // state always wins over what was stored a moment ago.
-    await this.db.createAiStagedCards(stagedCardsFromSnapshot(snapshot, id));
-    // Taken off the pile by Clear or Undo; left as kept they would still count.
-    for (const dropped of snapshot.droppedIds) {
-      await this.db.updateAiStagedCard(`${id}:${dropped}`, { status: "discarded" });
-    }
-    this.scheduleAiStatus();
-    return id;
-  }
 
   /**
    * What an attempt could already draw from a destination note. Counted through
@@ -2433,9 +2373,10 @@ export default class DecksPlugin extends Plugin {
       onSessionFromMisses: ({ pages, sourceRef, sourceHash }) => {
         void this.missedConcepts(sourceHash, pages).then((concepts) =>
           this.openAiGeneratorModal(undefined, {
-            prompt: missesSessionPrompt(pages, concepts),
             pdfPath: sourceRef || undefined,
             pages,
+            terms: concepts.map((c) => `${c.term} (p. ${c.page})`),
+            do: "misses",
           }),
         );
       },
@@ -2505,7 +2446,11 @@ export default class DecksPlugin extends Plugin {
       const sessions = await this.db.getAiSessions(true);
       // An empty list is more likely a database that did not load than one with no sessions.
       if (sessions.length === 0) return;
-      const keep = new Set(sessions.map((s) => s.sourceHash).filter((h): h is string => Boolean(h)));
+      const keep = new Set(
+        sessions
+          .flatMap((s) => [s.sourceHash, ...(s.notebook?.sources ?? []).map((source) => source.hash)])
+          .filter((h): h is string => Boolean(h))
+      );
       await this.aiSourcePdfs.prune(keep);
     } catch (error) {
       this.logger.debug("pruning kept AI source PDFs failed", error);
@@ -2519,20 +2464,6 @@ export default class DecksPlugin extends Plugin {
   }
 
 
-  /** A session and its pile, for Resume. Discarded cards come back too — a
-   *  dropped card is still evidence of what the model proposed. */
-  private async loadAiSessionForResume(
-    id: string,
-  ): Promise<AiSessionRestore | null> {
-    const session = await this.db.getAiSession(id);
-    if (!session) return null;
-    const cards = await this.db.getAiStagedCards(id);
-    const deck = session.deckId ? await this.db.getDeckById(session.deckId) : null;
-    const destinationPath =
-      deck && this.app.vault.getAbstractFileByPath(deck.filepath) ? deck.filepath : null;
-    return { session, cards, destinationPath };
-  }
-
   /** Everything the workbench hub shows, in four indexed queries. */
   private async loadAiWorkbench(): Promise<AiWorkbenchData> {
     const since = new Date(Date.now() - 7 * 86400_000).toISOString();
@@ -2542,10 +2473,6 @@ export default class DecksPlugin extends Plugin {
       this.db.getFlaggedAiStagedCards(),
       this.db.getAiOutcome(since),
     ]);
-    const open = this.app.workspace
-      .getLeavesOfType(VIEW_TYPE_AI_GENERATOR)
-      .map((leaf) => leaf.view.getState() as { sessionId?: unknown })
-      .find((state) => typeof state.sessionId === "string");
     const provider = this.settings.ai.provider;
     const options = this.settings.ai.enabled ? buildModelOptions(provider, this.aiDefaultModel()) : [];
     return {
@@ -2553,7 +2480,7 @@ export default class DecksPlugin extends Plugin {
       counts,
       flagged,
       outcome,
-      activeSessionId: typeof open?.sessionId === "string" ? open.sessionId : null,
+      activeSessionId: null,
       gap: await this.lastSessionGap(sessions).catch(() => null),
       model: options.length > 1 ? { options, selected: this.aiDefaultModel() } : null,
     };
@@ -3190,4 +3117,13 @@ export default class DecksPlugin extends Plugin {
       },
     }).open();
   }
+}
+
+/** Route keys for a notebook not stored yet; anything else is a session id. */
+const NEW_NOTEBOOK_PREFIX = "new:";
+
+/** The notebook a generator tab from an earlier version showed, as a Decks tab route. */
+function notebookRouteOf(state: unknown): DashboardRoute {
+  const id: unknown = typeof state === "object" && state !== null ? Reflect.get(state, "sessionId") : undefined;
+  return typeof id === "string" && id ? { screen: "ai", key: id } : { screen: "ai" };
 }

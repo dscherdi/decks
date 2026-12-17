@@ -30,7 +30,7 @@ import type { ConceptCard, RubricCode, SessionCounts } from "@decks/core";
 import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
 import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
-import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed } from "@decks/core";
+import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed, parseNotebook } from "@decks/core";
 import { FSRS6_WEIGHTS_VERSION, liveSetDeletedAt, normalizeProfile, profileParsingChanged } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
 import {
@@ -3731,6 +3731,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       touchedAt: row[11] as string,
       created: row[12] as string,
       modified: row[13] as string,
+      notebook: parseNotebook(row[14]),
     };
   }
 
@@ -3760,6 +3761,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       dedupHash: row[19] as string | null,
       created: row[20] as string,
       modified: row[21] as string,
+      sourceKey: (row[22] as string | null | undefined) ?? null,
     };
   }
 
@@ -3819,6 +3821,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
         | "spendCents"
         | "turns"
         | "archived"
+        | "notebook"
       >
     >,
     options: { touch?: boolean } = {}
@@ -3846,6 +3849,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     if (patch.spendCents !== undefined) put("spend_cents", patch.spendCents);
     if (patch.turns !== undefined) put("turns", JSON.stringify(patch.turns));
     if (patch.archived !== undefined) put("archived", patch.archived ? 1 : 0);
+    if (patch.notebook !== undefined) put("notebook", patch.notebook ? JSON.stringify(patch.notebook) : null);
     if (sets.length === 0) return;
 
     const now = this.getCurrentTimestamp();
@@ -4127,7 +4131,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     studyOnly = false,
   ): Promise<ConceptCard[]> {
     const params: (string | number)[] = [sourceHash];
-    let where = "s.source_hash = ? AND c.status NOT IN ('discarded', 'superseded')";
+    let where = "COALESCE(c.source_key, s.source_hash) = ? AND c.status NOT IN ('discarded', 'superseded')";
     if (studyOnly) where += " AND c.card_type <> 'mcq'";
     if (excludeSessionId) {
       where += " AND c.session_id <> ?";
@@ -4186,7 +4190,11 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     if (cardIds.length === 0) return out;
     const placeholders = cardIds.map(() => "?").join(",");
     const rows = (await this.querySql(
-      `SELECT c.dedup_hash, c.source_page, s.source_hash, s.source_ref
+      `SELECT c.dedup_hash, c.source_page,
+              CASE WHEN c.source_key IS NULL THEN s.source_hash
+                   WHEN c.source_key LIKE 'note:%' OR c.source_key LIKE 'photos:%' THEN NULL
+                   ELSE c.source_key END,
+              CASE WHEN c.source_key LIKE 'note:%' THEN substr(c.source_key, 6) ELSE s.source_ref END
          FROM ai_staged_cards c
          JOIN ai_sessions s ON s.id = c.session_id
         WHERE c.dedup_hash IN (${placeholders})

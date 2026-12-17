@@ -2,6 +2,9 @@ import { ItemView, type WorkspaceLeaf } from "obsidian";
 import { I18n } from "@decks/core";
 import { HOME_ROUTE, type DashboardRoute } from "./route";
 
+/** The generator tab earlier versions opened beside the Decks tab; its notebook now opens inside it. */
+export const VIEW_TYPE_AI_GENERATOR = "ai-generator-view";
+
 /** Tab kinds earlier versions opened, and the Decks tab screen each now is. */
 export const RETIRED_VIEWS: ReadonlyArray<{ type: string; route: DashboardRoute }> = [
   { type: "flashcard-review-view", route: HOME_ROUTE },
@@ -15,10 +18,17 @@ export class RetiredView extends ItemView {
   constructor(
     leaf: WorkspaceLeaf,
     private readonly viewType: string,
-    private readonly route: DashboardRoute,
-    private readonly handOver: (leaf: WorkspaceLeaf, route: DashboardRoute) => Promise<void>
+    private route: DashboardRoute,
+    private readonly handOver: (leaf: WorkspaceLeaf, route: DashboardRoute) => Promise<void>,
+    /** Reads the place the old tab showed out of its saved state, when it had one. */
+    private readonly routeFor?: (state: unknown) => DashboardRoute
   ) {
     super(leaf);
+  }
+
+  async setState(state: unknown, result: Parameters<ItemView["setState"]>[1]): Promise<void> {
+    if (this.routeFor) this.route = this.routeFor(state);
+    await super.setState(state, result);
   }
 
   getViewType(): string {

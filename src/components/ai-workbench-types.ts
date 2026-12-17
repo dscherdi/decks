@@ -1,4 +1,5 @@
 import type { AiModelOption, AiSession, AiStagedCard, SessionCounts } from "@decks/core";
+import type { NotebookSeed } from "../ai-notebook/seed";
 
 /** Everything the hub needs, loaded by the plugin and handed over whole. */
 export interface AiWorkbenchData {
@@ -28,6 +29,8 @@ export interface AiWorkbenchOptions {
   load: () => Promise<AiWorkbenchData>;
   onOpenSession: (id: string) => void;
   onNewSession: () => void;
+  /** A new notebook started from the home's tiles. */
+  onNewNotebook: (seed: NotebookSeed) => void;
   setArchived: (id: string, archived: boolean) => Promise<void>;
   triage: (card: AiStagedCard, action: TriageAction) => Promise<void>;
   onGenerateGap: (gap: AiWorkbenchGap) => void;

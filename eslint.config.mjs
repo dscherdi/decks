@@ -118,6 +118,19 @@ export default [
     },
   },
 
+  // Svelte runes modules: the compiler provides the runes as globals.
+  {
+    files: ["**/*.svelte.ts"],
+    languageOptions: {
+      globals: {
+        $state: "readonly",
+        $derived: "readonly",
+        $effect: "readonly",
+        $props: "readonly",
+      },
+    },
+  },
+
   // Svelte configuration
   {
     files: ["**/*.svelte"],

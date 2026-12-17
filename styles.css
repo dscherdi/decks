@@ -2825,3 +2825,401 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
 .decks-modal-mobile .decks-lightbox-tools {
   min-height: 64px;
 }
+
+/* --- AI notebook: panels on the tab's ground, icon plates, tiles, chips and the floating prompt box --- */
+
+.decks-nb {
+  --decks-nb-gap: 12px;
+  --decks-nb-radius: 14px;
+  --decks-nb-prompt-radius: 24px;
+  --decks-nb-sheet-radius: 22px;
+  --decks-nb-ring: 0 0 0 1px var(--background-modifier-border);
+  --decks-nb-float: 0 0 0 1px var(--background-modifier-border), 0 8px 24px -12px rgba(0, 0, 0, 0.35);
+  --decks-nb-accent-bg: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+  --decks-nb-warn: var(--text-warning, var(--color-orange));
+  --decks-nb-warn-bg: color-mix(in srgb, var(--color-orange) 14%, transparent);
+  --decks-nb-good: var(--color-green);
+  --decks-nb-good-bg: color-mix(in srgb, var(--color-green) 14%, transparent);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+}
+
+.decks-nb *,
+.decks-nb *::before,
+.decks-nb *::after {
+  box-sizing: border-box;
+}
+
+.decks-nb-meta {
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.decks-nb-ov {
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.decks-nb-panel {
+  background: var(--background-primary);
+  border-radius: var(--decks-nb-radius);
+  box-shadow: var(--decks-nb-ring);
+}
+
+.decks-nb-plate {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: var(--decks-nb-accent-bg);
+  color: var(--text-accent);
+}
+
+.decks-nb-plate-muted {
+  background: var(--background-secondary);
+  color: var(--text-muted);
+}
+
+.decks-nb .decks-nb-round {
+  min-width: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.decks-nb .decks-nb-round-accent {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.decks-nb .decks-nb-round:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.decks-nb .decks-nb-chip {
+  min-height: 30px;
+  height: auto;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  text-align: start;
+  white-space: normal;
+}
+
+.decks-nb .decks-nb-chip-on {
+  background: var(--decks-nb-accent-bg);
+  border-color: transparent;
+  color: var(--text-accent);
+}
+
+.decks-nb .decks-nb-chip-fill {
+  background: var(--background-secondary);
+  border-color: transparent;
+}
+
+.decks-nb .decks-nb-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.decks-nb-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  font-weight: 500;
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.decks-nb-tag-warn {
+  background: var(--decks-nb-warn-bg);
+  color: var(--decks-nb-warn);
+}
+
+.decks-nb-tag-good {
+  background: var(--decks-nb-good-bg);
+  color: var(--decks-nb-good);
+}
+
+.decks-nb-cite {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--decks-nb-accent-bg);
+  color: var(--text-accent);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.decks-nb .decks-nb-btn {
+  min-height: 34px;
+  height: auto;
+  padding: 0 14px;
+  border-radius: var(--radius-m);
+  border: 0;
+  background: var(--interactive-normal);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.decks-nb .decks-nb-btn-primary {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.decks-nb .decks-nb-btn-small {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: var(--font-ui-small);
+}
+
+.decks-nb .decks-nb-btn-text {
+  background: transparent;
+  color: var(--text-accent);
+  padding: 0 4px;
+}
+
+.decks-nb .decks-nb-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.decks-nb-seg {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--background-modifier-hover);
+}
+
+.decks-nb .decks-nb-seg button {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  height: auto;
+  font-size: var(--font-ui-small);
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 6px 4px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.decks-nb .decks-nb-seg button[aria-selected="true"],
+.decks-nb .decks-nb-seg button[aria-pressed="true"] {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: var(--decks-nb-ring);
+}
+
+.decks-nb .decks-nb-check {
+  min-width: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.5px solid var(--text-faint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-accent);
+  padding: 0;
+  cursor: pointer;
+}
+
+.decks-nb .decks-nb-check-on {
+  border-color: transparent;
+  background: var(--decks-nb-accent-bg);
+}
+
+.decks-nb-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--background-modifier-hover);
+  overflow: hidden;
+}
+
+.decks-nb-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--interactive-accent);
+}
+
+.decks-nb-field {
+  width: 100%;
+  border-radius: var(--radius-m);
+}
+
+.decks-nb-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: var(--background-modifier-cover);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 8px;
+}
+
+.decks-nb-wide .decks-nb-scrim {
+  align-items: center;
+}
+
+.decks-nb-sheet {
+  width: 100%;
+  max-width: 540px;
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  background: var(--background-primary);
+  border-radius: var(--decks-nb-sheet-radius);
+  box-shadow: var(--decks-nb-float);
+  padding: 10px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.decks-nb-grab {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--background-modifier-border);
+  margin: 0 auto;
+  flex: none;
+}
+
+.decks-nb-sheet-title {
+  margin: 0;
+  font-size: var(--font-ui-large);
+  font-weight: 600;
+}
+
+.decks-nb-label {
+  font-size: var(--font-ui-small);
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+  display: block;
+}
+
+.decks-nb .decks-nb-chiprow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.decks-nb .decks-nb-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  height: auto;
+  color: var(--text-accent);
+  font-size: var(--font-ui-small);
+  font-weight: 500;
+  padding: 4px 0;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.decks-nb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.decks-nb-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.decks-nb-plate .decks-nb-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.decks-nb-spin svg {
+  animation: decks-nb-spin 1s linear infinite;
+}
+
+@keyframes decks-nb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.decks-nb-pulse {
+  animation: decks-nb-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes decks-nb-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.decks-nb-md > :first-child {
+  margin-top: 0;
+}
+
+.decks-nb-md > :last-child {
+  margin-bottom: 0;
+}

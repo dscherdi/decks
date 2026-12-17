@@ -3,6 +3,7 @@ import type { AnkiImportController } from "../services/AnkiImportController";
 import type { AiWorkbenchOptions } from "../components/ai-workbench-types";
 import type { DirectoryScreenOptions } from "./tool-screens";
 import type { OwnKeyProvider } from "../utils/ai-model-options";
+import type { NotebookScreenOptions } from "../ai-notebook/mount";
 
 /** The screens the header's tabs open. */
 export type DashboardTab = "decks" | "statistics" | "cards" | "ai";
@@ -13,6 +14,8 @@ export interface HostScreens {
   directory: () => DirectoryScreenOptions;
   aiHub: () => AiWorkbenchOptions;
   aiSetup: () => AiSetupOptions;
+  /** A notebook by id, or "new" for one the plugin is about to seed. */
+  aiNotebook: (key: string, nav: { back: () => void; stored: (id: string) => void }) => NotebookScreenOptions;
 }
 
 /** What the AI tab's setup screen asks of the plugin while AI is off or missing its key. */

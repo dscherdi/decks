@@ -96,6 +96,8 @@ export class DecksView extends ItemView {
   private detailPane: DeckDetailExports | null = null;
   private screenComponent: ReturnType<typeof mount> | null = null;
   private screenShown: DashboardScreen | null = null;
+  /** The notebook the AI screen shows, or null for its home. */
+  private aiKeyShown: string | null = null;
   private pendingCardsFilter: FilterDefinition | null = null;
   private pendingCardsEdit: EditTarget | null = null;
   private pendingProfiles: { tab: "settings" | "assignments"; profileId?: string } | null = null;
@@ -296,12 +298,13 @@ export class DecksView extends ItemView {
     this.shell.decks.toggleClass("decks-dash-hidden", !onDecks);
     this.shell.screen.toggleClass("decks-dash-hidden", onDecks);
     this.header?.setTab(tabOf(this.route.screen));
-    this.contentEl.toggleClass("decks-dash-study", STUDY_SCREENS.has(this.route.screen));
+    const inNotebook = this.route.screen === "ai" && Boolean(this.route.key);
+    this.contentEl.toggleClass("decks-dash-study", STUDY_SCREENS.has(this.route.screen) || inNotebook);
     if (onDecks) {
       this.decksKey = this.route.key ?? this.decksKey;
       this.unmountScreen();
       this.deckListPanelComponent?.setSelection?.(this.wide, this.route.key ?? null);
-    } else if (this.screenShown !== this.route.screen) {
+    } else if (this.screenShown !== this.route.screen || (this.route.screen === "ai" && this.aiKeyShown !== (this.route.key ?? null))) {
       this.mountScreen(this.shell.screen);
     }
     this.app.workspace.requestSaveLayout();
@@ -445,7 +448,19 @@ export class DecksView extends ItemView {
       }
       case "ai": {
         const host = this.hostScreens;
-        return host ? aiScreen(target, host.aiSetup(), host.aiHub) : null;
+        if (!host) return null;
+        const key = this.route.key ?? null;
+        this.aiKeyShown = key;
+        const notebook = key
+          ? host.aiNotebook(key, {
+              back: () => this.navigate({ screen: "ai" }),
+              stored: (id) => {
+                this.aiKeyShown = id;
+                this.setRouteKey(id);
+              },
+            })
+          : null;
+        return aiScreen(target, host.aiSetup(), host.aiHub, notebook);
       }
       case "export": {
         const pending = this.pendingExport;

@@ -3,7 +3,6 @@ import { mount, unmount } from "svelte";
 import {
   decksWithChangedParsing,
   inlineDelimitersFrom,
-  type AiStagedCard,
   type DeckWithProfile,
   type HttpClient,
   type TagScopeOptions,
@@ -22,11 +21,11 @@ import SrMigrationUI from "../components/migration/SrMigrationUI.svelte";
 import AnkiImportUI from "../components/migration/AnkiImportUI.svelte";
 import AnkiExportUI from "../components/export/AnkiExportUI.svelte";
 import DirectoryBrowser from "../components/directory/DirectoryBrowser.svelte";
-import AiWorkbenchHub from "../components/AiWorkbenchHub.svelte";
 import AiSetup from "./AiSetup.svelte";
+import { notebookHomeScreen, notebookScreen, type NotebookScreenOptions } from "../ai-notebook/mount";
 import type { AiSetupOptions } from "./types";
 import { exportDeckToAnki } from "../components/export/anki-export";
-import type { AiWorkbenchData, AiWorkbenchOptions, TriageAction } from "../components/ai-workbench-types";
+import type { AiWorkbenchOptions } from "../components/ai-workbench-types";
 
 /** A screen of the Decks tab that is not about studying: drawn into the tab, taken down when left. */
 export interface ToolScreen {
@@ -191,68 +190,19 @@ export function directoryScreen(target: HTMLElement, o: DirectoryScreenOptions):
   };
 }
 
-type HubComponent = Mounted & { setData?(data: AiWorkbenchData): void };
-
-/** The AI workbench hub: sessions, flagged cards and gaps, re-read whenever the tab comes back. */
-export function aiHubScreen(target: HTMLElement, options: AiWorkbenchOptions): ToolScreen {
-  let component: HubComponent | null = null;
-  let closed = false;
-  target.addClass("decks-aiw-container");
-  const draw = (data: AiWorkbenchData): void => {
-    // Updated in place, so an open triage queue does not collapse on every action.
-    if (component?.setData) {
-      component.setData(data);
-      return;
-    }
-    component = mount(AiWorkbenchHub, {
-      target,
-      props: {
-        sessions: data.sessions,
-        counts: data.counts,
-        flagged: data.flagged,
-        outcome: data.outcome,
-        activeSessionId: data.activeSessionId,
-        gap: data.gap,
-        modelOptions: data.model?.options ?? [],
-        model: data.model?.selected ?? "",
-        onOpenSession: options.onOpenSession,
-        onNewSession: options.onNewSession,
-        onTriage: (card: AiStagedCard, action: TriageAction) => {
-          void options.triage(card, action).then(refresh).catch(console.error);
-        },
-        onGenerateGap: options.onGenerateGap,
-        onSetModel: (id: string) => void options.setModel(id).catch(console.error),
-        onSetArchived: (id: string, archived: boolean) => {
-          void options.setArchived(id, archived).then(refresh).catch(console.error);
-        },
-      },
-    }) as HubComponent;
-  };
-  const refresh = async (): Promise<void> => {
-    const data = await options.load();
-    if (!closed) draw(data);
-  };
-  refresh().catch(console.error);
-  return {
-    refresh: () => void refresh().catch(console.error),
-    close() {
-      closed = true;
-      unmountQuietly(component);
-      component = null;
-      target.removeClass("decks-aiw-container");
-    },
-  };
-}
-
-/** The AI tab: the hub once AI is on with a key or Pro sign-in, the setup screen until then. */
-export function aiScreen(target: HTMLElement, setup: AiSetupOptions, hub: () => AiWorkbenchOptions): ToolScreen {
+export function aiScreen(
+  target: HTMLElement,
+  setup: AiSetupOptions,
+  hub: () => AiWorkbenchOptions,
+  notebook: NotebookScreenOptions | null = null
+): ToolScreen {
   let inner: ToolScreen | null = null;
-  let shown: "setup" | "hub" | null = null;
+  let shown: "setup" | "hub" | "notebook" | null = null;
   let closed = false;
   let token = 0;
   const show = async (): Promise<void> => {
     const mine = ++token;
-    const want = (await setup.isReady()) ? "hub" : "setup";
+    const want = (await setup.isReady()) ? (notebook ? "notebook" : "hub") : "setup";
     if (closed || mine !== token) return;
     if (want === shown) {
       inner?.refresh?.();
@@ -261,8 +211,12 @@ export function aiScreen(target: HTMLElement, setup: AiSetupOptions, hub: () => 
     inner?.close();
     target.empty();
     shown = want;
+    if (want === "notebook" && notebook) {
+      inner = notebookScreen(target, notebook);
+      return;
+    }
     if (want === "hub") {
-      inner = aiHubScreen(target, hub());
+      inner = notebookHomeScreen(target, hub());
       return;
     }
     const component = mount(AiSetup, { target, props: { options: setup } });
