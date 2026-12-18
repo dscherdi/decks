@@ -56,6 +56,12 @@ More in the [quick start guide](https://decksmd.app/docs/getting-started/quick-s
 </p>
 
 <p align="center">
+  <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/ai-notebook.png" alt="An AI notebook: ask about a PDF and make cards from it">
+  <br>
+  <em>An AI notebook: ask about a PDF and make cards from it</em>
+</p>
+
+<p align="center">
   <img src="https://raw.githubusercontent.com/dscherdi/decks/HEAD/screenshots/statistics.png" alt="Statistics">
   <br>
   <em>Statistics</em>
