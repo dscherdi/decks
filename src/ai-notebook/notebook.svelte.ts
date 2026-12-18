@@ -3,6 +3,7 @@ import {
   CHAT_SOURCE_CHARS,
   mapReading,
   type ChatRead,
+  type PdfOcrCache,
   type ReadingUnit,
   vectorFileId,
   pdfPageImager,
@@ -123,6 +124,21 @@ const EMPTY_COVERAGE: CoverageState = {
   error: null,
 };
 const OVERVIEW_CHARS = 24_000;
+
+/** Pages already transcribed, read from the cache; the rest are left untranscribed. */
+async function cachedPages(
+  cache: PdfOcrCache,
+  hash: string,
+  model: string,
+  pages: number[]
+): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  for (const p of pages) {
+    const text = await cache.get(hash, model, p);
+    if (text !== null) out.set(p, text);
+  }
+  return out;
+}
 
 /** An open notebook and everything that runs against it; the panels read and call this. */
 export class NotebookController {
@@ -267,7 +283,8 @@ export class NotebookController {
   /** How PDF pages become text: transcribed on the hosted provider, extracted elsewhere. */
   private readFor(
     source: AiNotebookSource,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    cachedOnly = false
   ): { mode: PdfParseMode; ocr: OcrRunner } {
     const mode: PdfParseMode =
       this.svc.aiProvider !== "decks-pro"
@@ -278,11 +295,13 @@ export class NotebookController {
     const doc = this.store.doc(source.key);
     const ocr: OcrRunner = (pages, onEach) => {
       const cache = this.svc.pdfOcr;
-      if (!cache || !doc || !source.hash)
+      const hash = source.hash;
+      if (!cache || !doc || !hash)
         return Promise.resolve(new Map<number, string>());
+      if (cachedOnly) return cachedPages(cache, hash, ocrSentinelForTier(this.model), pages);
       return cache.runOcr(
         doc,
-        source.hash,
+        hash,
         ocrSentinelForTier(this.model),
         pages,
         () => onEach?.(),
@@ -972,11 +991,12 @@ export class NotebookController {
 
   // --- Chat ---------------------------------------------------------------
 
-  private async chatSource(cap?: number): Promise<string> {
+  /** `cachedOnly` reads no page that still needs transcribing. */
+  private async chatSource(cap?: number, cachedOnly = false): Promise<string> {
     const parts: string[] = [];
     for (const source of this.ticked) {
       if (source.kind === "photos") continue;
-      const text = await this.store.text(source, this.readFor(source));
+      const text = await this.store.text(source, this.readFor(source, undefined, cachedOnly));
       if (!text.trim()) continue;
       parts.push(
         `## ${sourceTitle(source)}\n\n${cap ? text.slice(0, Math.floor(cap / this.ticked.length)) : text}`
@@ -1168,7 +1188,8 @@ export class NotebookController {
     if (this.overviewBusy || this.ticked.length === 0 || !ask) return;
     this.overviewBusy = true;
     try {
-      const source = await this.chatSource(OVERVIEW_CHARS);
+      // Written unasked, so it never starts a transcription.
+      const source = await this.chatSource(OVERVIEW_CHARS, true);
       if (!source.trim()) return;
       const { answer } = await ask({
         question: OVERVIEW_QUESTION,
