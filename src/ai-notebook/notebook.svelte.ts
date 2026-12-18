@@ -11,6 +11,7 @@ import {
   EXAMS_PROFILE_ID,
   I18n,
   OVERVIEW_QUESTION,
+  OVERVIEW_QUESTION_NO_CARDS,
   ThinkingBuffer,
   actionCardType,
   actionInstruction,
@@ -1191,10 +1192,11 @@ export class NotebookController {
       // Written unasked, so it never starts a transcription.
       const source = await this.chatSource(OVERVIEW_CHARS, true);
       if (!source.trim()) return;
+      const staged = this.knownFronts();
       const { answer } = await ask({
-        question: OVERVIEW_QUESTION,
+        question: staged.length > 0 ? OVERVIEW_QUESTION : OVERVIEW_QUESTION_NO_CARDS,
         source,
-        staged: this.knownFronts(),
+        staged,
         uncovered: [],
         history: [],
       });
