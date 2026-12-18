@@ -857,7 +857,7 @@ export default class DecksPlugin extends Plugin {
         })
       );
 
-      // Add command to open the AI workbench hub
+      // The ids predate notebooks and stay, so assigned hotkeys keep working.
       this.addCommand({
         id: "open-ai-workbench",
         name: I18n.t.commands.openAiWorkbench,
@@ -866,13 +866,10 @@ export default class DecksPlugin extends Plugin {
         },
       });
 
-      // Add command to open the AI flashcard generator
       this.addCommand({
         id: "open-ai-generator",
         name: I18n.t.commands.openAiGenerator,
-        callback: () => {
-          void this.openAiWorkbench();
-        },
+        callback: () => this.openAiGeneratorModal(),
       });
 
       // Insert an image-occlusion block at the cursor and open the studio.
