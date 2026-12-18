@@ -32,6 +32,15 @@ function memoryAdapter() {
       files.delete(p);
       return Promise.resolve();
     },
+    read: (p: string) => {
+      const f = files.get(p);
+      return f ? Promise.resolve(new TextDecoder().decode(f.data)) : Promise.reject(new Error("missing"));
+    },
+    write: (p: string, text: string) => {
+      writes++;
+      files.set(p, { data: new TextEncoder().encode(text).buffer, mtime: NOW });
+      return Promise.resolve();
+    },
   };
   return { adapter, files, writes: () => writes };
 }
@@ -136,5 +145,31 @@ describe("kept copies of computer photos", () => {
     expect(await store.prune(new Set(["img_a_1"]), NOW)).toBe(1);
     expect(mem.files.has(`${DIR}/img_a_1.jpg`)).toBe(true);
     expect(mem.files.has(`${DIR}/img_b_2.jpg`)).toBe(false);
+  });
+});
+
+describe("chat's vectors files", () => {
+  it("writes, lists, reads and removes them beside the copies", async () => {
+    const mem = memoryAdapter();
+    const { vectors } = new AiSourcePdfStore(mem.adapter, DIR);
+    expect(await vectors.list("abc.")).toEqual([]);
+    await vectors.write("abc.s1.vectors.json", '{"space":"s1"}');
+    await vectors.write("other.s1.vectors.json", "{}");
+    expect(await vectors.list("abc.")).toEqual(["abc.s1.vectors.json"]);
+    expect(await vectors.read("abc.s1.vectors.json")).toBe('{"space":"s1"}');
+    expect(await vectors.read("gone.s1.vectors.json")).toBeNull();
+    await vectors.remove("other.s1.vectors.json");
+    expect(mem.files.has(`${DIR}/other.s1.vectors.json`)).toBe(false);
+  });
+
+  it("prunes old ones whose source no notebook uses", async () => {
+    const mem = memoryAdapter();
+    const { vectors } = new AiSourcePdfStore(mem.adapter, DIR);
+    await vectors.write("used.s1.vectors.json", "{}");
+    await vectors.write("stray.s1.vectors.json", "{}");
+    for (const f of mem.files.values()) f.mtime = NOW - PRUNE_AFTER_MS - 1;
+    const store = new AiSourcePdfStore(mem.adapter, DIR);
+    expect(await store.prune(new Set(["used"]), NOW)).toBe(1);
+    expect([...mem.files.keys()]).toEqual([`${DIR}/used.s1.vectors.json`]);
   });
 });

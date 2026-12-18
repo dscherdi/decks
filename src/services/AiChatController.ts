@@ -1,4 +1,4 @@
-import type { AiChatService, ChatRequest, ChatResult } from "@decks/core";
+import type { AiChatService, ChatRequest, ChatResult, IndexedSource, ReadingIndex } from "@decks/core";
 import { DECKS_CHAT } from "@decks/core";
 import type { DecksSettings } from "../settings";
 import type { AiKeyStore } from "./AiKeyStore";
@@ -10,6 +10,7 @@ export class AiChatController {
     private readonly service: AiChatService,
     private readonly settings: DecksSettings,
     private readonly keyStore: AiKeyStore,
+    private readonly readingIndex?: ReadingIndex,
   ) {}
 
   async ask(req: ChatRequest, signal?: AbortSignal): Promise<ChatResult> {
@@ -21,5 +22,29 @@ export class AiChatController {
       { ...req, debug: this.settings.debug.enableLogging },
       signal,
     );
+  }
+
+  /** The question's vector and the sources' stored vectors, when Pro has embedded every part. */
+  async readingVectors(
+    question: string,
+    ids: readonly string[],
+  ): Promise<{ query: Int8Array; units: ReadonlyMap<string, Int8Array> } | undefined> {
+    if (!this.readingIndex || this.settings.ai.provider !== "decks-pro") return undefined;
+    const stored = await this.readingIndex.stored(ids).catch(() => null);
+    if (!stored) return undefined;
+    const config = await buildAiConfig(this.settings, this.keyStore).catch(() => null);
+    const query = config ? await this.readingIndex.query(config, question) : null;
+    return query && query.space === stored.space ? { query: query.vector, units: stored.units } : undefined;
+  }
+
+  /** Embed long sources' parts in the background; Pro only. */
+  async indexForChat(sources: readonly IndexedSource[], signal: AbortSignal): Promise<void> {
+    if (!this.readingIndex || this.settings.ai.provider !== "decks-pro") return;
+    const config = await buildAiConfig(this.settings, this.keyStore).catch(() => null);
+    if (!config) return;
+    for (const source of sources) {
+      if (signal.aborted) return;
+      await this.readingIndex.index(config, source, signal);
+    }
   }
 }

@@ -96,6 +96,7 @@ import { BackupService } from "./services/BackupService";
 import { StatisticsService } from "@decks/core";
 import { FlashcardWriter, type FlashcardEdits } from "./services/FlashcardWriter";
 import { FlashcardEditModalWrapper } from "./components/FlashcardEditModalWrapper";
+import { ReadingIndex, vectorFileId } from "@decks/core";
 import { AiChatService, AiConceptService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GeneratedCardType, buildConceptRows, generateDeckId, hubTotals, I18n, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
 import { AiKeyStore } from "./services/AiKeyStore";
 import { DecksProAuth } from "./services/DecksProAuth";
@@ -566,6 +567,7 @@ export default class DecksPlugin extends Plugin {
         new AiChatService(new ObsidianHttpClient(), this.logger),
         this.settings,
         this.aiKeyStore,
+        new ReadingIndex(new ObsidianHttpClient(), this.aiSourcePdfs.vectors, this.logger),
       );
       // PDF → OCR text cache for the generator's two-stage PDF pipeline. Folder
       // resolved on demand so a settings change takes effect without a restart.
@@ -2114,6 +2116,12 @@ export default class DecksPlugin extends Plugin {
       ask: this.settings.ai.enabled
         ? (req, signal) => this.aiChatController.ask(req, signal)
         : undefined,
+      readingVectors: this.settings.ai.enabled
+        ? (question, ids) => this.aiChatController.readingVectors(question, ids)
+        : undefined,
+      indexForChat: this.settings.ai.enabled
+        ? (sources, signal) => this.aiChatController.indexForChat(sources, signal)
+        : undefined,
       examPlanner: {
         mix: (filePath, typedGrading) => this.examMixFor(filePath, typedGrading),
         defaults: async (id) =>
@@ -2475,7 +2483,7 @@ export default class DecksPlugin extends Plugin {
           .flatMap((s) => [
             s.sourceHash,
             ...(s.notebook?.sources ?? []).flatMap((source) =>
-              source.kind === "photos" ? source.selectedIds : [source.hash]
+              source.kind === "photos" ? source.selectedIds : [source.hash, vectorFileId(source)]
             ),
           ])
           .filter((h): h is string => Boolean(h))
