@@ -82,9 +82,11 @@
   });
 
   // Pro embeds long sources in the background, so questions about them are read by meaning.
+  // Not before the first question: a scanned PDF is transcribed to be embedded.
   let indexedFor = "";
   $effect(() => {
     if (!canAsk || nb.ticked.length === 0) return;
+    if (!nb.chat.some((c) => c.kind === "question")) return;
     if (nb.ticked.some((s) => nb.store.get(s.key).status === "loading")) return;
     const key = nb.ticked.map((s) => `${s.key}:${s.selectedIds.join(",")}`).join("|");
     if (key === indexedFor) return;
