@@ -41,6 +41,8 @@ export function cardToRefactorFieldSet(card: Flashcard): RefactorFieldSet {
         type: "image-occlusion",
         listItem: extractImageOcclusionItem(card),
       };
+    case "image-occlusion-v2":
+      throw new Error("Mask occlusion cards have no text to rewrite");
   }
 }
 

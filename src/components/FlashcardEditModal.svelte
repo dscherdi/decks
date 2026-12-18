@@ -272,6 +272,7 @@
       case "cloze":
         return "Cloze";
       case "image-occlusion":
+      case "image-occlusion-v2":
         return "Image occlusion";
       case "spatial":
         return "Spatial";

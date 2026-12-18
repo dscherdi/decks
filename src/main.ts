@@ -1861,8 +1861,10 @@ export default class DecksPlugin extends Plugin {
     // Directory cards are review-only.
     const editable = cards.filter((card) => !isDirectoryDeckPath(card.sourceFile));
     if (editable.length < cards.length) new Notice(I18n.t.directory.readOnly);
+    // Mask occlusion cards have no text to rewrite.
+    cards = editable.filter((card) => card.type !== "image-occlusion-v2");
     // One rewrite per note: a reverse card is rewritten as its note's card.
-    cards = await repairTargets(this.db, editable);
+    cards = await repairTargets(this.db, cards);
     if (cards.length === 0) return;
     return new Promise((resolve) => {
       const wrapper = new AiBatchRefactorModalWrapper(
