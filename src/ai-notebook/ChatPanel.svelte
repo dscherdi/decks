@@ -5,11 +5,13 @@
     CHAT_SET_ID,
     I18n,
     formatPageList,
+    isDefaultChatAnswers,
     sourceTitle,
     type AiTurnAction,
     type ChatItem,
   } from "@decks/core";
   import type { NotebookController } from "./notebook.svelte";
+  import AnswersPanel from "./AnswersPanel.svelte";
   import { icon, markdownAction, type RenderMarkdown } from "./ui";
 
   interface Props {
@@ -27,6 +29,7 @@
   let draft = $state("");
   let box = $state<HTMLTextAreaElement | null>(null);
   let scroller = $state<HTMLElement | null>(null);
+  let answersOpen = $state(false);
 
   const items = $derived(
     nb.chat.filter((c) => !(c.kind === "answer" && c.action?.id === "overview"))
@@ -34,8 +37,26 @@
   const overview = $derived(nb.overview);
   const pdf = $derived(nb.ticked.find((s) => s.kind === "pdf"));
   const canAsk = $derived(Boolean(nb.svc.ask));
+  const lastItem = $derived(items[items.length - 1]);
+  const awaitingReply = $derived(
+    lastItem?.kind === "answer" && Boolean(lastItem.check)
+  );
+  const answersSet = $derived(!isDefaultChatAnswers(nb.answers));
+  const answersLabel = $derived.by(() => {
+    const a = nb.answers;
+    if (isDefaultChatAnswers(a)) return t.answersDefault;
+    const parts: string[] = [];
+    if (a.style === "tutor") parts.push(t.styleTutor);
+    else if (a.style === "custom") parts.push(t.styleCustom);
+    if (a.length === "shorter") parts.push(t.lengthShorter);
+    else if (a.length === "longer") parts.push(t.lengthLonger);
+    if (!a.beyond) parts.push(t.answersSourcesOnly);
+    return parts.join(" · ");
+  });
   const placeholder = $derived(
-    nb.ticked.length === 0
+    nb.ticked.length > 0 && awaitingReply
+      ? t.yourAnswer
+      : nb.ticked.length === 0
       ? nb.sources.length === 0
         ? t.noSources
         : t.noTicked
@@ -130,6 +151,7 @@
       <span class="decks-nb-meta"
         >{I18n.format(t.readsSources, { count: nb.ticked.length })}</span
       >
+      {@render answersChip()}
     </div>
   {/if}
   <div class="decks-nb-thread" bind:this={scroller}>
@@ -186,6 +208,39 @@
           {@const action = gapsAction(item)}
           <div class="decks-nb-a">
             <div class="decks-nb-answer" use:md={item.text}></div>
+            {#if item.beyond}
+              <div class="decks-nb-beyond">
+                <div class="decks-nb-beyond-head">
+                  <span use:icon={"lightbulb"}></span>
+                  <span>{t.beyondTitle}</span>
+                </div>
+                <p class="decks-nb-meta decks-nb-beyond-hint">{t.beyondHint}</p>
+                <div class="decks-nb-answer" use:md={item.beyond}></div>
+                {#if item.beyondRowId}
+                  <span class="decks-nb-tag decks-nb-tag-good">{t.cardMade}</span>
+                {:else}
+                  <div>
+                    <button
+                      class="decks-nb-chip"
+                      type="button"
+                      onclick={() => void nb.makeBeyondCard(item.id)}
+                    >
+                      <span use:icon={"plus"}></span>
+                      {t.cardFromThis}
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            {/if}
+            {#if item.check}
+              <div class="decks-nb-turn">
+                <div class="decks-nb-turn-head">
+                  <span use:icon={"circle-help"}></span>
+                  <span>{t.yourTurn}</span>
+                </div>
+                <div class="decks-nb-answer" use:md={item.check}></div>
+              </div>
+            {/if}
             {#if item.gaps.length > 0}
               <ul class="decks-nb-gaps">
                 {#each item.gaps as gap, i (i)}
@@ -248,6 +303,19 @@
                 >
               </div>
             {/if}
+            {#if item.beyondRowId}
+              <div class="decks-nb-receipt">
+                <span use:icon={"check"}></span>
+                <span class="decks-nb-receipt-text"
+                  >{I18n.format(t.addedMarked, { set: t.setChat })}</span
+                >
+                <button
+                  class="decks-nb-btn decks-nb-btn-text decks-nb-btn-small"
+                  type="button"
+                  onclick={() => onOpenSet(CHAT_SET_ID)}>{t.open}</button
+                >
+              </div>
+            {/if}
           </div>
         {/if}
       {/each}
@@ -260,6 +328,8 @@
     </div>
   </div>
 
+  <div class="decks-nb-dock">
+  {#if !heading}{@render answersChip()}{/if}
   <form
     class="decks-nb-prompt"
     onsubmit={(e) => {
@@ -285,7 +355,25 @@
       <span use:icon={"arrow-up"}></span>
     </button>
   </form>
+  </div>
+  {#if answersOpen}
+    <AnswersPanel {nb} popover={heading} onClose={() => (answersOpen = false)} />
+  {/if}
 </div>
+
+{#snippet answersChip()}
+  <button
+    class="decks-nb-answers"
+    class:decks-nb-answers-set={answersSet}
+    type="button"
+    aria-haspopup="dialog"
+    aria-label={`${t.answersTitle}: ${answersLabel}`}
+    onclick={() => (answersOpen = true)}
+  >
+    <span use:icon={"sliders-horizontal"}></span>
+    <span class="decks-nb-answers-text">{answersLabel}</span>
+  </button>
+{/snippet}
 
 <style>
   .decks-nb-chat {
@@ -317,7 +405,7 @@
   .decks-nb-thread-inner {
     max-width: 640px;
     margin: 0 auto;
-    padding: 6px 16px 110px;
+    padding: 6px 16px 150px;
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -412,13 +500,95 @@
     font-size: var(--font-ui-small);
   }
 
-  .decks-nb-prompt {
+  .decks-nb-dock {
     position: absolute;
     left: 12px;
     right: 12px;
     bottom: 12px;
     max-width: 600px;
     margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    pointer-events: none;
+  }
+
+  .decks-nb-dock > * {
+    pointer-events: auto;
+  }
+
+  .decks-nb-answers {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: auto;
+    min-height: 28px;
+    max-width: 100%;
+    padding: 2px 12px;
+    border-radius: 999px;
+    background: var(--background-secondary);
+    box-shadow: var(--decks-nb-ring);
+    color: var(--text-normal);
+    font-size: var(--font-ui-smaller);
+    cursor: pointer;
+  }
+
+  .decks-nb-answers-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .decks-nb-answers-set {
+    background: var(--decks-nb-accent-bg);
+    color: var(--text-accent);
+    box-shadow: none;
+    font-weight: 600;
+  }
+
+  .decks-nb-beyond {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1.5px dashed var(--decks-nb-warn);
+    border-radius: var(--decks-nb-radius);
+    background: var(--decks-nb-warn-bg);
+  }
+
+  .decks-nb-beyond-head,
+  .decks-nb-turn-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--font-ui-small);
+    font-weight: 700;
+  }
+
+  .decks-nb-beyond-head {
+    color: var(--decks-nb-warn);
+  }
+
+  .decks-nb-beyond-hint {
+    margin: -4px 0 0;
+  }
+
+  .decks-nb-turn {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: var(--decks-nb-radius);
+    background: var(--decks-nb-accent-bg);
+  }
+
+  .decks-nb-turn-head {
+    color: var(--text-accent);
+  }
+
+  .decks-nb-prompt {
+    align-self: stretch;
     background: var(--background-primary);
     border-radius: var(--decks-nb-prompt-radius);
     box-shadow: var(--decks-nb-float);

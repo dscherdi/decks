@@ -18,7 +18,10 @@ import {
   checkCardFormat,
   checkGeneratedMcq,
   generateDeckId,
+  isChatOrigin,
   isQuestionShaped,
+  withoutChat,
+  turnAnswerText,
   generatedCardId,
   insertAfter,
   lastResultBlock,
@@ -211,7 +214,7 @@ export class AiSession {
     // replace is the last with other cards; see docs/AI_WORKBENCH.md.
     const open = new Set(
       this.rows
-        .filter((r) => r.keep && !r.saved && r.origin !== "chat_capture")
+        .filter((r) => r.keep && !r.saved && !isChatOrigin(r.origin))
         .map((r) => r.id)
     );
     const previous = lastResultBlock(this.blocks, (id) => open.has(id));
@@ -290,7 +293,8 @@ export class AiSession {
     pages: number[],
     gaps: Array<{ term: string; page: number | null }>,
     action?: AiTurnAction,
-    read?: ChatRead | null
+    read?: ChatRead | null,
+    extra?: { beyond?: string; check?: string }
   ): string {
     const id = `blk-${this.blockCounter++}`;
     this.saidAt.set(id, new Date().toISOString());
@@ -304,6 +308,8 @@ export class AiSession {
         gaps,
         ...(action ? { action } : {}),
         ...(read ? { read } : {}),
+        ...(extra?.beyond ? { beyond: extra.beyond } : {}),
+        ...(extra?.check ? { check: extra.check } : {}),
       },
     ];
     return id;
@@ -324,7 +330,7 @@ export class AiSession {
     for (const block of this.blocks) {
       if (block.kind === "prompt") question = block.text;
       else if (block.kind === "answer" && question) {
-        turns.push({ question, answer: block.text });
+        turns.push({ question, answer: turnAnswerText(block) });
         question = "";
       }
     }
@@ -368,6 +374,43 @@ export class AiSession {
       );
     this.blocks = this.blocks.map((b) =>
       b.id === blockId && b.kind === "answer" ? { ...b, cardRowId: row.id } : b
+    );
+    return row;
+  }
+
+  /** Remove the chat's questions and answers; the overview and every card stay. */
+  clearChat(): void {
+    this.blocks = withoutChat(this.blocks);
+  }
+
+  /** Keep an answer's outside help as a card of its own, marked so the set shows where it came from. */
+  captureBeyond(blockId: string): StagedRow | null {
+    const at = this.blocks.findIndex((b) => b.id === blockId);
+    const block = at === -1 ? undefined : this.blocks[at];
+    if (!block || block.kind !== "answer" || !block.beyond) return null;
+    const outside = block.beyond;
+    const asked = this.blocks
+      .slice(0, at)
+      .reverse()
+      .find((b) => b.kind === "prompt");
+    if (!asked || asked.kind !== "prompt") return null;
+    const existing = this.rows.find(
+      (r) =>
+        r.origin === "chat_beyond" &&
+        r.card.front === asked.text &&
+        r.card.back === outside
+    );
+    const row =
+      existing ??
+      this.add(
+        { front: asked.text, back: outside, notes: "" },
+        "chat_beyond",
+        this.beginRound("", false),
+        undefined,
+        { cardType: "basic", sourceKey: this.answerSource([]) }
+      );
+    this.blocks = this.blocks.map((b) =>
+      b.id === blockId && b.kind === "answer" ? { ...b, beyondRowId: row.id } : b
     );
     return row;
   }
@@ -701,6 +744,7 @@ export class AiSession {
     this.notebook = {
       ...(session.notebook?.name ? { name: session.notebook.name } : {}),
       sources: notebookSources(session),
+      ...(session.notebook?.answers ? { answers: session.notebook.answers } : {}),
     };
     if (cards.some((c) => c.cardType === "mcq")) this.cardType = "mcq";
     // A row keeps the id it was stored under, so the next write replaces it
@@ -767,14 +811,31 @@ export class AiSession {
     let asked = "";
     this.blocks = this.blocks.map((b) => {
       if (b.kind === "prompt") asked = b.text;
-      if (b.kind !== "answer" || b.cardRowId) return b;
-      const row = this.rows.find(
-        (r) =>
-          r.origin === "chat_capture" &&
-          r.card.front === asked &&
-          r.card.back === b.text
-      );
-      return row ? { ...b, cardRowId: row.id } : b;
+      if (b.kind !== "answer") return b;
+      const row = b.cardRowId
+        ? undefined
+        : this.rows.find(
+            (r) =>
+              r.origin === "chat_capture" &&
+              r.card.front === asked &&
+              r.card.back === b.text
+          );
+      const outside =
+        b.beyondRowId || !b.beyond
+          ? undefined
+          : this.rows.find(
+              (r) =>
+                r.origin === "chat_beyond" &&
+                r.card.front === asked &&
+                r.card.back === b.beyond
+            );
+      return row || outside
+        ? {
+            ...b,
+            ...(row ? { cardRowId: row.id } : {}),
+            ...(outside ? { beyondRowId: outside.id } : {}),
+          }
+        : b;
     });
   }
 

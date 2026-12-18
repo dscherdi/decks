@@ -24,6 +24,7 @@
   import CardSheet from "./CardSheet.svelte";
   import OneAtATime from "./OneAtATime.svelte";
   import ReaderOverlay from "./ReaderOverlay.svelte";
+  import { ConfirmModal } from "../components/ConfirmModal";
   import { icon, type RenderMarkdown } from "./ui";
 
   interface Props {
@@ -234,6 +235,21 @@
         .setTitle(t.menuRename)
         .setIcon("pencil")
         .onClick(() => (renaming = title))
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle(t.menuClearChat)
+        .setIcon("eraser")
+        .setDisabled(!nb.chat.some((c) => c.kind === "question"))
+        .onClick(() =>
+          new ConfirmModal(app, {
+            title: t.menuClearChat,
+            message: t.clearChatConfirm,
+            confirmText: t.clearChatAction,
+            isDanger: true,
+            onConfirm: () => nb.clearChat(),
+          }).open()
+        )
     );
     menu.addItem((item) =>
       item

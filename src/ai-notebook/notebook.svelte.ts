@@ -36,8 +36,12 @@ import {
   sourceTitle,
   studioSets,
   tickedSources,
+  chatAnswerOptions,
+  type AiNotebookAnswers,
+  type AiSession as StoredAiSession,
   type AiNotebookSource,
   type AiQuestionSection,
+  type ChatAnswerOptions,
   type AiTurnAction,
   type ConceptCard,
   type ConceptRow,
@@ -128,6 +132,9 @@ export class NotebookController {
   asking = $state(false);
   overviewBusy = $state(false);
   chatError = $state<string | null>(null);
+  /** The options of the notebook that last set some, for one that has none yet. */
+  private lastAnswers = $state<AiNotebookAnswers | null>(null);
+  private lastAnswersRead = false;
   critiquing = $state(false);
   fixing = $state<Set<string>>(new Set());
   coverage = $state<Record<string, CoverageState>>({});
@@ -234,6 +241,7 @@ export class NotebookController {
     if (!row.keep || row.saved) return false;
     const check = this.session.checkOf(row);
     return (
+      row.origin === "chat_beyond" ||
       row.verdict?.verdict === "flagged" ||
       (check !== null && !check.valid) ||
       this.session.formatOf(row).length > 0
@@ -297,6 +305,7 @@ export class NotebookController {
   }
 
   async loadSources(): Promise<void> {
+    void this.readLastAnswers();
     await Promise.all(this.sources.map((s) => this.store.ensure(s)));
     this.syncPrimary();
     await Promise.all(this.sources.map((s) => this.loadKnowledge(s)));
@@ -415,6 +424,28 @@ export class NotebookController {
   remove(key: string): void {
     this.setSources(this.sources.filter((s) => s.key !== key));
     this.store.forget(key);
+  }
+
+  /** How chat answers this notebook's free questions. */
+  get answers(): ChatAnswerOptions {
+    return chatAnswerOptions(this.session.notebook.answers ?? this.lastAnswers);
+  }
+
+  setAnswers(options: ChatAnswerOptions): void {
+    const answers = chatAnswerOptions(options);
+    this.session.notebook = { ...this.session.notebook, answers };
+    this.lastAnswers = answers;
+    void this.persistNow();
+  }
+
+  private async readLastAnswers(): Promise<void> {
+    if (this.lastAnswersRead) return;
+    this.lastAnswersRead = true;
+    const sessions = await this.db.getAiSessions(false).catch((): StoredAiSession[] => []);
+    const latest = sessions
+      .filter((s) => s.id !== this.session.id && s.notebook?.answers)
+      .sort((a, b) => b.touchedAt.localeCompare(a.touchedAt))[0];
+    this.lastAnswers = latest?.notebook?.answers ?? null;
   }
 
   rename(name: string): void {
@@ -1026,8 +1057,12 @@ export class NotebookController {
         ),
         history: this.session.chatHistory(),
         images,
+        ...(whole ? {} : { answers: this.answers }),
       });
-      this.session.addAnswer(answer.text, answer.pages, answer.gaps, undefined, read);
+      this.session.addAnswer(answer.text, answer.pages, answer.gaps, undefined, read, {
+        beyond: answer.beyond,
+        check: answer.check,
+      });
       await this.persistNow();
     } catch (e) {
       this.chatError =
@@ -1106,6 +1141,18 @@ export class NotebookController {
 
   async makeCard(answerId: string): Promise<void> {
     if (!this.session.captureAnswer(answerId)) return;
+    await this.session.persist(this.db).catch(() => {});
+  }
+
+  clearChat(): void {
+    this.chatError = null;
+    this.session.clearChat();
+    void this.session.persist(this.db).catch(() => {});
+  }
+
+  /** Keep an answer's outside help as a card, marked in the set as not from the sources. */
+  async makeBeyondCard(answerId: string): Promise<void> {
+    if (!this.session.captureBeyond(answerId)) return;
     await this.session.persist(this.db).catch(() => {});
   }
 

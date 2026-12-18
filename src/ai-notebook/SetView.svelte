@@ -191,6 +191,9 @@
           {#if !row.keep && !row.saved}<span class="decks-nb-tag"
               >{replaced.has(row.id) ? t.replaced : t.skipped}</span
             >{/if}
+          {#if row.origin === "chat_beyond" && !row.saved}<span
+              class="decks-nb-tag decks-nb-tag-warn">{t.beyondTitle}</span
+            >{/if}
           {#if row.card.page}<span class="decks-nb-tag"
               >{I18n.format(g.reader.selectionPage, {
                 page: row.card.page,
