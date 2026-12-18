@@ -1,5 +1,5 @@
 import { arrayBufferToBase64, type DataAdapter } from "obsidian";
-import type { RefactorImage } from "@decks/core";
+import { vectorFileIdOf, type ReadingVectorStore, type RefactorImage } from "@decks/core";
 import { hashPdf } from "../utils/pdf";
 import { imageMime } from "../utils/attachments";
 
@@ -14,7 +14,7 @@ export class AiSourcePdfStore {
   constructor(
     private readonly adapter: Pick<
       DataAdapter,
-      "exists" | "stat" | "mkdir" | "writeBinary" | "readBinary" | "list" | "remove"
+      "exists" | "stat" | "mkdir" | "writeBinary" | "readBinary" | "list" | "remove" | "read" | "write"
     >,
     private readonly dir: string,
   ) {}
@@ -82,8 +82,9 @@ export class AiSourcePdfStore {
       const name = path.slice(path.lastIndexOf("/") + 1);
       const dot = name.lastIndexOf(".");
       const extension = name.slice(dot + 1).toLowerCase();
-      const hash = name.slice(0, dot);
-      if (extension !== "pdf" && !imageMime(extension)) continue;
+      const vectorsOf = vectorFileIdOf(name);
+      const hash = vectorsOf ?? name.slice(0, dot);
+      if (vectorsOf === null && extension !== "pdf" && !imageMime(extension)) continue;
       if (dot <= 0 || keep.has(hash) || this.keptThisRun.has(hash)) continue;
       try {
         const stat = await this.adapter.stat(path);
@@ -96,4 +97,24 @@ export class AiSourcePdfStore {
     }
     return removed;
   }
+
+  /** Chat's vectors files (`<id>.<space>.vectors.json`), beside the kept PDFs. */
+  readonly vectors: ReadingVectorStore = {
+    list: async (prefix) => {
+      if (!(await this.adapter.exists(this.dir))) return [];
+      const { files } = await this.adapter.list(this.dir);
+      return files.map((path) => path.slice(path.lastIndexOf("/") + 1)).filter((name) => name.startsWith(prefix));
+    },
+    read: async (name) => {
+      const path = `${this.dir}/${name}`;
+      return (await this.adapter.exists(path)) ? this.adapter.read(path) : null;
+    },
+    write: async (name, text) => {
+      if (!(await this.adapter.exists(this.dir))) await this.adapter.mkdir(this.dir);
+      await this.adapter.write(`${this.dir}/${name}`, text);
+    },
+    remove: async (name) => {
+      await this.adapter.remove(`${this.dir}/${name}`);
+    },
+  };
 }

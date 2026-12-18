@@ -7,6 +7,7 @@ import type {
   CardOrigin,
   CardVerdict,
   ChatRequest,
+  IndexedSource,
   ChatResult,
   ConceptCard,
   ConceptMapCard,
@@ -225,6 +226,13 @@ export interface AiGeneratorOptions {
   examPlanner: ExamPlannerOps | null;
   /** Answer a question about the attached source; absent when AI is off. */
   ask?: (req: ChatRequest, signal?: AbortSignal) => Promise<ChatResult>;
+  /** Vectors for ranking a long source's parts, when they are all embedded; absent when AI is off. */
+  readingVectors?: (
+    question: string,
+    ids: readonly string[],
+  ) => Promise<{ query: Int8Array; units: ReadonlyMap<string, Int8Array> } | undefined>;
+  /** Embed long sources' parts in the background. */
+  indexForChat?: (sources: readonly IndexedSource[], signal: AbortSignal) => Promise<void>;
   /** Opens the session aimed at something already — see UC-44. */
   seed?: AiSessionSeed;
   /** Fronts of the cards a deck note holds, for asking what the pile misses. */

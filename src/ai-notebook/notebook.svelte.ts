@@ -4,6 +4,7 @@ import {
   mapReading,
   type ChatRead,
   type ReadingUnit,
+  vectorFileId,
   AiError,
   EXAMS_PROFILE_ID,
   I18n,
@@ -338,6 +339,7 @@ export class NotebookController {
 
   release(): void {
     this.controller?.abort();
+    this.indexController?.abort();
     for (const c of this.conceptControllers.values()) c.abort();
     this.store.release();
   }
@@ -981,18 +983,54 @@ export class NotebookController {
     return parts.join("\n\n");
   }
 
+  /** The ticked sources' parts for chat, per source. */
+  private async readingParts(): Promise<Array<{ source: AiNotebookSource; units: ReadingUnit[] }>> {
+    const parts: Array<{ source: AiNotebookSource; units: ReadingUnit[] }> = [];
+    for (const source of this.ticked) {
+      parts.push({ source, units: await this.store.readingUnits(source, this.readFor(source)) });
+    }
+    return parts.filter((p) => p.units.length > 0);
+  }
+
   /** What chat sends: the ticked sources whole, or a map and the parts the question needs when they are long. */
   private async chatReading(
     question: string,
     whole: boolean
   ): Promise<{ source: string; read: ChatRead | null }> {
-    const units: ReadingUnit[] = [];
-    for (const source of this.ticked) {
-      units.push(...(await this.store.readingUnits(source, this.readFor(source))));
-    }
+    const parts = await this.readingParts();
+    const units = parts.flatMap((p) => p.units);
     const total = units.reduce((n, u) => n + u.text.length, 0);
     if (total <= CHAT_SOURCE_CHARS) return { source: await this.chatSource(), read: null };
-    return mapReading(question, units, { cited: this.lastCited(), whole });
+    const vectors =
+      whole || !this.svc.readingVectors
+        ? undefined
+        : await this.svc.readingVectors(question, parts.map((p) => vectorFileId(p.source))).catch(() => undefined);
+    const reading = mapReading(question, units, { cited: this.lastCited(), whole, vectors });
+    if (!whole && !reading.byVectors) void this.indexForChat();
+    return reading;
+  }
+
+  private indexing: Promise<void> | null = null;
+  private indexController: AbortController | null = null;
+
+  /** Pro: embed long ticked sources in the background, once, so questions about them are read by meaning. */
+  indexForChat(): Promise<void> {
+    if (!this.canPickTier || !this.svc.indexForChat) return Promise.resolve();
+    this.indexing ??= this.runIndex().finally(() => {
+      this.indexing = null;
+    });
+    return this.indexing;
+  }
+
+  private async runIndex(): Promise<void> {
+    const parts = await this.readingParts();
+    const total = parts.reduce((n, p) => n + p.units.reduce((m, u) => m + u.text.length, 0), 0);
+    if (total <= CHAT_SOURCE_CHARS || !this.svc.indexForChat) return;
+    this.indexController = new AbortController();
+    await this.svc.indexForChat(
+      parts.map(({ source, units }) => ({ id: vectorFileId(source), units, keepOthers: source.kind === "pdf" })),
+      this.indexController.signal
+    );
   }
 
   /** The pages the last answer cited, so a follow-up reads them again. */
