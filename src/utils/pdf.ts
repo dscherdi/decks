@@ -1,6 +1,6 @@
 import { arrayBufferToBase64, loadPdfJs } from "obsidian";
 import { passageFrom } from "@decks/core";
-import type { PassageText, PdfDoc, PdfPage, RefactorImage } from "@decks/core";
+import type { PassageText, PdfDoc, PdfDrawingOps, PdfPage, RefactorImage } from "@decks/core";
 import type { PageScale } from "./pdf-page-layout";
 
 // Pure PDF logic lives in core; this module adds the Obsidian/DOM adapters.
@@ -33,6 +33,13 @@ const JPEG_QUALITY = 0.85;
 
 interface PdfModule {
   getDocument(params: { data: Uint8Array; ownerDocument?: Document }): { promise: Promise<PdfDoc> };
+  OPS?: PdfDrawingOps;
+}
+
+/** Obsidian's pdf.js operator codes, for counting what a page draws; null when the build has none. */
+export async function pdfDrawingOps(): Promise<PdfDrawingOps | null> {
+  const pdfjs = (await loadPdfJs()) as PdfModule;
+  return pdfjs.OPS ?? null;
 }
 
 /**

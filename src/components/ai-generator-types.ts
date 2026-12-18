@@ -8,6 +8,7 @@ import type {
   CardVerdict,
   ChatRequest,
   IndexedSource,
+  ReadingVectorSet,
   ChatResult,
   ConceptCard,
   ConceptMapCard,
@@ -227,10 +228,7 @@ export interface AiGeneratorOptions {
   /** Answer a question about the attached source; absent when AI is off. */
   ask?: (req: ChatRequest, signal?: AbortSignal) => Promise<ChatResult>;
   /** Vectors for ranking a long source's parts, when they are all embedded; absent when AI is off. */
-  readingVectors?: (
-    question: string,
-    ids: readonly string[],
-  ) => Promise<{ query: Int8Array; units: ReadonlyMap<string, Int8Array> } | undefined>;
+  readingVectors?: (question: string, ids: readonly string[]) => Promise<ReadingVectorSet | undefined>;
   /** Embed long sources' parts in the background. */
   indexForChat?: (sources: readonly IndexedSource[], signal: AbortSignal) => Promise<void>;
   /** Opens the session aimed at something already — see UC-44. */
