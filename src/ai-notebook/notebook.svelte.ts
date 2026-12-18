@@ -43,6 +43,7 @@ import {
   type AiNotebookSource,
   type AiQuestionSection,
   type ChatAnswerOptions,
+  type TurnRanker,
   type AiTurnAction,
   type ConceptCard,
   type ConceptRow,
@@ -1096,12 +1097,14 @@ export class NotebookController {
         history: this.session.chatHistory(),
         images,
         ...(whole ? {} : { answers: this.answers }),
+        ...(await this.turnRanker()),
       });
       this.session.addAnswer(answer.text, answer.pages, answer.gaps, undefined, read, {
         beyond: answer.beyond,
         check: answer.check,
       });
       await this.persistNow();
+      void this.indexChat();
     } catch (e) {
       this.chatError =
         e instanceof Error && e.message.trim() ? e.message : strings.failed;
@@ -1185,7 +1188,25 @@ export class NotebookController {
   clearChat(): void {
     this.chatError = null;
     this.session.clearChat();
-    void this.session.persist(this.db).catch(() => {});
+    void this.session
+      .persist(this.db)
+      .catch(() => {})
+      .then(() => this.indexChat());
+  }
+
+  /** Pro: older exchanges ranked by meaning; keywords otherwise. */
+  private async turnRanker(): Promise<{ rankTurns?: TurnRanker }> {
+    const id = this.session.id;
+    if (!this.canPickTier || !id || !this.svc.turnRanker) return {};
+    const rankTurns = await this.svc.turnRanker(id).catch(() => undefined);
+    return rankTurns ? { rankTurns } : {};
+  }
+
+  /** Pro: embed the exchanges that have no vector yet, in the background. */
+  private async indexChat(): Promise<void> {
+    const id = this.session.id;
+    if (!this.canPickTier || !id || !this.svc.indexChat) return;
+    await this.svc.indexChat(id, this.session.chatHistory()).catch(() => {});
   }
 
   /** Keep an answer's outside help as a card, marked in the set as not from the sources. */

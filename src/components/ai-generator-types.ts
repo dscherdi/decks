@@ -28,6 +28,8 @@ import type {
   SourceUnit,
   ConceptChunkHandlers,
   TypedGradingMode,
+  ChatTurn,
+  TurnRanker,
 } from "@decks/core";
 import type { PdfReading } from "../settings";
 import type { ChapterNode, PdfDoc } from "../utils/pdf";
@@ -233,6 +235,10 @@ export interface AiGeneratorOptions {
   ) => Promise<{ query: Int8Array; units: ReadonlyMap<string, Int8Array> } | undefined>;
   /** Embed long sources' parts in the background. */
   indexForChat?: (sources: readonly IndexedSource[], signal: AbortSignal) => Promise<void>;
+  /** Ranks a notebook's older chat exchanges by meaning; undefined when that is not available. */
+  turnRanker?: (sessionId: string) => Promise<TurnRanker | undefined>;
+  /** Embed a notebook's chat exchanges that have no vector yet. */
+  indexChat?: (sessionId: string, turns: readonly ChatTurn[]) => Promise<void>;
   /** Opens the session aimed at something already — see UC-44. */
   seed?: AiSessionSeed;
   /** Fronts of the cards a deck note holds, for asking what the pile misses. */

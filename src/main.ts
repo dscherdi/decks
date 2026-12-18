@@ -2119,6 +2119,12 @@ export default class DecksPlugin extends Plugin {
       readingVectors: this.settings.ai.enabled
         ? (question, ids) => this.aiChatController.readingVectors(question, ids)
         : undefined,
+      turnRanker: this.settings.ai.enabled
+        ? (sessionId) => this.aiChatController.turnRanker(sessionId)
+        : undefined,
+      indexChat: this.settings.ai.enabled
+        ? (sessionId, turns) => this.aiChatController.indexChat(sessionId, turns)
+        : undefined,
       indexForChat: this.settings.ai.enabled
         ? (sources, signal) => this.aiChatController.indexForChat(sources, signal)
         : undefined,

@@ -1,5 +1,5 @@
-import type { AiChatService, ChatRequest, ChatResult, IndexedSource, ReadingIndex } from "@decks/core";
-import { DECKS_CHAT } from "@decks/core";
+import type { AiChatService, ChatRequest, ChatResult, ChatTurn, IndexedSource, ReadingIndex, TurnRanker } from "@decks/core";
+import { DECKS_CHAT, embeddingTurnRanker, indexChatTurns } from "@decks/core";
 import type { DecksSettings } from "../settings";
 import type { AiKeyStore } from "./AiKeyStore";
 import { buildAiConfig } from "./ai-config";
@@ -35,6 +35,20 @@ export class AiChatController {
     const config = await buildAiConfig(this.settings, this.keyStore).catch(() => null);
     const query = config ? await this.readingIndex.query(config, question) : null;
     return query && query.space === stored.space ? { query: query.vector, units: stored.units } : undefined;
+  }
+
+  /** A notebook's older chat exchanges ranked by meaning; Pro only. */
+  async turnRanker(sessionId: string): Promise<TurnRanker | undefined> {
+    if (!this.readingIndex || this.settings.ai.provider !== "decks-pro") return undefined;
+    const config = await buildAiConfig(this.settings, this.keyStore).catch(() => null);
+    return config ? embeddingTurnRanker(this.readingIndex, config, sessionId) : undefined;
+  }
+
+  /** Embed a notebook's chat exchanges that have no vector yet; Pro only. */
+  async indexChat(sessionId: string, turns: readonly ChatTurn[]): Promise<void> {
+    if (!this.readingIndex || this.settings.ai.provider !== "decks-pro") return;
+    const config = await buildAiConfig(this.settings, this.keyStore).catch(() => null);
+    if (config) await indexChatTurns(this.readingIndex, config, sessionId, turns).catch(() => null);
   }
 
   /** Embed long sources' parts in the background; Pro only. */
