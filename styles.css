@@ -1238,6 +1238,106 @@ div.decks-card-content
   outline: none;
   z-index: 2;
 }
+/* AI-found boxes keep a dashed edge until selected. */
+.decks-occlusion-studio-mask.decks-occlusion-mask-suggested:not(.decks-occlusion-mask-selected) {
+  border: 1.5px dashed var(--interactive-accent);
+}
+.decks-occlusion-ai-scan {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--background-primary) 55%, transparent);
+  pointer-events: none;
+}
+.decks-occlusion-ai-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.decks-occlusion-ai-find {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.decks-occlusion-ai-icon {
+  display: inline-flex;
+}
+.decks-occlusion-ai-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.decks-occlusion-ai-status {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.decks-occlusion-ai-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+.decks-occlusion-ai-panel input[type="text"] {
+  width: 100%;
+}
+.decks-occlusion-ai-panel .mod-cta {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.decks-occlusion-ai-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-hover);
+}
+.decks-occlusion-ai-seg button {
+  box-shadow: none;
+  background: transparent;
+}
+.decks-occlusion-ai-seg button.is-active {
+  background: var(--background-primary);
+  box-shadow: var(--input-shadow);
+}
+.decks-occlusion-ai-help {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+}
+.decks-occlusion-ai-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-ui-small);
+}
+.decks-occlusion-ai-found {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--radius-s);
+  background: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.12);
+  font-size: var(--font-ui-small);
+}
+.decks-occlusion-ai-found span {
+  flex: 1;
+}
+.decks-occlusion-ai-note {
+  margin-bottom: 10px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.decks-occlusion-box-item-index.decks-occlusion-box-item-suggested {
+  background: transparent;
+  text-align: center;
+  border-radius: var(--radius-s);
+  color: var(--text-accent);
+  box-shadow: inset 0 0 0 1.5px var(--interactive-accent);
+}
 .decks-occlusion-mask-delete {
   position: absolute;
   top: -8px;
@@ -1291,6 +1391,7 @@ div.decks-card-content
 .decks-occlusion-inspector-scroll {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1314,6 +1415,7 @@ div.decks-card-content
 .decks-occlusion-box-list button.decks-occlusion-box-item {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   width: 100%;
   text-align: left;
