@@ -5,6 +5,7 @@ import {
   type ChatRead,
   type ReadingUnit,
   vectorFileId,
+  pdfPageImager,
   AiError,
   EXAMS_PROFILE_ID,
   I18n,
@@ -64,7 +65,7 @@ import type { IDatabaseService } from "../database/DatabaseFactory";
 import type { AiGeneratorOptions } from "../components/ai-generator-types";
 import type { GeneratorSaveRequest } from "../components/generator-save";
 import type { SaveFormat } from "../services/FlashcardComposer";
-import { buildSectionContent, buildSectionPages } from "../utils/pdf";
+import { buildSectionContent, buildSectionPages, pdfDrawingOps, renderPageImage } from "../utils/pdf";
 import { AiSession, claimedPage, type StagedRow } from "./session.svelte";
 import { SourceStore } from "./sources.svelte";
 
@@ -1028,8 +1029,17 @@ export class NotebookController {
     const total = parts.reduce((n, p) => n + p.units.reduce((m, u) => m + u.text.length, 0), 0);
     if (total <= CHAT_SOURCE_CHARS || !this.svc.indexForChat) return;
     this.indexController = new AbortController();
+    const ops = await pdfDrawingOps().catch(() => null);
     await this.svc.indexForChat(
-      parts.map(({ source, units }) => ({ id: vectorFileId(source), units, keepOthers: source.kind === "pdf" })),
+      parts.map(({ source, units }) => {
+        const doc = source.kind === "pdf" ? this.store.doc(source.key) : null;
+        return {
+          id: vectorFileId(source),
+          units,
+          keepOthers: source.kind === "pdf",
+          ...(doc && ops ? { pageImages: pdfPageImager(doc, ops, renderPageImage) } : {}),
+        };
+      }),
       this.indexController.signal
     );
   }

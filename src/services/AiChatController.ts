@@ -1,4 +1,13 @@
-import type { AiChatService, ChatRequest, ChatResult, ChatTurn, IndexedSource, ReadingIndex, TurnRanker } from "@decks/core";
+import type {
+  AiChatService,
+  ChatRequest,
+  ChatResult,
+  ChatTurn,
+  IndexedSource,
+  ReadingIndex,
+  ReadingVectorSet,
+  TurnRanker,
+} from "@decks/core";
 import { DECKS_CHAT, embeddingTurnRanker, indexChatTurns } from "@decks/core";
 import type { DecksSettings } from "../settings";
 import type { AiKeyStore } from "./AiKeyStore";
@@ -28,13 +37,14 @@ export class AiChatController {
   async readingVectors(
     question: string,
     ids: readonly string[],
-  ): Promise<{ query: Int8Array; units: ReadonlyMap<string, Int8Array> } | undefined> {
+  ): Promise<ReadingVectorSet | undefined> {
     if (!this.readingIndex || this.settings.ai.provider !== "decks-pro") return undefined;
     const stored = await this.readingIndex.stored(ids).catch(() => null);
     if (!stored) return undefined;
     const config = await buildAiConfig(this.settings, this.keyStore).catch(() => null);
     const query = config ? await this.readingIndex.query(config, question) : null;
-    return query && query.space === stored.space ? { query: query.vector, units: stored.units } : undefined;
+    if (!query || query.space !== stored.space) return undefined;
+    return { query: query.vector, units: stored.units, ...(stored.pages ? { pages: stored.pages } : {}) };
   }
 
   /** A notebook's older chat exchanges ranked by meaning; Pro only. */
