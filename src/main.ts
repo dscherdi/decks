@@ -42,6 +42,7 @@ import { renderOcclusion } from "./utils/occlusion-render";
 import { OcclusionStudioModalWrapper } from "./components/OcclusionStudioModalWrapper";
 import { FilePickerModal } from "./utils/file-picker";
 import { IMAGE_EXTENSIONS } from "./utils/attachments";
+import { changedSpan, imageEmbedOnLine } from "./utils/image-embed";
 
 import {
   DatabaseFactory,
@@ -64,7 +65,7 @@ import {
   sha256Hex,
 } from "@decks/core";
 import { EXAMS_PROFILE_ID, getExamDeckTag } from "@decks/core";
-import { AnchorUpgrader, parseHeaderLevels, schedulesFsrs7 } from "@decks/core";
+import { AnchorUpgrader, occlusionFromEmbed, parseHeaderLevels, schedulesFsrs7 } from "@decks/core";
 import { locateCardHost, parseOptionsFor, type ParseOptions } from "@decks/core";
 import { canvasNodeText, type InlineEditSource } from "./utils/inline-edit";
 import { forwardCard } from "./utils/reverse-card";
@@ -97,7 +98,7 @@ import { StatisticsService } from "@decks/core";
 import { FlashcardWriter, type FlashcardEdits } from "./services/FlashcardWriter";
 import { FlashcardEditModalWrapper } from "./components/FlashcardEditModalWrapper";
 import { stagedCardsFromSnapshot } from "./services/ai-session-rows";
-import { AiChatService, AiConceptService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, missesSessionPrompt, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GeneratedCardType, buildConceptRows, generateDeckId, hubTotals, I18n, localRowId, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
+import { AiChatService, AiConceptService, AiOcclusionService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, missesSessionPrompt, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GeneratedCardType, buildConceptRows, generateDeckId, hubTotals, I18n, localRowId, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
 import { AiKeyStore } from "./services/AiKeyStore";
 import { DecksProAuth } from "./services/DecksProAuth";
 import { ObsidianHttpClient } from "./services/ObsidianHttpClient";
@@ -108,6 +109,7 @@ import {
 } from "./services/AiRefactorController";
 import { AiChatController } from "./services/AiChatController";
 import { AiConceptController } from "./services/AiConceptController";
+import { AiOcclusionController } from "./services/AiOcclusionController";
 import { AiCritiqueController } from "./services/AiCritiqueController";
 import { AiGradingController } from "./services/AiGradingController";
 import { AiMatchController } from "./services/AiMatchController";
@@ -238,6 +240,7 @@ export default class DecksPlugin extends Plugin {
   public aiGradingController: AiGradingController;
   public aiMatchController: AiMatchController;
   public aiConceptController: AiConceptController;
+  public aiOcclusionController: AiOcclusionController;
   public aiChatController: AiChatController;
   private aiSourcePdfs: AiSourcePdfStore;
   private directoryService: DirectoryService;
@@ -550,6 +553,12 @@ export default class DecksPlugin extends Plugin {
         this.settings,
         this.aiKeyStore,
       );
+      this.aiOcclusionController = new AiOcclusionController(
+        this.app,
+        new AiOcclusionService(new ObsidianHttpClient(), this.logger),
+        this.settings,
+        this.aiKeyStore,
+      );
       await this.relocateLegacyFolders(pathCtx);
       this.aiSourcePdfs = new AiSourcePdfStore(
         this.app.vault.adapter,
@@ -758,6 +767,30 @@ export default class DecksPlugin extends Plugin {
               .setIcon("package")
               .onClick(() => void this.openDirectoryExport(file.path))
           );
+        })
+      );
+
+      // An image embed on the editor's line can become an image occlusion.
+      this.registerEvent(
+        this.app.workspace.on("editor-menu", (menu, editor, view) => {
+          if (!(view instanceof MarkdownView) || !view.file) return;
+          const line = editor.getCursor().line;
+          const target = imageEmbedOnLine(editor.getLine(line));
+          if (!target || !this.app.metadataCache.getFirstLinkpathDest(target, view.file.path)) return;
+          menu.addItem((item) =>
+            item
+              .setTitle(I18n.t.occlusionAi.makeOcclusion)
+              .setIcon("square-dashed")
+              .onClick(() => void this.makeOcclusionFromLine(editor, view, line, false))
+          );
+          if (this.aiOcclusionController.isOffered()) {
+            menu.addItem((item) =>
+              item
+                .setTitle(I18n.t.occlusionAi.makeOcclusionFind)
+                .setIcon("sparkles")
+                .onClick(() => void this.makeOcclusionFromLine(editor, view, line, true))
+            );
+          }
         })
       );
 
@@ -3166,6 +3199,38 @@ export default class DecksPlugin extends Plugin {
     this.openOcclusionStudio(sourcePath, doc, openLine, closeLine, doc.image);
   }
 
+  /** Turn the image embed on `line` into an occlusion block, then open the studio on it. */
+  private async makeOcclusionFromLine(
+    editor: Editor,
+    view: MarkdownView,
+    line: number,
+    autoFind: boolean,
+  ): Promise<void> {
+    const sourcePath = view.file?.path;
+    const target = imageEmbedOnLine(editor.getLine(line));
+    if (!sourcePath || !target) return;
+    const file = this.app.metadataCache.getFirstLinkpathDest(target, sourcePath);
+    if (!file) return;
+    const linktext = this.app.metadataCache.fileToLinktext(file, sourcePath);
+    const doc: OcclusionDoc = { __v: OCCLUSION_V2_VERSION, image: `[[${linktext}]]`, masks: [] };
+    const deck = await this.db.getDeckByFilepath(sourcePath);
+    const profile =
+      (deck ? (await this.db.getDeckWithProfile(deck.id))?.profile : null) ?? (await this.db.getDefaultProfile());
+    const before = editor.getValue();
+    const made = occlusionFromEmbed(before, {
+      line,
+      embed: editor.getLine(line).trim(),
+      image: doc.image,
+      title: file.basename,
+      cardLevels: parseHeaderLevels(profile),
+    });
+    if (!made) return;
+    const span = changedSpan(before, made.text);
+    editor.replaceRange(span.text, editor.offsetToPos(span.from), editor.offsetToPos(span.to));
+    await view.save();
+    this.openOcclusionStudio(sourcePath, doc, made.blockLine, made.blockEndLine, doc.image, autoFind);
+  }
+
   /** Open the image-occlusion studio for a `decks-occlusion` block in a note. */
   openOcclusionStudio(
     sourcePath: string,
@@ -3173,6 +3238,7 @@ export default class DecksPlugin extends Plugin {
     lineStart?: number,
     lineEnd?: number,
     matchImage?: string,
+    autoFind = false,
   ): void {
     new OcclusionStudioModalWrapper(this.app, {
       sourcePath,
@@ -3180,6 +3246,8 @@ export default class DecksPlugin extends Plugin {
       lineStart,
       lineEnd,
       matchImage,
+      ai: this.aiOcclusionController,
+      autoFind,
       onSaved: () => {
         const file = this.app.vault.getAbstractFileByPath(sourcePath);
         if (file instanceof TFile) {

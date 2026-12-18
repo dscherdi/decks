@@ -11,6 +11,7 @@ import {
 import { mount, unmount } from "svelte";
 import type { Svelte5MountedComponent } from "../types/svelte-components";
 import OcclusionStudioModal from "./OcclusionStudioModal.svelte";
+import type { AiOcclusionController, OcclusionFindOptions } from "../services/AiOcclusionController";
 import { replaceOcclusionBlock } from "../utils/occlusion-codeblock";
 import { makeModalResponsive, type ResponsiveModalHandle } from "../utils/responsive-modal";
 
@@ -27,6 +28,10 @@ export interface OcclusionStudioOptions {
   matchImage?: string;
   /** Called after a successful write so the host can refresh. */
   onSaved?: () => void;
+  /** Finds masks with AI, when the plugin offers it. */
+  ai?: AiOcclusionController;
+  /** Start finding labels as soon as the studio opens. */
+  autoFind?: boolean;
 }
 
 export class OcclusionStudioModalWrapper extends Modal {
@@ -106,6 +111,12 @@ export class OcclusionStudioModalWrapper extends Modal {
     this.responsiveHandle = makeModalResponsive(this, ["decks-occlusion-studio-modal"]);
 
     const linkpath = occlusionImageLinkpath(this.options.doc.image);
+    const imageFile = this.app.metadataCache.getFirstLinkpathDest(linkpath, this.options.sourcePath);
+    const ai = this.options.ai;
+    const findMasks =
+      ai?.isOffered() && imageFile
+        ? (opts: OcclusionFindOptions) => ai.find(imageFile, opts)
+        : null;
     this.component = mount(OcclusionStudioModal, {
       target: contentEl,
       props: {
@@ -115,6 +126,8 @@ export class OcclusionStudioModalWrapper extends Modal {
         renderMarkdown: (source: string, el: HTMLElement) => this.renderMarkdown(source, el),
         onSave: (masks: OcclusionMask[]) => this.persist(masks),
         onClose: () => this.close(),
+        findMasks,
+        autoFind: !!this.options.autoFind && findMasks !== null,
       },
     }) as Svelte5MountedComponent;
   }
