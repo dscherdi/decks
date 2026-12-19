@@ -5,6 +5,7 @@
     DECKS_TIER_FAST,
     DECKS_TIER_QUALITY,
     I18n,
+    sourceTitle,
     type AiNotebookSource,
   } from "@decks/core";
   import type { IDatabaseService } from "../database/DatabaseFactory";
@@ -70,7 +71,11 @@
   let saving = $state<string | null>(null);
   let card = $state<{ setId: string; row: StagedRow } | null>(null);
   let oneByOne = $state<string | null>(null);
-  let reading = $state<{ source: AiNotebookSource; page: number } | null>(null);
+  let reading = $state<{
+    source: AiNotebookSource;
+    page: number;
+    mark: boolean;
+  } | null>(null);
   let renaming = $state<string | null>(null);
 
   const title = $derived(nb.titleOr(t.untitled));
@@ -195,12 +200,63 @@
     if (!wide) tab = "studio";
   }
 
-  function read(sourceKey: string | null, page = 1): void {
+  function read(sourceKey: string | null, page = 1, mark = false): void {
     const source =
       nb.sources.find((x) => x.key === sourceKey) ??
       nb.sources.find((x) => x.kind === "pdf");
     if (source?.kind === "pdf" && nb.store.doc(source.key))
-      reading = { source, page };
+      reading = { source, page, mark };
+  }
+
+  /** Sources with that page: PDFs using it first, then any long enough; notes by their sections. */
+  function pageTargets(page: number): AiNotebookSource[] {
+    const inUse = (s: AiNotebookSource): boolean =>
+      s.kind === "pdf"
+        ? nb.store.doc(s.key) !== null && nb.store.pagesInUse(s).includes(page)
+        : s.kind === "note" && nb.store.noteUnits(s).length >= page;
+    const inRange = (s: AiNotebookSource): boolean =>
+      s.kind === "pdf" && (nb.store.doc(s.key)?.numPages ?? 0) >= page;
+    for (const has of [inUse, inRange]) {
+      const ticked = nb.ticked.filter(has);
+      if (ticked.length > 0) return ticked;
+      const any = nb.sources.filter(has);
+      if (any.length > 0) return any;
+    }
+    return [];
+  }
+
+  function openAt(source: AiNotebookSource, page: number): void {
+    if (source.kind === "pdf") {
+      read(source.key, page, true);
+      return;
+    }
+    const heading = nb.store.noteUnits(source)[page - 1]?.heading;
+    void app.workspace
+      .openLinkText(heading ? `${source.ref}#${heading}` : source.ref, "", "tab")
+      .catch(console.error);
+  }
+
+  /** A cited page: opens its source there, or asks which source when several have it. */
+  function openPage(page: number, anchor: HTMLElement): void {
+    const targets = pageTargets(page);
+    if (targets.length <= 1) {
+      if (targets[0]) openAt(targets[0], page);
+      return;
+    }
+    const menu = new Menu();
+    menu.addItem((item) =>
+      item.setTitle(I18n.format(t.openPageIn, { page })).setIsLabel(true)
+    );
+    for (const source of targets) {
+      menu.addItem((item) =>
+        item
+          .setTitle(sourceTitle(source))
+          .setIcon(source.kind === "pdf" ? "file-text" : "file")
+          .onClick(() => openAt(source, page))
+      );
+    }
+    const box = anchor.getBoundingClientRect();
+    menu.showAtPosition({ x: box.left, y: box.bottom + 4 });
   }
 
   function openMenu(event: MouseEvent): void {
@@ -363,7 +419,13 @@
         />
       </aside>
       <main class="decks-nb-panel decks-nb-col-chat">
-        <ChatPanel {nb} {renderMarkdown} heading onOpenSet={showSet} />
+        <ChatPanel
+          {nb}
+          {renderMarkdown}
+          heading
+          onOpenSet={showSet}
+          onOpenPage={openPage}
+        />
       </main>
       <aside class="decks-nb-panel decks-nb-col-studio">
         <div
@@ -383,7 +445,12 @@
           onSource={(x) => (sourceOpen = x)}
         />
       {:else if tab === "chat"}
-        <ChatPanel {nb} {renderMarkdown} onOpenSet={showSet} />
+        <ChatPanel
+          {nb}
+          {renderMarkdown}
+          onOpenSet={showSet}
+          onOpenPage={openPage}
+        />
       {:else}
         {@render studioContent()}
       {/if}
@@ -398,6 +465,7 @@
       {nb}
       source={reading.source}
       startPage={reading.page}
+      markStartPage={reading.mark}
       onClose={() => (reading = null)}
       onCards={() => {
         reading = null;

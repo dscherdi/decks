@@ -18,6 +18,8 @@
   export let focus: { page: number; seq: number } | null = null;
   export let onFocusDone: (seq: number) => void = () => {};
   export let startPage = 1;
+  /** Outline the start page for a moment, so a link's target is easy to spot. */
+  export let markStartPage = false;
   export let onPageChange: (page: number) => void = () => {};
   export let compact = false;
   /** Other work is in flight, so the passage actions wait. */
@@ -93,7 +95,10 @@
     if (destroyed || !scroller) return;
     watch(scroller);
     if (focus) applyFocus(focus);
-    else goTo(startPage);
+    else {
+      goTo(startPage);
+      if (markStartPage) mark(startPage);
+    }
     scheduleWindow();
   }
 
@@ -177,6 +182,15 @@
     if (!el || !scroller) return;
     scroller.scrollTo({ top: Math.max(0, el.offsetTop - TOP_GAP) });
     anchor = { page, fraction: (scroller.scrollTop - el.offsetTop) / Math.max(1, el.offsetHeight) };
+  }
+
+  let markTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function mark(n: number): void {
+    const el = pageEls.get(clampPage(n));
+    if (!el) return;
+    el.addClass("decks-pdf-page-landed");
+    markTimer = setTimeout(() => el.removeClass("decks-pdf-page-landed"), 1800);
   }
 
   function applyFocus(f: { page: number; seq: number }): void {
@@ -364,7 +378,7 @@
     intersection?.disconnect();
     resizer?.disconnect();
     selectionDoc?.removeEventListener("selectionchange", onSelectionChange);
-    for (const timer of [windowTimer, scrollTimer, selectionTimer, resizeTimer]) {
+    for (const timer of [windowTimer, scrollTimer, selectionTimer, resizeTimer, markTimer]) {
       if (timer !== null) clearTimeout(timer);
     }
     queue = [];

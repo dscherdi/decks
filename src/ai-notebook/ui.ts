@@ -12,20 +12,22 @@ export function icon(node: HTMLElement, name: string) {
   };
 }
 
-export type RenderMarkdown = (source: string, el: HTMLElement) => void;
+export type RenderMarkdown = (source: string, el: HTMLElement) => Promise<void>;
 
-/** An action that renders markdown into the element with the given renderer. */
-export function markdownAction(render: RenderMarkdown) {
+/** An action that renders markdown into the element, then runs `after` on what it drew. */
+export function markdownAction(render: RenderMarkdown, after?: (el: HTMLElement) => void) {
   return (node: HTMLElement, content: string) => {
-    node.addClass("decks-nb-md");
-    node.empty();
-    render(content, node);
-    return {
-      update(next: string) {
-        node.empty();
-        render(next, node);
-      },
+    let drawn = 0;
+    const draw = (source: string): void => {
+      const run = ++drawn;
+      node.empty();
+      void render(source, node).then(() => {
+        if (after && run === drawn) after(node);
+      });
     };
+    node.addClass("decks-nb-md");
+    draw(content);
+    return { update: draw };
   };
 }
 

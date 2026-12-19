@@ -14,12 +14,21 @@
     nb: NotebookController;
     source: AiNotebookSource;
     startPage: number;
+    markStartPage?: boolean;
     onClose: () => void;
     onCards: () => void;
     onAsked: () => void;
   }
 
-  const { nb, source, startPage, onClose, onCards, onAsked }: Props = $props();
+  const {
+    nb,
+    source,
+    startPage,
+    markStartPage = false,
+    onClose,
+    onCards,
+    onAsked,
+  }: Props = $props();
   const doc = $derived(nb.store.doc(source.key));
   let busy = $state<"ask" | "cards" | null>(null);
 
@@ -62,6 +71,7 @@
         {doc}
         cardsByPage={nb.cardsByPage(source)}
         {startPage}
+        {markStartPage}
         {busy}
         askAvailable={Boolean(nb.svc.ask)}
         onAsk={(passage, question) => void ask(passage, question)}

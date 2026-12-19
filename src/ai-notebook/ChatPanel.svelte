@@ -13,18 +13,31 @@
   import type { NotebookController } from "./notebook.svelte";
   import AnswersPanel from "./AnswersPanel.svelte";
   import { icon, markdownAction, type RenderMarkdown } from "./ui";
+  import { linkCitations } from "./cite-links";
 
   interface Props {
     nb: NotebookController;
     renderMarkdown: RenderMarkdown;
     onOpenSet: (id: string) => void;
+    onOpenPage: (page: number, anchor: HTMLElement) => void;
     heading?: boolean;
   }
 
-  const { nb, renderMarkdown, onOpenSet, heading = false }: Props = $props();
+  const { nb, renderMarkdown, onOpenSet, onOpenPage, heading = false }: Props =
+    $props();
   const g = I18n.t.modals.aiGenerator;
   const t = g.notebook;
   const md = $derived(markdownAction(renderMarkdown));
+  const answerMd = $derived(
+    markdownAction(renderMarkdown, (el) =>
+      linkCitations(
+        el,
+        pageLabel,
+        (page) => I18n.format(t.openPageAt, { page }),
+        onOpenPage
+      )
+    )
+  );
 
   let draft = $state("");
   let box = $state<HTMLTextAreaElement | null>(null);
@@ -126,8 +139,7 @@
   }
 
   function pageLabel(page: number): string {
-    const label = I18n.format(g.reader.selectionPage, { page });
-    return nb.ticked.length > 1 && pdf ? `${sourceTitle(pdf)} ${label}` : label;
+    return I18n.format(g.reader.selectionPage, { page });
   }
 
   function gapsAction(
@@ -176,7 +188,7 @@
         >
           <div class="decks-nb-ov">{t.overview}</div>
           {#if overview}
-            <div class="decks-nb-answer" use:md={overview.text}></div>
+            <div class="decks-nb-answer" use:answerMd={overview.text}></div>
           {:else if nb.overviewBusy}
             <p class="decks-nb-meta decks-nb-pulse">{t.overviewLoading}</p>
           {/if}
@@ -220,7 +232,7 @@
         {:else}
           {@const action = gapsAction(item)}
           <div class="decks-nb-a">
-            <div class="decks-nb-answer" use:md={item.text}></div>
+            <div class="decks-nb-answer" use:answerMd={item.text}></div>
             {#if item.beyond}
               <div class="decks-nb-beyond">
                 <div class="decks-nb-beyond-head">
@@ -295,7 +307,13 @@
                 <span class="decks-nb-meta decks-nb-cites">
                   {#each item.pages as page, i (page)}
                     <span class="decks-nb-cite">{i + 1}</span>
-                    {pageLabel(page)}{i < item.pages.length - 1 ? " · " : ""}
+                    <button
+                      class="decks-nb-page-link"
+                      type="button"
+                      aria-label={I18n.format(t.openPageAt, { page })}
+                      onclick={(e) => onOpenPage(page, e.currentTarget)}
+                      >{pageLabel(page)}</button
+                    >{i < item.pages.length - 1 ? " · " : ""}
                   {/each}
                 </span>
               {/if}

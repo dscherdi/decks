@@ -55,11 +55,10 @@ export function notebookScreen(
       seed: o.seed,
       onBack: o.onBack,
       onStored: o.onStored,
-      renderMarkdown: (source: string, el: HTMLElement) => {
-        void MarkdownRenderer.render(o.app, source, el, "", renderer).catch(
-          () => el.setText(source)
-        );
-      },
+      renderMarkdown: (source: string, el: HTMLElement) =>
+        MarkdownRenderer.render(o.app, source, el, "", renderer).catch(() =>
+          el.setText(source)
+        ),
     },
   });
   return {
