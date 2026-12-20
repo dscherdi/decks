@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { I18n, generateDeckId, setLabel, type StudioSet } from "@decks/core";
+  import {
+    I18n,
+    checkedQuestionCount,
+    generateDeckId,
+    setLabel,
+    type StudioSet,
+  } from "@decks/core";
   import type { TFile } from "obsidian";
   import { FilePickerModal } from "../utils/file-picker";
   import { FolderPickerModal } from "../utils/folder-picker";
@@ -26,6 +32,19 @@
       .length
   );
   const questions = $derived(nb.isQuestionSet(set));
+  /** What Save writes, counted the way the title says it: a scenario counts its questions. */
+  const count = $derived(
+    questions
+      ? rows.reduce(
+          (n, r) =>
+            n + Math.max(1, checkedQuestionCount(nb.session.checkOf(r))),
+          0
+        )
+      : rows.length
+  );
+  const heading = $derived(
+    I18n.format(questions ? t.saveQuestions : t.saveCards, { count })
+  );
 
   let mode = $state<"new" | "append">("new");
   let name = $state("");
@@ -114,7 +133,7 @@
   role="presentation"
   onclick={(e) => e.target === e.currentTarget && onClose()}
 >
-  <div class="decks-nb-sheet" role="dialog" aria-modal="true">
+  <div class="decks-nb-sheet" role="dialog" aria-modal="true" aria-label={heading}>
     <div class="decks-nb-grab"></div>
     {#if result}
       <div class="decks-nb-saved">
@@ -145,11 +164,7 @@
       >
     {:else}
       <div>
-        <h3 class="decks-nb-sheet-title">
-          {I18n.format(questions ? t.saveQuestions : t.saveCards, {
-            count: rows.length,
-          })}
-        </h3>
+        <h3 class="decks-nb-sheet-title">{heading}</h3>
         <p class="decks-nb-meta decks-nb-from">
           {I18n.format(t.saveFrom, {
             set: setLabel(set),
@@ -244,9 +259,7 @@
         disabled={!canSave}
         onclick={() => void save()}
       >
-        {I18n.format(questions ? t.saveQuestions : t.saveCards, {
-          count: rows.length,
-        })}
+        {heading}
       </button>
       <button class="decks-nb-btn" type="button" onclick={onClose}
         >{t.cancel}</button

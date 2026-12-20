@@ -4,15 +4,16 @@
     readLabel,
     CHAT_SET_ID,
     I18n,
+    fixInstructionFor,
     formatPageList,
     isDefaultChatAnswers,
     sourceTitle,
     type AiTurnAction,
     type ChatItem,
   } from "@decks/core";
-  import type { NotebookController } from "./notebook.svelte";
+  import type { CardTalk, NotebookController } from "./notebook.svelte";
   import AnswersPanel from "./AnswersPanel.svelte";
-  import { icon, markdownAction, type RenderMarkdown } from "./ui";
+  import { icon, markdownAction, plainLine, type RenderMarkdown } from "./ui";
   import { linkCitations } from "./cite-links";
 
   interface Props {
@@ -20,11 +21,18 @@
     renderMarkdown: RenderMarkdown;
     onOpenSet: (id: string) => void;
     onOpenPage: (page: number, anchor: HTMLElement) => void;
+    onOpenCard: (setId: string, rowId: string) => void;
     heading?: boolean;
   }
 
-  const { nb, renderMarkdown, onOpenSet, onOpenPage, heading = false }: Props =
-    $props();
+  const {
+    nb,
+    renderMarkdown,
+    onOpenSet,
+    onOpenPage,
+    onOpenCard,
+    heading = false,
+  }: Props = $props();
   const g = I18n.t.modals.aiGenerator;
   const t = g.notebook;
   const md = $derived(markdownAction(renderMarkdown));
@@ -43,6 +51,7 @@
   let box = $state<HTMLTextAreaElement | null>(null);
   let scroller = $state<HTMLElement | null>(null);
   let answersOpen = $state(false);
+  let dockHeight = $state(0);
 
   const items = $derived(
     nb.chat.filter((c) => !(c.kind === "answer" && c.action?.id === "overview"))
@@ -51,6 +60,7 @@
   const pdf = $derived(nb.ticked.find((s) => s.kind === "pdf"));
   const canAsk = $derived(Boolean(nb.svc.ask));
   const lastItem = $derived(items[items.length - 1]);
+  const itemIds = $derived(new Set(items.map((i) => i.id)));
   const awaitingReply = $derived(
     lastItem?.kind === "answer" && Boolean(lastItem.check)
   );
@@ -66,8 +76,16 @@
     if (!a.beyond) parts.push(t.answersSourcesOnly);
     return parts.join(" · ");
   });
+  const changing = $derived(nb.changing);
+  const changingRow = $derived(
+    changing ? nb.session.rows.find((r) => r.id === changing.rowId) : undefined
+  );
+  /** An exam question cannot become a cloze. */
+  const changingQuestion = $derived(changingRow?.cardType === "mcq");
   const placeholder = $derived(
-    nb.ticked.length > 0 && awaitingReply
+    changing
+      ? t.changePlaceholder
+      : nb.ticked.length > 0 && awaitingReply
       ? t.yourAnswer
       : nb.ticked.length === 0
       ? nb.sources.length === 0
@@ -118,16 +136,55 @@
   $effect(() => {
     void items.length;
     void nb.asking;
+    void nb.cardTalk.map((c) => c.status).join();
     void tick().then(() =>
       scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" })
     );
   });
 
+  // An attached card is waiting for words.
+  $effect(() => {
+    if (changing) void tick().then(() => box?.focus());
+  });
+
+  /** Card changes in the order they were asked, each after the chat entry it followed. */
+  const talkAfter = $derived.by(() => {
+    const out = new Map<string | null, CardTalk[]>();
+    for (const talk of nb.cardTalk)
+      out.set(talk.afterId, [...(out.get(talk.afterId) ?? []), talk]);
+    return out;
+  });
+  const talkOrphans = $derived(
+    nb.cardTalk.filter((c) => c.afterId !== null && !itemIds.has(c.afterId))
+  );
+
   async function send(text = draft, whole = false): Promise<void> {
     const question = text.trim();
-    if (!question || nb.asking) return;
+    if (!question) return;
+    if (changing) {
+      if (text === draft) draft = "";
+      await nb.changeCard(question, question);
+      return;
+    }
+    if (nb.asking) return;
     if (text === draft) draft = "";
     await nb.ask(question, { noTicked: t.noTicked, failed: g.chat.failed }, whole);
+  }
+
+  function quick(kind: "shorter" | "split" | "cloze" | "simpler"): void {
+    const said = {
+      shorter: t.fixShorter,
+      split: t.quickSplit,
+      cloze: t.quickCloze,
+      simpler: t.quickSimpler,
+    }[kind];
+    const instruction =
+      kind === "split" || kind === "cloze"
+        ? fixInstructionFor(kind)
+        : kind === "shorter"
+          ? t.shorterInstruction
+          : t.simplerInstruction;
+    void nb.changeCard(said, instruction, kind === "split", kind === "cloze");
   }
 
   function noCards(): void {
@@ -169,6 +226,97 @@
   }
 </script>
 
+{#snippet talkBlock(talk: CardTalk)}
+  <div class="decks-nb-q decks-nb-q-card">
+    <button
+      class="decks-nb-qref"
+      type="button"
+      onclick={() => onOpenCard(talk.setId, talk.childIds?.[0] ?? talk.rowId)}
+    >
+      <span use:icon={"layers"}></span>
+      <span class="decks-nb-qref-text"
+        >{I18n.format(t.cardRef, { n: talk.n, front: plainLine(talk.front) })}</span
+      >
+    </button>
+    <span class="decks-nb-q-said" dir="auto">{talk.said}</span>
+  </div>
+  {#if talk.status === "busy"}
+    <p class="decks-nb-meta decks-nb-pulse decks-nb-talk-line">
+      {t.changeBusy}
+    </p>
+  {:else if talk.status === "failed"}
+    <div class="decks-nb-error">{talk.error ?? t.changeFailed}</div>
+  {:else}
+    <div class="decks-nb-a">
+      <p class="decks-nb-talk-line">
+        {I18n.format(t.changeReply, { count: talk.cards.length })}
+      </p>
+      <div
+        class="decks-nb-proposal"
+        class:decks-nb-proposal-done={talk.status !== "ready"}
+      >
+        <div class="decks-nb-proposal-head">
+          <span class="decks-nb-ov"
+            >{I18n.format(t.replacesCard, { n: talk.n })}</span
+          >
+          {#if talk.status === "ready"}
+            <button
+              class="decks-nb-btn decks-nb-btn-text decks-nb-btn-small"
+              type="button"
+              onclick={() => onOpenCard(talk.setId, talk.rowId)}
+              >{t.seeCard}</button
+            >
+          {/if}
+        </div>
+        {#each talk.cards as card, i (i)}
+          <div class="decks-nb-minicard">
+            <div class="decks-nb-minicard-front" dir="auto" use:md={card.front}
+            ></div>
+            <span class="decks-nb-minicard-rule" aria-hidden="true"></span>
+            <div class="decks-nb-minicard-back" dir="auto" use:md={card.back}
+            ></div>
+          </div>
+        {/each}
+        {#if talk.status === "ready"}
+          <div class="decks-nb-proposal-acts">
+            <button
+              class="decks-nb-btn decks-nb-btn-primary"
+              type="button"
+              onclick={() => void nb.acceptTalk(talk.id)}
+            >
+              {I18n.format(t.replaceCard, { count: talk.cards.length })}
+            </button>
+            <button
+              class="decks-nb-btn"
+              type="button"
+              onclick={() => nb.keepTalk(talk.id)}>{t.keepMine}</button
+            >
+          </div>
+        {:else if talk.status === "replaced"}
+          <div class="decks-nb-receipt">
+            <span use:icon={"check"}></span>
+            <span class="decks-nb-receipt-text"
+              >{I18n.format(t.replacedCard, {
+                n: talk.n,
+                count: talk.cards.length,
+              })}</span
+            >
+            <button
+              class="decks-nb-btn decks-nb-btn-text decks-nb-btn-small"
+              type="button"
+              onclick={() => onOpenSet(talk.setId)}>{t.open}</button
+            >
+          </div>
+        {:else}
+          <p class="decks-nb-meta decks-nb-talk-line">
+            {I18n.format(t.keptCard, { n: talk.n })}
+          </p>
+        {/if}
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 <div class="decks-nb-chat">
   {#if heading}
     <div class="decks-nb-colhead">
@@ -180,7 +328,10 @@
     </div>
   {/if}
   <div class="decks-nb-thread" bind:this={scroller}>
-    <div class="decks-nb-thread-inner">
+    <div
+      class="decks-nb-thread-inner"
+      style:padding-bottom="{Math.max(150, dockHeight + 32)}px"
+    >
       {#if nb.ticked.length > 0}
         <section
           class="decks-nb-overview"
@@ -226,6 +377,9 @@
         </p>
       {/if}
 
+      {#each talkAfter.get(null) ?? [] as talk (talk.id)}{@render talkBlock(
+          talk
+        )}{/each}
       {#each items as item (item.id)}
         {#if item.kind === "question"}
           <div class="decks-nb-q" dir="auto">{item.text}</div>
@@ -349,7 +503,11 @@
             {/if}
           </div>
         {/if}
+        {#each talkAfter.get(item.id) ?? [] as talk (talk.id)}{@render talkBlock(
+            talk
+          )}{/each}
       {/each}
+      {#each talkOrphans as talk (talk.id)}{@render talkBlock(talk)}{/each}
       {#if nb.asking}
         <p class="decks-nb-meta decks-nb-pulse">{g.chat.asking}</p>
       {/if}
@@ -359,32 +517,96 @@
     </div>
   </div>
 
-  <div class="decks-nb-dock">
-  {#if !heading}{@render answersChip()}{/if}
+  <div
+    class="decks-nb-dock"
+    class:decks-nb-dock-solid={changing}
+    bind:clientHeight={dockHeight}
+  >
+  {#if changing}
+    <div class="decks-nb-quick" role="group" aria-label={t.quickChanges}>
+      <button
+        class="decks-nb-chip decks-nb-chip-fill"
+        type="button"
+        onclick={() => quick("shorter")}>{t.fixShorter}</button
+      >
+      <button
+        class="decks-nb-chip decks-nb-chip-fill"
+        type="button"
+        onclick={() => quick("split")}>{t.quickSplit}</button
+      >
+      {#if !changingQuestion}
+        <button
+          class="decks-nb-chip decks-nb-chip-fill"
+          type="button"
+          onclick={() => quick("cloze")}>{t.quickCloze}</button
+        >
+      {/if}
+      <button
+        class="decks-nb-chip decks-nb-chip-fill"
+        type="button"
+        onclick={() => quick("simpler")}>{t.quickSimpler}</button
+      >
+    </div>
+  {:else if !heading}
+    {@render answersChip()}
+  {/if}
   <form
     class="decks-nb-prompt"
+    class:decks-nb-prompt-card={changing}
     onsubmit={(e) => {
       e.preventDefault();
       void send();
     }}
   >
-    <textarea
-      bind:this={box}
-      bind:value={draft}
-      rows="1"
-      {placeholder}
-      aria-label={placeholder}
-      disabled={!canAsk || nb.ticked.length === 0}
-      onkeydown={keydown}
-    ></textarea>
-    <button
-      class="decks-nb-round decks-nb-round-accent"
-      type="submit"
-      aria-label={g.chat.ask}
-      disabled={!canAsk || nb.asking || draft.trim().length === 0}
-    >
-      <span use:icon={"arrow-up"}></span>
-    </button>
+    {#if changing}
+      <div class="decks-nb-cardref">
+        <span class="decks-nb-cardref-icon" aria-hidden="true"
+          ><span></span><span></span><span></span></span
+        >
+        <button
+          class="decks-nb-cardref-text"
+          type="button"
+          onclick={() => onOpenCard(changing.setId, changing.rowId)}
+        >
+          <span class="decks-nb-meta"
+            >{I18n.format(t.changingCard, {
+              n: changing.n,
+              total: changing.total,
+            })}</span
+          >
+          <span class="decks-nb-cardref-front" dir="auto"
+            >{plainLine(changingRow?.card.front ?? "")}</span
+          >
+        </button>
+        <button
+          class="decks-nb-cardref-x"
+          type="button"
+          aria-label={t.removeCardRef}
+          onclick={() => nb.detachCard()}><span use:icon={"x"}></span></button
+        >
+      </div>
+    {/if}
+    <div class="decks-nb-prompt-row">
+      <textarea
+        bind:this={box}
+        bind:value={draft}
+        rows="1"
+        {placeholder}
+        aria-label={placeholder}
+        disabled={!changing && (!canAsk || nb.ticked.length === 0)}
+        onkeydown={keydown}
+      ></textarea>
+      <button
+        class="decks-nb-round decks-nb-round-accent"
+        type="submit"
+        aria-label={g.chat.ask}
+        disabled={changing
+          ? draft.trim().length === 0
+          : !canAsk || nb.asking || draft.trim().length === 0}
+      >
+        <span use:icon={"arrow-up"}></span>
+      </button>
+    </div>
   </form>
   </div>
   {#if answersOpen}
@@ -625,8 +847,246 @@
     box-shadow: var(--decks-nb-float);
     padding: 6px 6px 6px 16px;
     display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .decks-nb-prompt-row {
+    display: flex;
     align-items: flex-end;
     gap: 8px;
+  }
+
+  .decks-nb-prompt-card {
+    padding: 8px 6px 6px 8px;
+    border-radius: 20px;
+  }
+
+  .decks-nb-prompt-card .decks-nb-prompt-row {
+    padding-inline-start: 8px;
+  }
+
+  .decks-nb-cardref {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 4px 6px 10px;
+    border-radius: 14px;
+    background: var(--background-secondary);
+  }
+
+  .decks-nb-cardref-icon {
+    flex: none;
+    width: 30px;
+    height: 22px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--background-primary);
+    box-shadow: var(--decks-nb-ring);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+  }
+
+  .decks-nb-cardref-icon span {
+    height: 2px;
+    border-radius: 1px;
+    background: var(--text-muted);
+  }
+
+  .decks-nb-cardref-icon span:nth-child(2) {
+    background: var(--interactive-accent);
+  }
+
+  .decks-nb-cardref-icon span:nth-child(3) {
+    width: 60%;
+  }
+
+  .decks-nb-cardref-text {
+    flex: 1;
+    min-width: 0;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .decks-nb-cardref-text:hover {
+    background: transparent;
+  }
+
+  .decks-nb-cardref-text .decks-nb-meta {
+    font-size: var(--font-ui-smaller);
+  }
+
+  .decks-nb-cardref-front {
+    font-size: var(--font-ui-small);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .decks-nb-cardref-x {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 999px;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .decks-nb-dock-solid {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-width: none;
+    padding: 8px 12px 12px;
+    align-items: center;
+    background: var(--background-secondary);
+    border-top: 1px solid var(--background-modifier-border);
+    pointer-events: auto;
+  }
+
+  :global(.decks-nb-wide) .decks-nb-dock-solid {
+    background: var(--background-primary);
+    border-radius: 0 0 var(--decks-nb-radius) var(--decks-nb-radius);
+  }
+
+  .decks-nb-dock-solid > * {
+    width: 100%;
+    max-width: 600px;
+  }
+
+  .decks-nb-quick {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .decks-nb-quick .decks-nb-chip {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .decks-nb-q-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 86%;
+    padding: 8px 12px 10px;
+    white-space: normal;
+  }
+
+  .decks-nb-q-said {
+    white-space: pre-wrap;
+  }
+
+  .decks-nb-qref {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: auto;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .decks-nb-qref:hover {
+    background: transparent;
+    color: var(--text-normal);
+  }
+
+  .decks-nb-qref-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .decks-nb-talk-line {
+    margin: 0;
+  }
+
+  .decks-nb-proposal {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 16px;
+    background: var(--background-primary);
+    box-shadow: var(--decks-nb-ring);
+  }
+
+  .decks-nb-proposal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 26px;
+  }
+
+  .decks-nb-proposal-done .decks-nb-minicard {
+    opacity: 0.7;
+  }
+
+  .decks-nb-minicard {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--background-secondary);
+  }
+
+  .decks-nb-minicard-front {
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  .decks-nb-minicard-rule {
+    height: 2px;
+    background: var(--interactive-accent);
+  }
+
+  .decks-nb-minicard-back {
+    font-size: var(--font-ui-small);
+    line-height: 1.45;
+    color: var(--text-muted);
+  }
+
+  .decks-nb-proposal-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  /* Long labels put the two buttons on two rows rather than wrapping inside one. */
+  .decks-nb-proposal-acts .decks-nb-btn {
+    flex: 1 0 auto;
+    white-space: nowrap;
   }
 
   .decks-nb-prompt textarea {

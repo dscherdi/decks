@@ -2,7 +2,7 @@ import type {
   AiCritiqueService,
   CritiqueCard,
   CritiqueResult,
-  GeneratedCardType,
+  GenerationForm,
 } from "@decks/core";
 import { critiqueSentinelForTier } from "@decks/core";
 import type { DecksSettings } from "../settings";
@@ -24,7 +24,7 @@ export class AiCritiqueController {
 
   async critique(
     cards: CritiqueCard[],
-    options?: { model?: string; cardType?: GeneratedCardType },
+    options?: { model?: string; cardType?: GenerationForm },
     signal?: AbortSignal,
   ): Promise<CritiqueResult | null> {
     if (cards.length === 0) return { verdicts: [] };

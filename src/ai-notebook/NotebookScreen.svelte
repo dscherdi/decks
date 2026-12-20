@@ -18,11 +18,12 @@
   import StudioPanel, { type StudioForm } from "./StudioPanel.svelte";
   import SetView from "./SetView.svelte";
   import CoverageView from "./CoverageView.svelte";
+  import QuestionsView from "./QuestionsView.svelte";
   import OptionsSheet from "./OptionsSheet.svelte";
   import AddSourceSheet from "./AddSourceSheet.svelte";
   import SourceSheet from "./SourceSheet.svelte";
   import SaveSheet from "./SaveSheet.svelte";
-  import CardSheet from "./CardSheet.svelte";
+  import CardView from "./CardView.svelte";
   import OneAtATime from "./OneAtATime.svelte";
   import ReaderOverlay from "./ReaderOverlay.svelte";
   import { ConfirmModal } from "../components/ConfirmModal";
@@ -63,13 +64,14 @@
   type StudioView =
     | { kind: "list" }
     | { kind: "set"; id: string }
-    | { kind: "coverage" };
+    | { kind: "coverage" }
+    | { kind: "questions" };
   let studio = $state<StudioView>({ kind: "list" });
   let form = $state<StudioForm | null>(null);
   let adding = $state(false);
   let sourceOpen = $state<AiNotebookSource | null>(null);
   let saving = $state<string | null>(null);
-  let card = $state<{ setId: string; row: StagedRow } | null>(null);
+  let card = $state<{ setId: string; rowId: string } | null>(null);
   let oneByOne = $state<string | null>(null);
   let reading = $state<{
     source: AiNotebookSource;
@@ -82,6 +84,8 @@
   const openSet = $derived(
     studio.kind === "set" ? nb.setById(studio.id) : undefined
   );
+  /** Set and coverage views keep their actions in a bar on the bottom edge, so their column does not scroll. */
+  const docked = $derived(studio.kind !== "list");
   const studioBadge = $derived(
     nb.sets.filter((set) => nb.saveable(set).length > 0).length +
       (nb.run ? 1 : 0)
@@ -195,8 +199,29 @@
     if (!wide) tab = "studio";
   }
 
+  function openCard(setId: string, rowId: string): void {
+    if (nb.setById(setId)) card = { setId, rowId };
+  }
+
+  /** The card goes to the chat's message box, where the change is asked for. */
+  function changeInChat(
+    setId: string,
+    row: StagedRow,
+    n: number,
+    total: number
+  ): void {
+    nb.attachCard({ setId, rowId: row.id, n, total });
+    card = null;
+    if (!wide) tab = "chat";
+  }
+
   function showCoverage(): void {
     studio = { kind: "coverage" };
+    if (!wide) tab = "studio";
+  }
+
+  function showQuestions(): void {
+    studio = { kind: "questions" };
     if (!wide) tab = "studio";
   }
 
@@ -338,17 +363,24 @@
       set={openSet}
       {renderMarkdown}
       onBack={() => (studio = { kind: "list" })}
-      onCard={(row) => (card = { setId: openSet.id, row })}
+      onCard={(row) => (card = { setId: openSet.id, rowId: row.id })}
       onOneByOne={() => (oneByOne = openSet.id)}
       onSave={() => (saving = openSet.id)}
     />
   {:else if studio.kind === "coverage"}
     <CoverageView {nb} onBack={() => (studio = { kind: "list" })} />
+  {:else if studio.kind === "questions"}
+    <QuestionsView
+      {nb}
+      onBack={() => (studio = { kind: "list" })}
+      onMade={() => (studio = { kind: "list" })}
+    />
   {:else}
     <StudioPanel
       {nb}
       heading={wide}
       onForm={(f) => (form = f)}
+      onQuestions={showQuestions}
       onOpenSet={showSet}
       onCoverage={showCoverage}
     />
@@ -425,19 +457,25 @@
           heading
           onOpenSet={showSet}
           onOpenPage={openPage}
+          onOpenCard={openCard}
         />
       </main>
       <aside class="decks-nb-panel decks-nb-col-studio">
         <div
           class="decks-nb-col-scroll"
           class:decks-nb-col-pad={studio.kind !== "list"}
+          class:decks-nb-col-docked={docked}
         >
           {@render studioContent()}
         </div>
       </aside>
     </div>
   {:else}
-    <div class="decks-nb-body" class:decks-nb-body-chat={tab === "chat"}>
+    <div
+      class="decks-nb-body"
+      class:decks-nb-body-chat={tab === "chat"}
+      class:decks-nb-body-docked={tab === "studio" && docked}
+    >
       {#if tab === "sources"}
         <SourcesPanel
           {nb}
@@ -450,6 +488,7 @@
           {renderMarkdown}
           onOpenSet={showSet}
           onOpenPage={openPage}
+          onOpenCard={openCard}
         />
       {:else}
         {@render studioContent()}
@@ -469,11 +508,13 @@
       onClose={() => (reading = null)}
       onCards={() => {
         reading = null;
+        card = null;
         studio = { kind: "list" };
         if (!wide) tab = "studio";
       }}
       onAsked={() => {
         reading = null;
+        card = null;
         if (!wide) tab = "chat";
       }}
     />
@@ -486,7 +527,7 @@
         {set}
         {renderMarkdown}
         onClose={() => (oneByOne = null)}
-        onEdit={(row) => (card = { setId: set.id, row })}
+        onEdit={(row) => (card = { setId: set.id, rowId: row.id })}
       />
     {/if}
   {/if}
@@ -524,14 +565,17 @@
   {#if card}
     {@const set = nb.setById(card.setId)}
     {#if set}
-      <CardSheet
-        {nb}
-        {set}
-        row={card.row}
-        {renderMarkdown}
-        onClose={() => (card = null)}
-        onRead={(key, p) => read(key, p)}
-      />
+      {#key card.rowId}
+        <CardView
+          {nb}
+          {set}
+          rowId={card.rowId}
+          {renderMarkdown}
+          onClose={() => (card = null)}
+          onOpenPage={openAt}
+          onChange={(row, n, total) => changeInChat(set.id, row, n, total)}
+        />
+      {/key}
     {/if}
   {/if}
   {#if renaming !== null}
@@ -629,6 +673,14 @@
     padding-bottom: 0;
   }
 
+  .decks-nb-body-docked {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    margin: 0 calc(-1 * var(--decks-nb-edge));
+    padding: 0 var(--decks-nb-edge);
+  }
+
   .decks-nb-columns {
     flex: 1;
     min-height: 0;
@@ -667,6 +719,16 @@
 
   .decks-nb-col-pad {
     padding: 12px 12px 0;
+  }
+
+  .decks-nb-col-docked {
+    --decks-nb-edge: 12px;
+    --decks-nb-dock-bg: var(--background-primary);
+    --decks-nb-card-bg: var(--background-secondary);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
   }
 
   .decks-nb-errorline {

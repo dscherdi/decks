@@ -31,11 +31,20 @@ export function markdownAction(render: RenderMarkdown, after?: (el: HTMLElement)
   };
 }
 
-/** Plain text of a markdown line, for one-line previews. */
+/** A card's markdown as one plain line, for chips and labels. */
 export function plainLine(text: string): string {
   return text
+    .replace(/\{\{c\d+::(.*?)(::.*?)?\}\}/g, "$1")
+    .replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/==([^=]+)==/g, "$1")
-    .replace(/[*_`#>]/g, "")
+    .replace(/[*_`~=#>$\\]/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Whether a card's front holds a cloze deletion. */
+export function isCloze(front: string): boolean {
+  return /\{\{c\d+::/.test(front);
 }

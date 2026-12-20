@@ -14,10 +14,12 @@ import {
   OVERVIEW_QUESTION_NO_CARDS,
   ThinkingBuffer,
   actionCardType,
+  actionForm,
   actionInstruction,
   actionLabel,
   aiConceptId,
   buildConceptRows,
+  cardTypeOfForm,
   chapterIdsForPages,
   chatItems,
   chunkLabel,
@@ -28,6 +30,7 @@ import {
   generatedCardId,
   getExamDeckTag,
   isCrammed,
+  isScenarioCard,
   latestOverview,
   ocrSentinelForTier,
   offersContinue,
@@ -35,6 +38,7 @@ import {
   passageSource,
   planChunks,
   repairCardFormat,
+  SCENARIO_KEEP_FORM,
   sessionName,
   shouldChunk,
   sourceTitle,
@@ -55,6 +59,7 @@ import {
   type GenerateResult,
   type GeneratedCard,
   type GeneratedCardType,
+  type GenerationForm,
   type GenerationStage,
   type OcrRunner,
   type PassageText,
@@ -81,6 +86,38 @@ export interface RunState {
   progressAt: number;
   made: number;
   section: { index: number; total: number; title: string } | null;
+}
+
+/** A card sent to the chat to be changed, and what came back. Kept for this visit only. */
+export interface CardTalk {
+  id: string;
+  setId: string;
+  rowId: string;
+  n: number;
+  front: string;
+  said: string;
+  /** The chat entry it follows; null before the first. */
+  afterId: string | null;
+  status: "busy" | "ready" | "failed" | "replaced" | "kept";
+  cards: GeneratedCard[];
+  split: boolean;
+  error?: string;
+  childIds?: string[];
+}
+
+/** The card attached to the chat's message box. */
+export interface CardRef {
+  setId: string;
+  rowId: string;
+  n: number;
+  total: number;
+}
+
+export interface ListRows {
+  check: StagedRow[];
+  ready: StagedRow[];
+  skipped: StagedRow[];
+  saved: StagedRow[];
 }
 
 export interface SetOutcome {
@@ -162,6 +199,9 @@ export class NotebookController {
   error = $state<string | null>(null);
   saving = $state(false);
   model = $state("");
+  changing = $state<CardRef | null>(null);
+  cardTalk = $state<CardTalk[]>([]);
+  private talkSeq = 0;
 
   private controller: AbortController | null = null;
   private conceptControllers = new Map<string, AbortController>();
@@ -240,6 +280,23 @@ export class NotebookController {
   liveRows(set: StudioSet): StagedRow[] {
     const replaced = this.replacedIds();
     return this.rowsOf(set).filter((r) => !replaced.has(r.id) || r.saved);
+  }
+
+  /** A set's cards as the list shows them: to check, ready, skipped, saved. Replaced originals are left out. */
+  listRows(set: StudioSet): ListRows {
+    const out: ListRows = { check: [], ready: [], skipped: [], saved: [] };
+    for (const row of this.liveRows(set)) {
+      if (row.saved) out.saved.push(row);
+      else if (!row.keep) out.skipped.push(row);
+      else if (this.needsLook(row)) out.check.push(row);
+      else out.ready.push(row);
+    }
+    return out;
+  }
+
+  orderedRows(set: StudioSet): StagedRow[] {
+    const { check, ready, skipped, saved } = this.listRows(set);
+    return [...check, ...ready, ...skipped, ...saved];
   }
 
   replacedIds(): Set<string> {
@@ -537,20 +594,21 @@ export class NotebookController {
       firstRound = null;
       return id;
     };
-    const made: string[] = [];
+    const made: Array<{ id: string; form: GenerationForm }> = [];
     try {
       for (const step of this.plan(action, owner)) {
         if (signal.aborted) break;
         if (step.section && this.run)
           this.run = { ...this.run, section: step.section };
+        const form = step.form ?? cardType;
         const result = await this.generate(step.source, nextRound(), {
           ask: step.ask,
-          cardType,
+          form,
           only: step.only,
           conceptId: step.conceptId,
           existing: owner ? this.rowsOf(owner) : undefined,
           context: step.context,
-          onRow: (id) => made.push(id),
+          onRow: (id) => made.push({ id, form }),
         });
         if (result.error) {
           outcome.error = result.error;
@@ -570,7 +628,12 @@ export class NotebookController {
       this.run = null;
       this.controller = null;
       await this.session.persist(this.db).catch(() => {});
-      if (made.length > 0) this.critique(made, cardType);
+      for (const form of new Set(made.map((m) => m.form))) {
+        this.critique(
+          made.filter((m) => m.form === form).map((m) => m.id),
+          form
+        );
+      }
     }
   }
 
@@ -584,6 +647,7 @@ export class NotebookController {
     conceptId?: string;
     context?: string;
     section?: { index: number; total: number; title: string };
+    form?: GenerationForm;
   }> {
     const find = (key: string | null) =>
       (key ? this.sources.find((s) => s.key === key) : undefined) ??
@@ -612,6 +676,7 @@ export class NotebookController {
             total: action.sections.length,
             title: section.title,
           },
+          form: actionForm(action, section),
         }));
       }
       case "fill_gaps": {
@@ -680,7 +745,7 @@ export class NotebookController {
     roundId: string,
     opts: {
       ask: string;
-      cardType: GeneratedCardType;
+      form: GenerationForm;
       only?: Set<string>;
       conceptId?: string;
       existing?: StagedRow[];
@@ -703,7 +768,7 @@ export class NotebookController {
           "generate",
           roundId,
           opts.conceptId,
-          { cardType: opts.cardType, sourceKey: source?.key ?? null }
+          { cardType: cardTypeOfForm(opts.form), sourceKey: source?.key ?? null }
         );
         opts.onRow(row.id);
         if (this.run)
@@ -745,7 +810,7 @@ export class NotebookController {
           prompt: opts.ask,
           chunks,
           existingCards,
-          cardType: opts.cardType,
+          cardType: opts.form,
           model,
         },
         handlers,
@@ -781,7 +846,7 @@ export class NotebookController {
         sourceContext: text || undefined,
         existingCards,
         maxBatches: 1,
-        cardType: opts.cardType,
+        cardType: opts.form,
         images: images && images.length > 0 ? images : undefined,
         model,
       },
@@ -822,7 +887,7 @@ export class NotebookController {
     this.session.schedulePersist(this.db);
   }
 
-  private critique(ids: string[], cardType: GeneratedCardType): void {
+  private critique(ids: string[], cardType: GenerationForm): void {
     const cards = this.session.rows
       .filter((r) => ids.includes(r.id))
       .map((r) => ({ id: r.id, card: r.card }));
@@ -847,6 +912,20 @@ export class NotebookController {
     this.fixing = next;
   }
 
+  /** What a row was made as: a scenario is a question card holding several questions. */
+  private formOf(row: StagedRow): GenerationForm {
+    return row.cardType === "mcq" && isScenarioCard(row.card)
+      ? "scenario"
+      : row.cardType;
+  }
+
+  /** A change asked of a scenario keeps its form. */
+  private keepingForm(row: StagedRow, instructions: string): string {
+    return this.formOf(row) === "scenario"
+      ? `${instructions}\n\n${SCENARIO_KEEP_FORM}`
+      : instructions;
+  }
+
   fixFor(row: StagedRow): FixAction | null {
     return row.verdict ? fixActionFor(row.verdict.codes, row.cardType) : null;
   }
@@ -864,7 +943,7 @@ export class NotebookController {
           ? formatIssueSummary(this.session.formatOf(row))
           : (row.verdict?.fix ?? "");
       const produced = await this.svc.refine(row.card, {
-        instructions: fixInstructionFor(action, detail),
+        instructions: this.keepingForm(row, fixInstructionFor(action, detail)),
         split: action === "split",
         cloze: action === "cloze",
         sourceContext:
@@ -879,44 +958,13 @@ export class NotebookController {
       );
       this.critique(
         children.map((c) => c.id),
-        row.cardType
+        this.formOf(row)
       );
     } catch (e) {
       this.error = this.describe(e);
     } finally {
       this.setFixing(row.id, false);
     }
-  }
-
-  async suggest(
-    row: StagedRow,
-    instructions: string,
-    split = false,
-    cloze = false
-  ): Promise<GeneratedCard[]> {
-    this.setFixing(row.id, true);
-    try {
-      const produced = await this.svc.refine(row.card, {
-        instructions,
-        split,
-        cloze,
-        model: this.model || undefined,
-      });
-      return produced.map(repairCardFormat);
-    } catch (e) {
-      this.error = this.describe(e);
-      return [];
-    } finally {
-      this.setFixing(row.id, false);
-    }
-  }
-
-  async useSuggestion(
-    row: StagedRow,
-    cards: GeneratedCard[],
-    split: boolean
-  ): Promise<StagedRow[]> {
-    return this.adopt(row, split ? "split" : "rewrite", cards);
   }
 
   private async contextFor(row: StagedRow): Promise<string | undefined> {
@@ -988,6 +1036,93 @@ export class NotebookController {
   clearUnsaved(): void {
     this.session.clear();
     this.session.schedulePersist(this.db);
+  }
+
+  // --- Changing a card in the chat ----------------------------------------
+
+  attachCard(ref: CardRef): void {
+    this.changing = ref;
+  }
+
+  detachCard(): void {
+    this.changing = null;
+  }
+
+  /** Ask for a change to the attached card; the reply is a proposal until Replace or Keep mine. */
+  async changeCard(
+    said: string,
+    instructions: string,
+    split = false,
+    cloze = false
+  ): Promise<void> {
+    const ref = this.changing;
+    const row = ref
+      ? this.session.rows.find((r) => r.id === ref.rowId)
+      : undefined;
+    if (!ref || !row || row.saved || !instructions.trim()) return;
+    const shown = this.chat.filter(
+      (c) => !(c.kind === "answer" && c.action?.id === "overview")
+    );
+    const last = shown[shown.length - 1];
+    const talk: CardTalk = {
+      id: `talk-${++this.talkSeq}`,
+      setId: ref.setId,
+      rowId: row.id,
+      n: ref.n,
+      front: row.card.front,
+      said,
+      afterId: last?.id ?? null,
+      status: "busy",
+      cards: [],
+      split,
+    };
+    this.cardTalk = [...this.cardTalk, talk];
+    this.changing = null;
+    this.setFixing(row.id, true);
+    try {
+      const produced = await this.svc.refine(row.card, {
+        instructions: this.keepingForm(row, instructions),
+        split,
+        cloze,
+        model: this.model || undefined,
+      });
+      const cards = produced.map(repairCardFormat);
+      this.updateTalk(
+        talk.id,
+        cards.length > 0 ? { status: "ready", cards } : { status: "failed" }
+      );
+    } catch (e) {
+      this.updateTalk(talk.id, { status: "failed", error: this.describe(e) });
+    } finally {
+      this.setFixing(row.id, false);
+    }
+  }
+
+  async acceptTalk(id: string): Promise<void> {
+    const talk = this.cardTalk.find((t) => t.id === id);
+    const row = talk
+      ? this.session.rows.find((r) => r.id === talk.rowId)
+      : undefined;
+    if (!talk || talk.status !== "ready" || !row || row.saved) return;
+    const children = await this.adopt(
+      row,
+      talk.split ? "split" : "rewrite",
+      talk.cards
+    );
+    this.updateTalk(id, {
+      status: "replaced",
+      childIds: children.map((c) => c.id),
+    });
+  }
+
+  keepTalk(id: string): void {
+    this.updateTalk(id, { status: "kept" });
+  }
+
+  private updateTalk(id: string, patch: Partial<CardTalk>): void {
+    this.cardTalk = this.cardTalk.map((t) =>
+      t.id === id ? { ...t, ...patch } : t
+    );
   }
 
   // --- Chat ---------------------------------------------------------------
@@ -1220,6 +1355,7 @@ export class NotebookController {
 
   clearChat(): void {
     this.chatError = null;
+    this.cardTalk = [];
     this.session.clearChat();
     void this.session
       .persist(this.db)

@@ -1,9 +1,13 @@
 <script lang="ts">
   import { I18n } from "@decks/core";
   import { TFile } from "obsidian";
-  import { FilePickerModal } from "../utils/file-picker";
-  import { IMAGE_EXTENSIONS, PDF_MAX_BYTES } from "../utils/attachments";
   import type { NotebookController } from "./notebook.svelte";
+  import {
+    pdfTooLarge,
+    photosLabel,
+    pickVaultImage,
+    pickVaultPdf,
+  } from "./source-pickers";
   import { icon } from "./ui";
 
   interface Props {
@@ -51,10 +55,9 @@
     name: string,
     path: string | null
   ): Promise<void> {
-    if (bytes.byteLength > PDF_MAX_BYTES) {
-      error = I18n.format(g.pdfTooLarge, {
-        max: Math.round(PDF_MAX_BYTES / (1024 * 1024)),
-      });
+    const tooLarge = pdfTooLarge(bytes);
+    if (tooLarge) {
+      error = tooLarge;
       return;
     }
     busy = true;
@@ -64,47 +67,22 @@
     else onClose();
   }
 
-  function pickVaultPdf(): void {
-    const files = nb.app.vault
-      .getFiles()
-      .filter((f) => f.extension.toLowerCase() === "pdf");
-    new FilePickerModal(
-      nb.app,
-      files,
-      (file) =>
-        void nb.app.vault
-          .readBinary(file)
-          .then((bytes) => addPdfBytes(bytes, file.name, file.path)),
-      g.deckSearchPlaceholder
-    ).open();
+  function pickPdf(): void {
+    pickVaultPdf(nb.app, (bytes, file) => {
+      void addPdfBytes(bytes, file.name, file.path);
+    });
   }
 
   function pickImage(): void {
-    const files = nb.app.vault
-      .getFiles()
-      .filter(
-        (f) =>
-          IMAGE_EXTENSIONS.includes(f.extension.toLowerCase()) &&
-          !images.includes(f.path)
-      );
-    new FilePickerModal(
-      nb.app,
-      files,
-      (file) => (images = [...images, file.path].slice(0, 10 - photoFiles.length)),
-      g.deckSearchPlaceholder
-    ).open();
+    pickVaultImage(nb.app, images, (file) => {
+      images = [...images, file.path].slice(0, 10 - photoFiles.length);
+    });
   }
 
   async function add(): Promise<void> {
     busy = true;
     for (const path of picked) await nb.addNote(path);
-    if (photoCount > 0) {
-      const date = new Date().toLocaleDateString(undefined, {
-        day: "numeric",
-        month: "short",
-      });
-      await nb.addImages(images, I18n.format(t.photosLabel, { date }), photoFiles);
-    }
+    if (photoCount > 0) await nb.addImages(images, photosLabel(), photoFiles);
     busy = false;
     onClose();
   }
@@ -123,7 +101,7 @@
         class="decks-nb-kind"
         type="button"
         disabled={busy}
-        onclick={pickVaultPdf}
+        onclick={pickPdf}
       >
         <span class="decks-nb-plate"><span use:icon={"file-text"}></span></span>
         <span

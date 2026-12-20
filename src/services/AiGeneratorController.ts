@@ -1,7 +1,7 @@
 import type {
   AiGenerationService,
   GeneratedCard,
-  GeneratedCardType,
+  GenerationForm,
   GenerateChunkedResult,
   GenerateHandlers,
   GenerateResult,
@@ -35,8 +35,8 @@ export interface GenerateOptions {
   modelOverride?: string;
   /** Force attaching the request payload + raw response; falls back to the debug setting. */
   debug?: boolean;
-  /** What to generate; the prompt differs for questions. */
-  cardType?: GeneratedCardType;
+  /** What to generate; the prompt differs for questions and scenarios. */
+  cardType?: GenerationForm;
 }
 
 /**
@@ -87,7 +87,7 @@ export class AiGeneratorController {
       images?: RefactorImage[];
       existingCards?: GeneratedCard[];
       modelOverride?: string;
-      cardType?: GeneratedCardType;
+      cardType?: GenerationForm;
       debug?: boolean;
     },
     handlers: GenerateHandlers,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { I18n, sourceTitle, type StudioSet } from "@decks/core";
+  import { I18n, setLabel, sourceTitle, type StudioSet } from "@decks/core";
   import type { StagedRow } from "./session.svelte";
   import type { NotebookController } from "./notebook.svelte";
   import { icon, markdownAction, type RenderMarkdown } from "./ui";
@@ -53,6 +53,7 @@
 <svelte:window onkeydown={keydown} />
 
 <div class="decks-nb-one" role="dialog" aria-modal="true">
+  <div class="decks-nb-one-col">
   <header class="decks-nb-one-head">
     <button
       class="decks-nb-round"
@@ -60,11 +61,14 @@
       aria-label={t.close}
       onclick={onClose}><span use:icon={"x"}></span></button
     >
-    <span class="decks-nb-one-pos"
-      >{row
-        ? I18n.format(t.positionOf, { n: at + 1, total: order.length })
-        : ""}</span
-    >
+    <span class="decks-nb-one-title">
+      <span class="decks-nb-one-pos"
+        >{row
+          ? I18n.format(t.positionOf, { n: at + 1, total: order.length })
+          : ""}</span
+      >
+      <span class="decks-nb-meta" dir="auto">{setLabel(set)}</span>
+    </span>
     {#if row}
       <button
         class="decks-nb-btn decks-nb-btn-text"
@@ -82,7 +86,7 @@
       <div class="decks-nb-one-rule"></div>
       <div class="decks-nb-one-back" use:md={row.card.back}></div>
       {#if source && row.card.page}
-        <p class="decks-nb-meta">
+        <p class="decks-nb-meta decks-nb-one-page">
           {sourceTitle(source)} · {I18n.format(g.reader.selectionPage, {
             page: row.card.page,
           })}
@@ -142,20 +146,29 @@
       >
     </div>
   {/if}
+  </div>
 </div>
 
 <style>
+  /* Covers the whole notebook view; the column keeps a reading width. */
   .decks-nb-one {
     position: absolute;
     inset: 0;
     z-index: 15;
     background: var(--background-secondary);
     display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 12px 16px 16px;
+    justify-content: center;
+    overflow-y: auto;
+  }
+
+  .decks-nb-one-col {
+    width: 100%;
     max-width: 720px;
-    margin: 0 auto;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 12px 16px 20px;
   }
 
   .decks-nb-one-head {
@@ -165,32 +178,57 @@
     gap: 8px;
   }
 
+  .decks-nb-one-title {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
   .decks-nb-one-pos {
     font-weight: 600;
   }
 
   .decks-nb-one-card {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 22px;
-    border-radius: 18px;
+    min-height: 220px;
+    padding: 26px 24px 18px;
+    border-radius: 20px;
     background: var(--background-primary);
     box-shadow: var(--decks-nb-ring);
     user-select: text;
+    box-sizing: border-box;
   }
 
   .decks-nb-one-front {
-    font-size: 1.15em;
-    font-weight: 600;
+    font-size: 1.3em;
+    font-weight: 500;
+    line-height: 1.3;
+  }
+
+  .decks-nb-one-front :global(p),
+  .decks-nb-one-back :global(p:first-child) {
+    margin-top: 0;
   }
 
   .decks-nb-one-rule {
-    height: 1px;
-    background: var(--background-modifier-border);
+    flex: none;
+    height: 2px;
+    margin: 18px 0 16px;
+    background: var(--interactive-accent);
+  }
+
+  .decks-nb-one-back {
+    font-size: 1.1em;
+    line-height: 1.5;
+  }
+
+  .decks-nb-one-page {
+    margin: auto 0 0;
+    padding-top: 16px;
   }
 
   .decks-nb-one-flag {

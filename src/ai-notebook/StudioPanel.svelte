@@ -1,19 +1,33 @@
 <script lang="ts">
-  import { I18n, actionLabel, setLabel, type StudioSet } from "@decks/core";
+  import {
+    I18n,
+    actionLabel,
+    checkedQuestionCount,
+    setLabel,
+    type StudioSet,
+  } from "@decks/core";
   import type { NotebookController } from "./notebook.svelte";
   import { icon } from "./ui";
 
-  export type StudioForm = "flashcards" | "questions" | "fill_gaps";
+  export type StudioForm = "flashcards" | "fill_gaps";
 
   interface Props {
     nb: NotebookController;
     onForm: (form: StudioForm) => void;
+    onQuestions: () => void;
     onOpenSet: (id: string) => void;
     onCoverage: () => void;
     heading?: boolean;
   }
 
-  const { nb, onForm, onOpenSet, onCoverage, heading = false }: Props = $props();
+  const {
+    nb,
+    onForm,
+    onQuestions,
+    onOpenSet,
+    onCoverage,
+    heading = false,
+  }: Props = $props();
   const t = I18n.t.modals.aiGenerator.notebook;
 
   const ideas = $derived(
@@ -61,10 +75,21 @@
 
   function rowMeta(set: StudioSet): { text: string; warn: string | null } {
     const rows = nb.liveRows(set);
-    const questions = rows.some((r) => r.cardType === "mcq");
-    const count = I18n.format(questions ? t.setQuestionCount : t.setCount, {
-      count: rows.length,
-    });
+    const mcq = rows.some((r) => r.cardType === "mcq");
+    const checks = mcq ? rows.map((r) => nb.session.checkOf(r)) : [];
+    const scenarios = checks.filter(
+      (c) => c?.valid === true && c.scenario !== undefined
+    ).length;
+    const questions = checks.reduce(
+      (n, c) => n + Math.max(1, checkedQuestionCount(c)),
+      0
+    );
+    const count =
+      scenarios > 0
+        ? I18n.format(t.scenarioSummary, { scenarios, count: questions })
+        : I18n.format(mcq ? t.setQuestionCount : t.setCount, {
+            count: rows.length,
+          });
     const outcome = nb.outcomes[set.id];
     const look = rows.filter((r) => nb.needsLook(r)).length;
     const pending = nb.saveable(set).length;
@@ -143,7 +168,7 @@
         class="decks-nb-tile-hit"
         type="button"
         disabled={!nb.ticked.some((s) => s.kind === "pdf")}
-        onclick={() => onForm("questions")}
+        onclick={onQuestions}
       >
         <span class="decks-nb-plate"
           ><span use:icon={"list-checks"}></span></span

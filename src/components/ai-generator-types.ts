@@ -17,6 +17,7 @@ import type {
   ExamSettings,
   GeneratedCard,
   GeneratedCardType,
+  GenerationForm,
   GenerateHandlers,
   McqProblem,
   GenerateResult,
@@ -45,7 +46,7 @@ export interface ChunkedGenerateOptions {
   images?: RefactorImage[];
   existingCards?: GeneratedCard[];
   model?: string;
-  cardType?: GeneratedCardType;
+  cardType?: GenerationForm;
   debug?: boolean;
 }
 
@@ -160,7 +161,7 @@ export interface AiGeneratorOptions {
       maxBatches?: number;
       existingCards?: GeneratedCard[];
       model?: string;
-      cardType?: GeneratedCardType;
+      cardType?: GenerationForm;
       debug?: boolean;
     },
     handlers: GenerateHandlers,
@@ -191,7 +192,7 @@ export interface AiGeneratorOptions {
     cards: CritiqueCard[],
     model?: string,
     signal?: AbortSignal,
-    cardType?: GeneratedCardType,
+    cardType?: GenerationForm,
   ) => Promise<CardVerdict[] | null>;
   /** Apply a rubric fix, returning the replacement(s). */
   refine: (

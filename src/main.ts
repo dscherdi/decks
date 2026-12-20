@@ -98,7 +98,7 @@ import { StatisticsService } from "@decks/core";
 import { FlashcardWriter, type FlashcardEdits } from "./services/FlashcardWriter";
 import { FlashcardEditModalWrapper } from "./components/FlashcardEditModalWrapper";
 import { ReadingIndex, vectorFileId } from "@decks/core";
-import { AiChatService, AiConceptService, AiOcclusionService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GeneratedCardType, buildConceptRows, generateDeckId, hubTotals, I18n, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
+import { AiChatService, AiConceptService, AiOcclusionService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GenerationForm, buildConceptRows, generateDeckId, hubTotals, I18n, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
 import { AiKeyStore } from "./services/AiKeyStore";
 import { DecksProAuth } from "./services/DecksProAuth";
 import { ObsidianHttpClient } from "./services/ObsidianHttpClient";
@@ -2079,7 +2079,7 @@ export default class DecksPlugin extends Plugin {
         cards: CritiqueCard[],
         model?: string,
         signal?: AbortSignal,
-        cardType?: GeneratedCardType,
+        cardType?: GenerationForm,
       ) => {
         const result = await this.aiCritiqueController.critique(
           cards,

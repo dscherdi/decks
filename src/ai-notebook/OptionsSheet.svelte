@@ -1,21 +1,12 @@
 <script lang="ts">
   import {
-    DEFAULT_EXAM_SETTINGS,
-    EXAMS_PROFILE_ID,
     I18n,
-    autoWeightByPages,
-    conceptsByPage,
     formatPageList,
-    sectionHasNothingToLearn,
-    sectionsForSelection,
     sourceTitle,
     type AiNotebookAmount,
-    type AiNotebookSource,
-    type BlueprintSection,
-    type ExamSettings,
   } from "@decks/core";
-  import ExamBlueprintPanel from "../components/ExamBlueprintPanel.svelte";
   import type { NotebookController } from "./notebook.svelte";
+  import { icon } from "./ui";
   import type { StudioForm } from "./StudioPanel.svelte";
 
   interface Props {
@@ -27,7 +18,6 @@
 
   const { nb, form, onClose, onCoverage }: Props = $props();
   const t = I18n.t.modals.aiGenerator.notebook;
-  const DEFAULT_QUESTIONS = 10;
 
   // --- Flashcards ---
   let amount = $state<AiNotebookAmount>("standard");
@@ -77,97 +67,6 @@
       ...(scope ? { scope: short(scope) } : {}),
     });
     onClose();
-  }
-
-  // --- Questions ---
-  const pdfs = $derived(nb.ticked.filter((s) => s.kind === "pdf"));
-  let pdfKey = $state<string | null>(null);
-  const pdf = $derived(pdfs.find((s) => s.key === pdfKey) ?? pdfs[0]);
-  let plan = $state<Record<string, number>>({});
-  let examSettings = $state<ExamSettings>({ ...DEFAULT_EXAM_SETTINGS });
-  let savedDefaults = $state(false);
-
-  $effect(() => {
-    const planner = nb.svc.examPlanner;
-    if (form !== "questions" || !planner) return;
-    void planner
-      .defaults(EXAMS_PROFILE_ID)
-      .then((loaded) => {
-        if (loaded) examSettings = { ...DEFAULT_EXAM_SETTINGS, ...loaded };
-      })
-      .catch(() => {});
-  });
-
-  function sectionsOf(source: AiNotebookSource): BlueprintSection[] {
-    const loaded = nb.store.get(source.key);
-    const ids =
-      source.selectedIds.length > 0
-        ? source.selectedIds
-        : loaded.chapters.map((c) => c.id);
-    const counts = nb.cardsByPage(source);
-    const coverage = nb.coverageOf(source);
-    const perPage = conceptsByPage(coverage.concepts);
-    const picked = sectionsForSelection(loaded.chapters, new Set(ids));
-    const sections =
-      picked.length > 0
-        ? picked
-        : [
-            {
-              id: "all",
-              title: sourceTitle(source),
-              pages: Array.from({ length: loaded.numPages }, (_, i) => i + 1),
-            },
-          ];
-    return sections.map((section) => {
-      const pages = section.pages;
-      return {
-        id: section.id,
-        title: section.title,
-        startPage: pages[0] ?? 0,
-        endPage: pages[pages.length - 1] ?? 0,
-        pages: pages.length,
-        cards: pages.reduce((n, p) => n + (counts[p] ?? 0), 0),
-        questions: plan[section.id] ?? 0,
-        excluded: sectionHasNothingToLearn(pages, coverage.extracted, perPage),
-      };
-    });
-  }
-
-  const sections = $derived(pdf ? sectionsOf(pdf) : []);
-
-  let planned = false;
-  $effect(() => {
-    if (form !== "questions" || planned || sections.length === 0) return;
-    planned = true;
-    plan = Object.fromEntries(
-      autoWeightByPages(sections, DEFAULT_QUESTIONS).map((s) => [
-        s.id,
-        s.questions,
-      ])
-    );
-  });
-
-  function makeQuestions(): void {
-    if (!pdf) return;
-    const picked = sections
-      .filter((s) => !s.excluded && s.questions > 0)
-      .map((s) => ({
-        id: s.id,
-        title: s.title,
-        startPage: s.startPage,
-        endPage: s.endPage,
-        count: s.questions,
-      }));
-    if (picked.length === 0) return;
-    nb.start({ id: "questions", sourceKey: pdf.key, sections: picked });
-    onClose();
-  }
-
-  async function saveDefaults(): Promise<void> {
-    await nb.svc.examPlanner
-      ?.saveDefaults(EXAMS_PROFILE_ID, $state.snapshot(examSettings))
-      .catch(() => {});
-    savedDefaults = true;
   }
 
   // --- Fill gaps ---
@@ -314,41 +213,6 @@
         disabled={topicOnly ? !focus.trim() : chosen.size === 0}
         onclick={makeFlashcards}>{t.makeFlashcards}</button
       >
-    {:else if form === "questions"}
-      <div>
-        <h3 class="decks-nb-sheet-title">{t.questionsTitle}</h3>
-        <p class="decks-nb-meta decks-nb-lead">{t.questionsLead}</p>
-      </div>
-      {#if pdfs.length > 1}
-        <div class="decks-nb-chiprow">
-          {#each pdfs as source (source.key)}
-            <button
-              class="decks-nb-chip"
-              class:decks-nb-chip-on={source.key === pdf?.key}
-              type="button"
-              onclick={() => (pdfKey = source.key)}
-            >
-              <span dir="auto">{sourceTitle(source)}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
-      {#if pdf}
-        <ExamBlueprintPanel
-          {sections}
-          settings={examSettings}
-          meaningAvailable={nb.svc.aiProvider === "decks-pro"}
-          {savedDefaults}
-          onSections={(next) =>
-            (plan = Object.fromEntries(next.map((s) => [s.id, s.questions])))}
-          onSettings={(next) => {
-            examSettings = next;
-            savedDefaults = false;
-          }}
-          onSaveDefaults={() => void saveDefaults()}
-          onGenerate={makeQuestions}
-        />
-      {/if}
     {:else}
       <div>
         <h3 class="decks-nb-sheet-title">{t.fillGapsTitle}</h3>
@@ -382,33 +246,40 @@
             }}>{t.tileCoverage}</button
           >
         {:else}
-          <div class="decks-nb-list">
+          <div class="decks-nb-group decks-nb-list">
             {#each ideaRows as item (item.key)}
               <button
-                class="decks-nb-listrow"
+                class="decks-nb-listrow decks-nb-listpick"
                 type="button"
                 role="checkbox"
                 aria-checked={ideasOn.has(item.key)}
                 onclick={() => toggleIdea(item.key)}
               >
                 <span
-                  class="decks-nb-check"
-                  class:decks-nb-check-on={ideasOn.has(item.key)}
+                  class="decks-nb-listbox"
+                  class:decks-nb-listbox-on={ideasOn.has(item.key)}
                   aria-hidden="true"
-                ></span>
+                >
+                  {#if ideasOn.has(item.key)}<span use:icon={"check"}></span>{/if}
+                </span>
                 <span class="decks-nb-listtext">
                   <span class="decks-nb-listname" dir="auto"
                     >{item.row.term}</span
                   >
-                  <span class="decks-nb-meta">
-                    {item.source.kind === "pdf"
-                      ? I18n.format(
-                          I18n.t.modals.aiGenerator.reader.selectionPage,
-                          { page: item.row.page }
-                        )
-                      : sourceTitle(item.source)}
-                  </span>
+                  {#if item.source.kind !== "pdf"}
+                    <span class="decks-nb-meta" dir="auto"
+                      >{sourceTitle(item.source)}</span
+                    >
+                  {/if}
                 </span>
+                {#if item.source.kind === "pdf"}
+                  <span class="decks-nb-meta decks-nb-listpage"
+                    >{I18n.format(
+                      I18n.t.modals.aiGenerator.reader.selectionPage,
+                      { page: item.row.page }
+                    )}</span
+                  >
+                {/if}
               </button>
             {/each}
           </div>
@@ -423,7 +294,7 @@
           {I18n.format(t.makeForIdeas, { count: ideaCount })}
         </button>
       {:else}
-        <div class="decks-nb-list">
+        <div class="decks-nb-group decks-nb-list">
           {#each pageRows as item (item.source.key)}
             <div class="decks-nb-listrow">
               <span class="decks-nb-listtext">
@@ -464,10 +335,8 @@
     font-weight: 400;
   }
 
+  /* Rows in one rounded group, as in Coverage; a box with a tick shows what is chosen. */
   .decks-nb-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     max-height: 40vh;
     overflow-y: auto;
   }
@@ -475,25 +344,69 @@
   .decks-nb-listrow {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 6px;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 12px 10px 14px;
+    box-sizing: border-box;
+    text-align: start;
+  }
+
+  .decks-nb-listpick {
     height: auto;
     border: 0;
-    border-radius: var(--radius-m);
+    border-radius: 0;
     background: transparent;
     box-shadow: none;
     color: inherit;
-    text-align: start;
+    font-size: inherit;
+    font-weight: inherit;
+    white-space: normal;
     cursor: pointer;
   }
 
+  .decks-nb-listpick:hover {
+    background: var(--background-modifier-hover);
+  }
+
+  .decks-nb-listbox {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    border: 1.5px solid var(--text-faint);
+    color: var(--text-on-accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+
+  .decks-nb-listbox-on {
+    border: 0;
+    background: var(--interactive-accent);
+  }
+
+  .decks-nb-listbox :global(svg) {
+    width: 14px;
+    height: 14px;
+    stroke-width: 3;
+  }
+
   .decks-nb-listtext {
+    flex: 1;
     display: flex;
     flex-direction: column;
+    gap: 2px;
     min-width: 0;
   }
 
   .decks-nb-listname {
-    font-weight: 600;
+    font-weight: 500;
+  }
+
+  .decks-nb-listpage {
+    flex: none;
   }
 </style>

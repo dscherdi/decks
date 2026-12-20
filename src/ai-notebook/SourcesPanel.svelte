@@ -6,6 +6,12 @@
     type ChapterNode,
   } from "@decks/core";
   import type { NotebookController } from "./notebook.svelte";
+  import {
+    pdfTooLarge,
+    photosLabel,
+    pickVaultImage,
+    pickVaultPdf,
+  } from "./source-pickers";
   import { icon } from "./ui";
 
   interface Props {
@@ -17,6 +23,27 @@
 
   const { nb, onAdd, onSource, heading = false }: Props = $props();
   const t = I18n.t.modals.aiGenerator.notebook;
+  let busy = $state(false);
+
+  async function adding(work: () => Promise<void>): Promise<void> {
+    busy = true;
+    await work().catch(console.error);
+    busy = false;
+  }
+
+  function addPdf(): void {
+    pickVaultPdf(nb.app, (bytes, file) => {
+      const tooLarge = pdfTooLarge(bytes);
+      if (tooLarge) nb.error = tooLarge;
+      else void adding(() => nb.addPdf(bytes, file.name, file.path));
+    });
+  }
+
+  function addPhoto(): void {
+    pickVaultImage(nb.app, [], (file) => {
+      void adding(() => nb.addImages([file.path], photosLabel()));
+    });
+  }
 
   function iconOf(source: AiNotebookSource): string {
     return source.kind === "pdf"
@@ -88,6 +115,36 @@
       </button>
     </div>
   {/if}
+  {#if nb.sources.length === 0}
+    <section class="decks-nb-nosrc">
+      <span class="decks-nb-plate decks-nb-nosrc-plate"
+        ><span use:icon={"file-plus"}></span></span
+      >
+      <h2 class="decks-nb-nosrc-title">{t.emptySourcesTitle}</h2>
+      <p class="decks-nb-meta decks-nb-nosrc-body">{t.emptySources}</p>
+    </section>
+    <div class="decks-nb-nosrc-tiles">
+      <button
+        class="decks-nb-nosrc-tile"
+        type="button"
+        disabled={busy}
+        onclick={onAdd}><span use:icon={"pencil"}></span>{t.kindNotes}</button
+      >
+      <button
+        class="decks-nb-nosrc-tile"
+        type="button"
+        disabled={busy}
+        onclick={addPdf}><span use:icon={"file-text"}></span>{t.kindPdf}</button
+      >
+      <button
+        class="decks-nb-nosrc-tile"
+        type="button"
+        disabled={busy}
+        onclick={addPhoto}
+        ><span use:icon={"image"}></span>{t.kindPhotos}</button
+      >
+    </div>
+  {:else}
   <div class="decks-nb-srclist" class:decks-nb-srclist-card={!heading}>
     {#each nb.sources as source (source.key)}
       {@const loaded = nb.store.get(source.key)}
@@ -172,14 +229,13 @@
       {/if}
     {/each}
   </div>
-  <p class="decks-nb-meta decks-nb-hint">
-    {nb.sources.length > 0 ? t.sourcesHint : t.emptySources}
-  </p>
-  {#if !heading || nb.sources.length === 0}
+  <p class="decks-nb-meta decks-nb-hint">{t.sourcesHint}</p>
+  {#if !heading}
     <button class="decks-nb-btn decks-nb-add" type="button" onclick={onAdd}>
       <span use:icon={"plus"}></span>
       {t.addSource}
     </button>
+  {/if}
   {/if}
 </div>
 
@@ -298,5 +354,95 @@
   .decks-nb-add {
     align-self: flex-start;
     margin: 0 8px;
+  }
+
+  .decks-nb-nosrc {
+    margin: 24px 12px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+  }
+
+  .decks-nb-nosrc-plate {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+  }
+
+  .decks-nb-nosrc .decks-nb-nosrc-plate :global(svg) {
+    width: 24px;
+    height: 24px;
+  }
+
+  .decks-nb-nosrc-title {
+    margin: 4px 0 0;
+    font-size: var(--font-ui-large);
+    font-weight: 600;
+    line-height: 1.3;
+    text-wrap: balance;
+  }
+
+  .decks-nb-nosrc-body {
+    margin: 0;
+    max-width: 300px;
+  }
+
+  .decks-nb-colhead ~ .decks-nb-nosrc {
+    margin-top: 12px;
+  }
+
+  .decks-nb-colhead ~ .decks-nb-nosrc .decks-nb-nosrc-title {
+    font-size: var(--font-ui-medium);
+  }
+
+  .decks-nb-nosrc-tiles {
+    margin: 8px 0 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .decks-nb-colhead ~ .decks-nb-nosrc-tiles {
+    margin: 4px 12px 12px;
+  }
+
+  .decks-nb-nosrc-tile {
+    min-height: 76px;
+    height: auto;
+    padding: 8px 4px;
+    border: 0;
+    border-radius: var(--decks-nb-radius);
+    background: var(--background-primary);
+    box-shadow: var(--decks-nb-ring);
+    color: var(--text-normal);
+    font-weight: 500;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .decks-nb-nosrc-tile :global(svg) {
+    width: 20px;
+    height: 20px;
+    color: var(--text-accent);
+  }
+
+  .decks-nb-colhead ~ .decks-nb-nosrc-tiles .decks-nb-nosrc-tile {
+    min-height: 68px;
+    background: var(--background-secondary);
+    box-shadow: none;
+    font-size: var(--font-ui-small);
+  }
+
+  .decks-nb-nosrc-tile:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
 </style>

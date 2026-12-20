@@ -85,7 +85,7 @@
   .decks-nb-reader {
     position: absolute;
     inset: 0;
-    z-index: 15;
+    z-index: 17;
     display: flex;
     flex-direction: column;
     background: var(--background-secondary);
