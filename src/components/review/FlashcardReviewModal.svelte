@@ -10,6 +10,7 @@
   import type { DecksSettings } from "../../settings";
   import { type RatingLabel, type CramRating, type SchedulingCard } from "@decks/core";
   import type {
+    CramBreakdown,
     Scheduler,
     SchedulingPreview,
     SessionProgress,
@@ -33,7 +34,7 @@
   import { scrollAnswerIntoView } from "../../utils/reveal-scroll";
   import ReviewScratchpad from "./ReviewScratchpad.svelte";
   import ReviewSessionReport from "./ReviewSessionReport.svelte";
-  import { SessionLog, buildSessionReport, type SessionReport } from "@decks/core";
+  import { SessionLog, buildSessionReport, latestAgainIds, type SessionReport } from "@decks/core";
   import DocInfoButton from "../DocInfoButton.svelte";
   import BackButton from "../../dashboard/BackButton.svelte";
   import { listenOnHostWindow, windowOf } from "../../utils/host-window";
@@ -357,6 +358,9 @@
 
   // A session that ends on its own shows a report in place of the card.
   const sessionLog = new SessionLog();
+  // Cards whose latest rating is Again: rated, but not done until they come back.
+  let againPending = 0;
+  let cramBreakdown: CramBreakdown | null = null;
   let report: SessionReport | null = null;
   let reportStillDue = 0;
   let roundStartTime = 0;
@@ -658,9 +662,9 @@
   let actionsMenuOpen = false;
   let actionsMenuEl: HTMLElement | undefined;
 
-  $: progress = sessionProgress
-    ? Math.max(sessionProgress.progress, sessionProgress.doneUnique > 0 ? 1 : 0)
-    : 0;
+  $: reviewDone = sessionProgress ? Math.max(0, sessionProgress.doneUnique - againPending) : 0;
+  $: reviewTotal = sessionProgress ? Math.max(sessionProgress.goalTotal, sessionProgress.doneUnique) : 0;
+  $: reviewLeft = Math.max(0, reviewTotal - reviewDone - againPending);
   $: timeRemainingDisplay = formatTimeRemaining(sessionTimeRemaining);
   $: cardsRemaining = sessionProgress
     ? sessionProgress.goalTotal - sessionProgress.doneUnique
@@ -1054,8 +1058,13 @@
     }
   }
 
+  function syncAgainPending() {
+    againPending = latestAgainIds(sessionLog.answers()).length;
+  }
+
   async function refreshCramProgress() {
     if (!cramSessionId) return;
+    cramBreakdown = await scheduler.getCramBreakdown(cramSessionId);
     const p = await scheduler.getCramProgress(cramSessionId);
     if (p) {
       // Reuse the shared progress bar/counters by mapping cram progress
@@ -1117,6 +1126,7 @@
       if (sessionId) {
         sessionProgress = await scheduler.getSessionProgress(sessionId);
       }
+      syncAgainPending();
       canUndo = await scheduler.hasUndoableReview();
 
       // Trigger stats refresh after each card review
@@ -1287,9 +1297,12 @@
       currentCard = restored;
       sessionLog.undo();
       reviewedCount = Math.max(0, reviewedCount - restoredCards.length);
-      if (sessionId) {
+      if (cramMode) {
+        await refreshCramProgress();
+      } else if (sessionId) {
         sessionProgress = await scheduler.getSessionProgress(sessionId);
       }
+      syncAgainPending();
       canUndo = await scheduler.hasUndoableReview();
       await loadCard();
       if (onCardReviewed) {
@@ -1703,6 +1716,8 @@
     report = null;
     reportStillDue = 0;
     sessionLog.clear();
+    againPending = 0;
+    cramBreakdown = null;
     reviewedCount = 0;
     sessionProgress = null;
     currentCard = null;
@@ -1869,8 +1884,18 @@
         {/if}
       {:else}
         <div class="decks-progress-info">
-          {#if sessionProgress}
-            <span>{I18n.format(r.sessionCount, { done: reviewedCountDisplay, total: Math.max(sessionProgress.goalTotal, reviewedCountDisplay) })}</span>
+          {#if cramMode && cramBreakdown}
+            <span>{I18n.format(r.cramLearned, { count: cramBreakdown.learned })}</span>
+            <span class="decks-session-sep" aria-hidden="true">·</span>
+            <span>{I18n.format(r.cramLearning, { count: cramBreakdown.learning })}</span>
+            <span class="decks-session-sep" aria-hidden="true">·</span>
+            <span>{I18n.format(r.cramToSee, { count: cramBreakdown.unseen })}</span>
+          {:else if sessionProgress}
+            <span>{I18n.format(r.sessionCount, { done: reviewDone, total: reviewTotal })}</span>
+            {#if againPending > 0 && !cramMode}
+              <span class="decks-session-sep" aria-hidden="true">·</span>
+              <span class="decks-progress-again">{I18n.format(r.againCount, { count: againPending })}</span>
+            {/if}
           {:else}
             <span>{I18n.format(r.reviewedLabel, { count: reviewedCountDisplay })}</span>
             <span class="decks-session-sep" aria-hidden="true">·</span>
@@ -1917,7 +1942,15 @@
 
   {#if !browseMode && settings?.review?.showProgress !== false}
     <div class="decks-review-progress-bar">
-      <div class="decks-progress-fill" style="width: {progress}%"></div>
+      {#if cramMode && cramBreakdown}
+        <div class="decks-progress-seg decks-progress-seg-done" class:decks-progress-seg-on={cramBreakdown.learned > 0} style="--decks-seg: {cramBreakdown.learned}"></div>
+        <div class="decks-progress-seg decks-progress-seg-learning" class:decks-progress-seg-on={cramBreakdown.learning > 0} style="--decks-seg: {cramBreakdown.learning}"></div>
+        <div class="decks-progress-seg" style="--decks-seg: {cramBreakdown.unseen}"></div>
+      {:else}
+        <div class="decks-progress-seg decks-progress-seg-done" class:decks-progress-seg-on={reviewDone > 0} style="--decks-seg: {reviewDone}"></div>
+        <div class="decks-progress-seg decks-progress-seg-again" class:decks-progress-seg-on={againPending > 0} style="--decks-seg: {againPending}"></div>
+        <div class="decks-progress-seg" style="--decks-seg: {reviewLeft}"></div>
+      {/if}
     </div>
   {/if}
 
@@ -2698,6 +2731,7 @@
 
   .decks-review-progress-bar {
     flex: none;
+    display: flex;
     width: calc(100% - 2 * var(--decks-review-gutter));
     max-width: var(--decks-review-column);
     height: 3px;
@@ -2708,10 +2742,36 @@
     position: relative;
   }
 
-  .decks-progress-fill {
+  /* Each segment's share of the track is its card count. */
+  .decks-progress-seg {
+    flex: var(--decks-seg, 0) 1 0;
+    min-width: 0;
     height: 100%;
+    transition: flex-grow 0.3s ease;
+  }
+
+  .decks-progress-seg-on {
+    min-width: 3px;
+  }
+
+  .decks-progress-seg-done {
     background: var(--interactive-accent);
-    transition: width 0.3s ease;
+  }
+
+  .decks-progress-seg-learning {
+    background: color-mix(in srgb, var(--interactive-accent) 40%, transparent);
+  }
+
+  .decks-progress-seg-again {
+    background: #e74c3c;
+  }
+
+  .decks-progress-again {
+    color: #e74c3c;
+  }
+
+  .decks-progress-info > span {
+    white-space: nowrap;
   }
 
   .decks-card-content {
@@ -3682,6 +3742,7 @@
   @container decks-review (max-width: 420px) {
     .decks-progress-info {
       font-size: 13px;
+      gap: 4px;
     }
   }
 

@@ -108,15 +108,11 @@
     | (() => ((path: string, action: "cards" | "gaps" | "ask") => void) | null)
     | undefined = undefined;
 
-  // Exam entry points: shown only where exam questions are enabled — per row
-  // via item.profile for file decks and groups, via the vault-level flag for
-  // custom decks. Start review is the escape hatch on exam-enabled rows,
-  // whose row click opens the exam setup instead of review.
+  // Exam entry points: shown only where exam questions are enabled, per row via
+  // item.profile for file decks and groups, via the vault-level flag for custom decks.
   export let onExamDeck: ((deck: DeckWithProfile) => void) | undefined = undefined;
   export let onExamDeckGroup: ((deckGroup: DeckGroup) => void) | undefined = undefined;
   export let onExamCustomDeck: ((customDeck: CustomDeckGroup) => void) | undefined = undefined;
-  export let onReviewDeck: ((deck: DeckWithProfile) => void) | undefined = undefined;
-  export let onReviewDeckGroup: ((deckGroup: DeckGroup) => void) | undefined = undefined;
   export let examCapable = false;
 
   export let app: App;
@@ -250,7 +246,8 @@
       hasLimit: false,
       pinned: false,
     };
-    return groupForNode(everything);
+    // Studying everything keeps each deck's own daily limits.
+    return { ...groupForNode(everything), deckLimits: true };
   }
 
   let collapsedIds = new Set(collapsedDeckNodeIds);
@@ -798,6 +795,8 @@
       onBrowseDeckGroup(group);
     };
 
+    // An exam group is taken as an exam, never reviewed or crammed.
+    const groupExamEnabled = group.profile?.examEnabled === true || onlyExamDecks(group.deckIds);
     const cramOption = activeDocument.createElement("div");
     cramOption.className = "decks-dropdown-option";
     cramOption.textContent = t.deckList.cram;
@@ -805,9 +804,11 @@
       closeActiveDropdown();
       onCramDeckGroup?.(group);
     };
-    isCramResumableGroup?.(group).then((resumable) => {
-      if (resumable) cramOption.textContent = t.deckList.resumeCram;
-    });
+    if (!groupExamEnabled) {
+      isCramResumableGroup?.(group).then((resumable) => {
+        if (resumable) cramOption.textContent = t.deckList.resumeCram;
+      });
+    }
 
     const exportOption = activeDocument.createElement("div");
     exportOption.className = "decks-dropdown-option";
@@ -830,7 +831,6 @@
 
     const pinOption = buildPinDropdownOption(groupId);
 
-    const groupExamEnabled = group.profile?.examEnabled === true;
     const examOption = activeDocument.createElement("div");
     examOption.className = "decks-dropdown-option";
     examOption.textContent = t.exam.startExam;
@@ -838,20 +838,12 @@
       closeActiveDropdown();
       onExamDeckGroup?.(group);
     };
-    const reviewOption = activeDocument.createElement("div");
-    reviewOption.className = "decks-dropdown-option";
-    reviewOption.textContent = t.exam.startReview;
-    reviewOption.onclick = () => {
-      closeActiveDropdown();
-      onReviewDeckGroup?.(group);
-    };
 
     dropdown.appendChild(pinOption);
     if (groupExamEnabled && onExamDeckGroup) dropdown.appendChild(examOption);
-    if (groupExamEnabled && onReviewDeckGroup) dropdown.appendChild(reviewOption);
     dropdown.appendChild(browseOption);
     dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`tag:${group.tag}`)));
-    if (onCramDeckGroup) dropdown.appendChild(cramOption);
+    if (onCramDeckGroup && !groupExamEnabled) dropdown.appendChild(cramOption);
     dropdown.appendChild(exportOption);
     dropdown.appendChild(configOption);
 
@@ -946,6 +938,8 @@
       onBrowseDeck(deck);
     };
 
+    // An exam deck is taken as an exam, never reviewed or crammed.
+    const deckExamEnabled = deck.profile.examEnabled === true;
     const cramOption = activeDocument.createElement("div");
     cramOption.className = "decks-dropdown-option";
     cramOption.textContent = t.deckList.cram;
@@ -953,9 +947,11 @@
       closeActiveDropdown();
       onCramDeck?.(deck);
     };
-    isCramResumable?.(deck).then((resumable) => {
-      if (resumable) cramOption.textContent = t.deckList.resumeCram;
-    });
+    if (!deckExamEnabled) {
+      isCramResumable?.(deck).then((resumable) => {
+        if (resumable) cramOption.textContent = t.deckList.resumeCram;
+      });
+    }
 
     const openSourceOption = activeDocument.createElement("div");
     openSourceOption.className = "decks-dropdown-option";
@@ -991,7 +987,6 @@
 
     const pinOption = buildPinDropdownOption(deck.id);
 
-    const deckExamEnabled = deck.profile.examEnabled === true;
     const examOption = activeDocument.createElement("div");
     examOption.className = "decks-dropdown-option";
     examOption.textContent = t.exam.startExam;
@@ -999,20 +994,12 @@
       closeActiveDropdown();
       onExamDeck?.(deck);
     };
-    const reviewOption = activeDocument.createElement("div");
-    reviewOption.className = "decks-dropdown-option";
-    reviewOption.textContent = t.exam.startReview;
-    reviewOption.onclick = () => {
-      closeActiveDropdown();
-      onReviewDeck?.(deck);
-    };
 
     dropdown.appendChild(pinOption);
     if (deckExamEnabled && onExamDeck) dropdown.appendChild(examOption);
-    if (deckExamEnabled && onReviewDeck) dropdown.appendChild(reviewOption);
     dropdown.appendChild(browseOption);
     dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`deck:${deck.id}`)));
-    if (onCramDeck) dropdown.appendChild(cramOption);
+    if (onCramDeck && !deckExamEnabled) dropdown.appendChild(cramOption);
     // A directory deck has no note to open and is not the user's to re-export.
     const fromDirectory = isDirectoryDeckPath(deck.filepath);
     if (onOpenSource && !fromDirectory) dropdown.appendChild(openSourceOption);
@@ -1398,6 +1385,11 @@
     }, 0);
   }
 
+  /** True when every deck listed is an exam deck, which has nothing to cram. */
+  function onlyExamDecks(deckIds: readonly string[]): boolean {
+    return deckIds.length > 0 && deckIds.every((id) => examDeckIds.has(id));
+  }
+
   function buildDropdownOption(label: string, onClick: () => void): HTMLDivElement {
     const option = activeDocument.createElement("div");
     option.className = "decks-dropdown-option";
@@ -1434,7 +1426,7 @@
     if (statsScope) {
       dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(statsScope)));
     }
-    if (onCramDeckGroup) {
+    if (onCramDeckGroup && !onlyExamDecks(node.deckIds)) {
       const cramOption = buildDropdownOption(t.deckList.cram, () =>
         onCramDeckGroup?.(group),
       );

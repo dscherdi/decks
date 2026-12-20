@@ -466,6 +466,8 @@ describe("Scheduler Deck Group Integration Tests", () => {
         newCardsPerDay?: number;
         hasReviewCardsLimitEnabled?: boolean;
         reviewCardsPerDay?: number;
+        groupDailyLimits?: boolean;
+        examEnabled?: boolean;
       }
     ): Promise<DeckGroup> {
       const profileId = await db.createProfile({
@@ -652,6 +654,62 @@ describe("Scheduler Deck Group Integration Tests", () => {
       expect(servedCards).toHaveLength(3);
       // Should have served from all 3 decks
       expect(servedDeckIds.size).toBe(3);
+    });
+
+    async function addNewCards(group: DeckGroup, perDeck: number): Promise<Flashcard[][]> {
+      const byDeck: Flashcard[][] = [];
+      for (const deckId of group.deckIds) {
+        const cards: Flashcard[] = [];
+        for (let i = 0; i < perDeck; i++) {
+          const card = DatabaseTestUtils.createTestFlashcard(deckId, { front: `Pooled Q${i} ${deckId}`, back: "A", state: "new" });
+          await db.createFlashcard(card);
+          cards.push(card);
+        }
+        byDeck.push(cards);
+      }
+      return byDeck;
+    }
+
+    it("shares one allowance across the group when the profile counts for the whole group", async () => {
+      const group = await createLimitedDeckGroup({ hasNewCardsLimitEnabled: true, newCardsPerDay: 2, groupDailyLimits: true });
+      const byDeck = await addNewCards(group, 3);
+
+      const session = await scheduler.startReviewSessionForDeckGroup(group, new Date());
+      expect((await db.getReviewSessionById(session.sessionId))!.goalTotal).toBe(2);
+
+      // Two new cards studied in one deck on its own use up the group's day.
+      for (let i = 0; i < 2; i++) await db.createReviewLog(createReviewLogForCard(byDeck[0][i].id, "new"));
+      expect(await scheduler.getNextForDeckGroup(new Date(), group, { allowNew: true })).toBeNull();
+    });
+
+    it("leaves exam decks out of a group's review", async () => {
+      const group = await createLimitedDeckGroup({});
+      const byDeck = await addNewCards(group, 1);
+      const exam = await db.createProfile({
+        id: `profile_exam_${Date.now()}`,
+        name: "Exam profile",
+        hasNewCardsLimitEnabled: false,
+        newCardsPerDay: 20,
+        hasReviewCardsLimitEnabled: false,
+        reviewCardsPerDay: 100,
+        headerLevel: 2,
+        reviewOrder: "due-date",
+        fsrs: { requestRetention: 0.9, profile: "STANDARD" },
+        isDefault: false,
+        examEnabled: true,
+      });
+      await db.updateDeck(group.deckIds[0], { profileId: exam });
+      await db.updateDeck(group.deckIds[1], { profileId: exam });
+
+      const served = await scheduler.getNextForDeckGroup(new Date(), group, { allowNew: true });
+      expect(served?.id).toBe(byDeck[2][0].id);
+    });
+
+    it("lets one session take its own number of new cards", async () => {
+      const group = await createLimitedDeckGroup({ hasNewCardsLimitEnabled: true, newCardsPerDay: 1 });
+      await addNewCards(group, 3);
+      const session = await scheduler.startReviewSessionForDeckGroup(group, new Date(), 25, { cards: "new", newCards: 5 });
+      expect((await db.getReviewSessionById(session.sessionId))!.goalTotal).toBe(5);
     });
   });
 });

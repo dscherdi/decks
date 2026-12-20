@@ -61,6 +61,7 @@
   let enableNewCardsContainer: HTMLElement;
   let reviewCardsLimitContainer: HTMLElement;
   let enableReviewCardsContainer: HTMLElement;
+  let groupLimitsContainer: HTMLElement;
   let reviewOrderContainer: HTMLElement;
   let newCardOrderContainer: HTMLElement;
   let headerLevelContainer: HTMLElement;
@@ -86,6 +87,7 @@
   let reviewCardsLimit = 100;
   let enableNewCardsLimit = false;
   let enableReviewCardsLimit = false;
+  let groupDailyLimits = false;
   let reviewOrder: ReviewOrder = "due-date";
   let newCardOrder: NewCardOrder = "created";
   let headerLevel = 2;
@@ -183,6 +185,7 @@
         ? I18n.format(t.config.perDay, { count: profile.reviewCardsPerDay })
         : t.config.unlimited,
     });
+    rows.push({ label: p.groupLimits, value: profile.groupDailyLimits ? p.groupLimitsGroup : p.groupLimitsEach });
     rows.push({ label: t.config.headerLevelLabel, value: headerLevelDesc(profile) });
     rows.push({
       label: t.config.reviewOrderLabel,
@@ -243,6 +246,7 @@
     reviewCardsLimit = profile.reviewCardsPerDay;
     enableNewCardsLimit = profile.hasNewCardsLimitEnabled;
     enableReviewCardsLimit = profile.hasReviewCardsLimitEnabled;
+    groupDailyLimits = profile.groupDailyLimits ?? false;
     reviewOrder = profile.reviewOrder;
     newCardOrder = parseNewCardOrder(profile.newCardOrder);
     headerLevel = profile.headerLevel;
@@ -386,6 +390,7 @@
         reviewCardsPerDay: reviewCardsLimit,
         hasNewCardsLimitEnabled: enableNewCardsLimit,
         hasReviewCardsLimitEnabled: enableReviewCardsLimit,
+        groupDailyLimits: groupDailyLimits,
         reviewOrder: reviewOrder,
         newCardOrder: newCardOrder,
         headerLevel: headerLevel,
@@ -581,6 +586,22 @@
         });
     } else if (reviewCardsLimitContainer) {
       reviewCardsLimitContainer.empty();
+    }
+
+    // Whether a group review gives each deck its own allowance or shares one.
+    if (groupLimitsContainer) {
+      groupLimitsContainer.empty();
+      const groupSetting = new Setting(groupLimitsContainer)
+        .setName(p.groupLimits)
+        .setDesc(p.groupLimitsDesc)
+        .addDropdown((dropdown) => {
+          dropdown.addOption("each", p.groupLimitsEach);
+          dropdown.addOption("group", p.groupLimitsGroup);
+          dropdown.setValue(groupDailyLimits ? "group" : "each").onChange((value) => {
+            groupDailyLimits = value === "group";
+          });
+        });
+      groupSetting.descEl.createDiv({ cls: "decks-pm-setting-note", text: p.groupLimitsNote });
     }
 
     // Again interval for new cards
@@ -1154,6 +1175,7 @@
           <div bind:this={newCardsLimitContainer}></div>
           <div bind:this={enableReviewCardsContainer}></div>
           <div bind:this={reviewCardsLimitContainer}></div>
+          <div bind:this={groupLimitsContainer}></div>
         </div>
 
         <div class="decks-settings-section">
@@ -1304,6 +1326,12 @@
 
   .decks-pm-locked {
     opacity: 0.75;
+  }
+
+  :global(.decks-pm-setting-note) {
+    margin-top: var(--size-4-1);
+    color: var(--text-faint);
+    font-size: var(--font-ui-smaller);
   }
 
   /* Title bar */

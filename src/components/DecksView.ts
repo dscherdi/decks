@@ -615,6 +615,8 @@ export class DecksView extends ItemView {
     }
     const { node, exam } = selected;
     const examDeckIds = new Set(this.latestDecks.filter((deck) => deck.profile.examEnabled === true).map((deck) => deck.id));
+    // Exam decks and exam groups are taken as exams, never crammed.
+    const examGroup = node.group?.profile.examEnabled === true;
     const bounds = forecastBounds(new Date(), this.settings.review.nextDayStartsAt);
     let numbers: Awaited<ReturnType<typeof loadNodeNumbers>> | null = null;
     if (!exam) {
@@ -645,7 +647,7 @@ export class DecksView extends ItemView {
         : null,
       forecast: numbers?.forecast ?? null,
       exam,
-      canCram: node.kind !== "section",
+      canCram: node.kind !== "section" && !examGroup && node.deckIds.some((id) => !examDeckIds.has(id)),
       canOpenNote: node.fileDeck !== undefined,
     };
     this.detailPane?.show(detail);
@@ -836,9 +838,6 @@ export class DecksView extends ItemView {
           this.startExamForSelection(deckGroup, deckGroup.profile ?? null),
         onExamCustomDeck: (customDeck: CustomDeckGroup) =>
           this.startExamForSelection(customDeck, null),
-        onReviewDeck: (deck: DeckWithProfile) => this.startReview(deck),
-        onReviewDeckGroup: (deckGroup: DeckGroup) =>
-          this.startReviewForDeckGroup(deckGroup),
         examCapable,
         customDeckService: this.customDeckService,
         onRefresh: () => this.refresh(),
