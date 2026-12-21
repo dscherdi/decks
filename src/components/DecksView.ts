@@ -1467,7 +1467,7 @@ const STUDY_SCREENS: ReadonlySet<DashboardScreen> = new Set(["review", "browse",
 
 /** The header tab a screen belongs to; study screens belong to none. */
 function tabOf(screen: DashboardScreen): DashboardTab | null {
-  if (screen === "decks" || screen === "statistics" || screen === "cards" || screen === "ai") return screen;
+  if (screen === "decks" || screen === "statistics" || screen === "cards" || screen === "ai" || screen === "directory") return screen;
   return null;
 }
 

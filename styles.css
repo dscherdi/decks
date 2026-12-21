@@ -1911,26 +1911,32 @@ div.decks-card-content
 .decks-dirb-item {
   display: flex;
   align-items: center;
-  gap: var(--size-4-2);
+  gap: var(--size-4-3);
+  padding: 0 var(--size-4-2);
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.decks-dirb-item-open {
+.decks-dirb-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+/* Two classes, so Obsidian's own button background and shadow don't win. */
+.decks-dirb-item .decks-dirb-item-open,
+.decks-dirb-item .decks-dirb-item-open:hover {
   flex: 1;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--size-4-3);
   min-width: 0;
   height: auto;
   padding: var(--size-4-2) 0;
+  border: none;
   background: none;
   box-shadow: none;
+  color: inherit;
   text-align: left;
   white-space: normal;
-}
-
-.decks-dirb-item-open:hover {
-  background: none;
 }
 
 .decks-dirb-cover {
@@ -1991,6 +1997,13 @@ div.decks-card-content
   gap: var(--size-2-2);
   color: var(--text-muted);
   font-size: var(--font-ui-small);
+}
+
+/* One width for Add and Added, so every row's text ends at the same place. */
+.decks-dirb-item > .decks-dirb-add,
+.decks-dirb-item > .decks-dirb-added {
+  min-width: 7.5em;
+  justify-content: center;
 }
 
 .decks-dirb-error {
@@ -2296,12 +2309,21 @@ code.decks-code {
 .decks-dash-nav {
   display: flex;
   gap: 2px;
+  max-width: 100%;
   padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
   border-radius: var(--radius-m);
   background: var(--background-secondary);
 }
 
+/* On a narrow pane the tabs scroll sideways rather than run past the edge. */
+.decks-dash-nav::-webkit-scrollbar {
+  display: none;
+}
+
 .decks-dash .decks-dash-nav-item {
+  flex: none;
   height: auto;
   min-width: 0;
   padding: var(--size-4-1) var(--size-4-3);

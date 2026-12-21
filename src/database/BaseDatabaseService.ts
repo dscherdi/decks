@@ -241,6 +241,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       clozeGroupByLine: Boolean(row[24]),
       inlineCardsEnabled: Boolean(row[25]),
       groupDailyLimits: Boolean(row[26]),
+      buryRelatedCards: Boolean(row[27]),
       learningSteps: (row[8] as string) ?? "1m",
       relearningSteps: (row[9] as string) ?? "10m",
       fsrs: {
@@ -814,6 +815,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       profile.clozeGroupByLine ? 1 : 0,
       profile.inlineCardsEnabled ? 1 : 0,
       profile.groupDailyLimits ? 1 : 0,
+      profile.buryRelatedCards ? 1 : 0,
     ]);
 
     this.emitSyncOp({
@@ -838,6 +840,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
         clozeGroupByLine: profile.clozeGroupByLine ?? false,
         inlineCardsEnabled: profile.inlineCardsEnabled ?? false,
         groupDailyLimits: profile.groupDailyLimits ?? false,
+        buryRelatedCards: profile.buryRelatedCards ?? false,
         examEnabled: profile.examEnabled ?? false,
         examSettings: profile.examSettings ?? DEFAULT_EXAM_SETTINGS,
         ttsVoice: profile.ttsVoice,
@@ -945,6 +948,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       updated.clozeGroupByLine ? 1 : 0,
       updated.inlineCardsEnabled ? 1 : 0,
       updated.groupDailyLimits ? 1 : 0,
+      updated.buryRelatedCards ? 1 : 0,
       modifiedAt,
       id,
     ]);
@@ -976,6 +980,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
         clozeGroupByLine: updated.clozeGroupByLine ?? false,
         inlineCardsEnabled: updated.inlineCardsEnabled ?? false,
         groupDailyLimits: updated.groupDailyLimits ?? false,
+        buryRelatedCards: updated.buryRelatedCards ?? false,
         examEnabled: updated.examEnabled ?? false,
         examSettings: updated.examSettings ?? DEFAULT_EXAM_SETTINGS,
         ttsVoice: updated.ttsVoice,

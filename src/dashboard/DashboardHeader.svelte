@@ -25,6 +25,7 @@
     { tab: "statistics", label: t.statistics.title },
     { tab: "cards", label: t.dashboard.navCards },
     { tab: "ai", label: t.dashboard.navAi },
+    { tab: "directory", label: t.dashboard.navLibrary },
   ]);
 
   /** The tab the route belongs to; null for screens no tab opens. */

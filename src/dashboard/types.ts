@@ -7,7 +7,7 @@ import type { OwnKeyProvider } from "../utils/ai-model-options";
 import type { NotebookScreenOptions } from "../ai-notebook/mount";
 
 /** The screens the header's tabs open. */
-export type DashboardTab = "decks" | "statistics" | "cards" | "ai";
+export type DashboardTab = "decks" | "statistics" | "cards" | "ai" | "directory";
 
 /** What the plugin supplies for screens built from its own services. */
 export interface HostScreens {

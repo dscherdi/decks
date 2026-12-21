@@ -610,12 +610,20 @@
     return node.fileDeck?.profile ?? node.group?.profile ?? null;
   }
 
+  /** A tag whose decks draw on one allowance, as its review counts them. */
+  function sharesLimits(node: TreeNode): boolean {
+    return !!node.group && !node.group.deckLimits && node.group.profile.groupDailyLimits === true;
+  }
+
   function newTitle(node: TreeNode): string {
     const p = nodeProfile(node);
     if (p?.hasNewCardsLimitEnabled) {
-      return node.group
-        ? I18n.format(t.deckList.newCardsGroupTooltip, { count: node.newCount, limit: p.newCardsPerDay })
-        : I18n.format(t.deckList.newCardsLimitTooltip, { count: node.newCount, limit: p.newCardsPerDay });
+      const key = sharesLimits(node)
+        ? t.deckList.newCardsSharedTooltip
+        : node.group
+          ? t.deckList.newCardsGroupTooltip
+          : t.deckList.newCardsLimitTooltip;
+      return I18n.format(key, { count: node.newCount, limit: p.newCardsPerDay });
     }
     return I18n.format(t.deckList.newCardsDueTooltip, { count: node.newCount });
   }
@@ -623,9 +631,12 @@
   function dueTitle(node: TreeNode): string {
     const p = nodeProfile(node);
     if (p?.hasReviewCardsLimitEnabled) {
-      return node.group
-        ? I18n.format(t.deckList.reviewCardsGroupTooltip, { count: node.dueCount, limit: p.reviewCardsPerDay })
-        : I18n.format(t.deckList.reviewCardsLimitTooltip, { count: node.dueCount, limit: p.reviewCardsPerDay });
+      const key = sharesLimits(node)
+        ? t.deckList.reviewCardsSharedTooltip
+        : node.group
+          ? t.deckList.reviewCardsGroupTooltip
+          : t.deckList.reviewCardsLimitTooltip;
+      return I18n.format(key, { count: node.dueCount, limit: p.reviewCardsPerDay });
     }
     return I18n.format(t.deckList.reviewCardsDueTooltip, { count: node.dueCount });
   }

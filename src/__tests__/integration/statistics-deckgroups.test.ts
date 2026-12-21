@@ -378,5 +378,46 @@ describe("DeckManager Deck Group Stats Integration Tests", () => {
       // totalCount is the raw total (not limited)
       expect(stats.totalCount).toBe(15);
     });
+
+    it("counts a limit shared by the whole group once, in the group and in the deck list", async () => {
+      const sharedProfileId = await db.createProfile({
+        id: "profile_stats_shared",
+        name: "Shared Limit Profile",
+        hasNewCardsLimitEnabled: true,
+        newCardsPerDay: 3,
+        hasReviewCardsLimitEnabled: false,
+        reviewCardsPerDay: 100,
+        groupDailyLimits: true,
+        headerLevel: 2,
+        reviewOrder: "due-date",
+        fsrs: { requestRetention: 0.9, profile: "STANDARD" },
+        isDefault: false,
+      });
+      await db.applyProfileToTag(sharedProfileId, "#flashcards/math");
+
+      for (const deckId of deckGroup.deckIds) {
+        for (let i = 0; i < 5; i++) {
+          await db.createFlashcard(
+            DatabaseTestUtils.createTestFlashcard(deckId, {
+              front: `Shared ${i} for ${deckId}`,
+              back: `A ${i}`,
+              state: "new",
+            })
+          );
+        }
+      }
+
+      const sharedProfile = (await db.getProfileById(sharedProfileId))!;
+      const decks = await Promise.all(deckGroup.deckIds.map((id) => db.getDeckById(id)));
+      const groups = await tagGroupService.aggregateByTag(decks.map((d) => ({ ...d!, profile: sharedProfile })));
+
+      const stats = await deckManager.getDeckGroupStats(groups[0]);
+      expect(stats.newCount).toBe(3);
+      expect(stats.totalCount).toBe(15);
+
+      const all = await deckManager.getAllDeckStatsMap();
+      expect(all.get(stats.deckId)?.newCount).toBe(3);
+      for (const deckId of deckGroup.deckIds) expect(all.get(deckId)?.newCount).toBe(3);
+    });
   });
 });

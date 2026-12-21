@@ -64,6 +64,8 @@
   let groupLimitsContainer: HTMLElement;
   let reviewOrderContainer: HTMLElement;
   let newCardOrderContainer: HTMLElement;
+  let buryRelatedContainer: HTMLElement;
+  let clozeLinesSetting: Setting | null = null;
   let headerLevelContainer: HTMLElement;
   let extraHeaderLevelsContainer: HTMLElement;
   let requestRetentionContainer: HTMLElement;
@@ -88,6 +90,7 @@
   let enableNewCardsLimit = false;
   let enableReviewCardsLimit = false;
   let groupDailyLimits = false;
+  let buryRelatedCards = false;
   let reviewOrder: ReviewOrder = "due-date";
   let newCardOrder: NewCardOrder = "created";
   let headerLevel = 2;
@@ -154,6 +157,11 @@
     return Array.from(tags)
       .filter((tag) => !mapped.has(tag) && !isDirectoryTag(tag))
       .sort();
+  }
+
+  /** With related cards buried, the line description says what happens to the other lines. */
+  function clozeLinesDesc(): string {
+    return buryRelatedCards ? `${p.clozeLinesDesc} ${p.clozeLinesBuryNote}` : p.clozeLinesDesc;
   }
 
   function newCardOrderText(order: NewCardOrder): string {
@@ -247,6 +255,7 @@
     enableNewCardsLimit = profile.hasNewCardsLimitEnabled;
     enableReviewCardsLimit = profile.hasReviewCardsLimitEnabled;
     groupDailyLimits = profile.groupDailyLimits ?? false;
+    buryRelatedCards = profile.buryRelatedCards ?? false;
     reviewOrder = profile.reviewOrder;
     newCardOrder = parseNewCardOrder(profile.newCardOrder);
     headerLevel = profile.headerLevel;
@@ -391,6 +400,7 @@
         hasNewCardsLimitEnabled: enableNewCardsLimit,
         hasReviewCardsLimitEnabled: enableReviewCardsLimit,
         groupDailyLimits: groupDailyLimits,
+        buryRelatedCards: buryRelatedCards,
         reviewOrder: reviewOrder,
         newCardOrder: newCardOrder,
         headerLevel: headerLevel,
@@ -742,10 +752,11 @@
 
     if (clozeGroupByLineContainer) {
       clozeGroupByLineContainer.empty();
+      clozeLinesSetting = null;
       if (clozeEnabled) {
-        new Setting(clozeGroupByLineContainer)
+        clozeLinesSetting = new Setting(clozeGroupByLineContainer)
           .setName(p.clozeLinesLabel)
-          .setDesc(p.clozeLinesDesc)
+          .setDesc(clozeLinesDesc())
           .addToggle((toggle) => {
             toggle.setValue(clozeGroupByLine).onChange((value) => {
               clozeGroupByLine = value;
@@ -956,6 +967,19 @@
           for (const order of NEW_CARD_ORDERS) dropdown.addOption(order, newCardOrderText(order));
           dropdown.setValue(newCardOrder).onChange((value) => {
             newCardOrder = parseNewCardOrder(value);
+          });
+        });
+    }
+
+    if (buryRelatedContainer) {
+      buryRelatedContainer.empty();
+      new Setting(buryRelatedContainer)
+        .setName(p.buryRelatedLabel)
+        .setDesc(`${p.buryRelatedDesc} ${p.buryRelatedCram}`)
+        .addToggle((toggle) => {
+          toggle.setValue(buryRelatedCards).onChange((value) => {
+            buryRelatedCards = value;
+            clozeLinesSetting?.setDesc(clozeLinesDesc());
           });
         });
     }
@@ -1213,6 +1237,7 @@
           <h4>{p.sectionReviewSettings}</h4>
           <div bind:this={reviewOrderContainer}></div>
           <div bind:this={newCardOrderContainer}></div>
+          <div bind:this={buryRelatedContainer}></div>
         </div>
 
         <div class="decks-settings-section">

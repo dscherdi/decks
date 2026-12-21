@@ -6,7 +6,7 @@ import {
   getAllTags,
   parseFrontMatterTags,
 } from "obsidian";
-import { type Deck, type Flashcard, type DeckStats, type DeckGroup, DEFAULT_PROFILE_ID } from "../database/types";
+import { type Deck, type DeckProfile, type Flashcard, type DeckStats, type DeckGroup, DEFAULT_PROFILE_ID } from "../database/types";
 import type { IDatabaseService } from "../database/DatabaseFactory";
 import {
   DeckIdCollisionError,
@@ -15,9 +15,11 @@ import {
   NOTE_ORDER_PENDING_DECKS_SQL,
   applyDeckDailyLimits,
   generateDeckGroupId,
+  groupDayCounts,
   generateDeckId,
   isDirectoryDeckPath,
   yieldToUI,
+  type StudiedToday,
 } from "@decks/core";
 import { Logger, formatTime } from "../utils/logging";
 import { FileFilter } from "../utils/fileFilter";
@@ -815,31 +817,29 @@ export class DeckManager {
     deckGroup: DeckGroup,
     globalDailyRemaining = Infinity
   ): Promise<DeckStats> {
-    let totalNew = 0;
-    let totalDue = 0;
     let totalCount = 0;
     let totalMature = 0;
-
+    const raw = new Map<string, RawCounts>();
+    const profiles = new Map<string, DeckProfile>();
+    const studied = new Map<string, StudiedToday>();
     for (const deckId of deckGroup.deckIds) {
-      // Members counted uncapped; the group total is clamped once below.
-      const stats = await this.getDeckStats(deckId);
-      totalNew += stats.newCount;
-      totalDue += stats.dueCount;
+      const stats = await this.getDeckStats(deckId, false);
+      raw.set(deckId, { newCount: stats.newCount, dueCount: stats.dueCount });
       totalCount += stats.totalCount;
       totalMature += stats.matureCount;
+      const deck = await this.db.getDeckWithProfile(deckId);
+      if (!deck) continue;
+      profiles.set(deckId, deck.profile);
+      studied.set(deckId, await this.db.getDailyReviewCounts(deckId));
     }
 
-    // Clamp the group's combined total (new + review) by the shared global cap.
-    const clampedDue = Math.min(totalDue, globalDailyRemaining);
-    const clampedNew = Math.min(
-      totalNew,
-      Math.max(0, globalDailyRemaining - clampedDue)
-    );
+    // Counted as the group's review serves them, then clamped once by the shared global cap.
+    const clamped = applyGlobalClamp(groupDayCounts(deckGroup, raw, profiles, studied), globalDailyRemaining);
 
     return {
       deckId: generateDeckGroupId(deckGroup.tag),
-      newCount: clampedNew,
-      dueCount: clampedDue,
+      newCount: clamped.newCount,
+      dueCount: clamped.dueCount,
       totalCount: totalCount,
       matureCount: totalMature,
     };
@@ -899,23 +899,23 @@ export class DeckManager {
       });
     }
 
-    // Tag groups: sum member per-deck (pre-global) stats, then clamp once.
+    // Tag groups: counted as their review serves them (shared allowances once), then clamped once.
     const tagGroups = await tagGroupService.aggregateByTag(decksWithProfiles);
+    const rawById = new Map<string, RawCounts>(
+      cardStatsRows.map((r) => [r.deckId, { newCount: r.newCount, dueCount: r.dueCount }])
+    );
+    const profileById = new Map(decksWithProfiles.map((deck) => [deck.id, deck.profile]));
     for (const g of tagGroups) {
-      let totalNew = 0;
-      let totalDue = 0;
       let totalCount = 0;
       let totalMature = 0;
       for (const deckId of g.deckIds) {
         const pd = perDeck.get(deckId);
         if (!pd) continue;
-        totalNew += pd.newCount;
-        totalDue += pd.dueCount;
         totalCount += pd.totalCount;
         totalMature += pd.matureCount;
       }
       const clamped = applyGlobalClamp(
-        { newCount: totalNew, dueCount: totalDue },
+        groupDayCounts(g, rawById, profileById, dailyById),
         globalDailyRemaining
       );
       const groupId = generateDeckGroupId(g.tag);
