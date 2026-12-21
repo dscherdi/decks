@@ -774,6 +774,22 @@ export class DeckManager {
     return { done, cap: r.globalReviewCapAmount };
   }
 
+  /** What the last stats read saw of each deck, so decks studied together can be counted without a query. */
+  private dayInputs: {
+    raw: Map<string, RawCounts>;
+    profiles: Map<string, DeckProfile>;
+    studied: Map<string, StudiedToday>;
+    globalRemaining: number;
+  } | null = null;
+
+  /** New and due cards of decks studied together, each within its own limits, under the global cap. */
+  countDecks(deckIds: readonly string[]): RawCounts | undefined {
+    const inputs = this.dayInputs;
+    if (!inputs) return undefined;
+    const counts = groupDayCounts({ deckIds }, inputs.raw, inputs.profiles, inputs.studied);
+    return applyGlobalClamp(counts, inputs.globalRemaining);
+  }
+
   async getDeckStats(
     deckId: string,
     respectDailyLimits = true,
@@ -788,6 +804,7 @@ export class DeckManager {
     const matureCount = await this.db.countMatureCards(deckId);
 
     let counts: RawCounts = { newCount: newCards, dueCount: dueCards };
+    this.dayInputs?.raw.set(deckId, counts);
 
     // Apply per-deck daily limits if requested.
     if (respectDailyLimits) {
@@ -795,6 +812,8 @@ export class DeckManager {
       if (deck) {
         const dailyCounts = await this.db.getDailyReviewCounts(deckId);
         counts = applyDeckDailyLimits(counts, deck.profile, dailyCounts);
+        this.dayInputs?.profiles.set(deckId, deck.profile);
+        this.dayInputs?.studied.set(deckId, dailyCounts);
       }
     }
 
@@ -905,6 +924,7 @@ export class DeckManager {
       cardStatsRows.map((r) => [r.deckId, { newCount: r.newCount, dueCount: r.dueCount }])
     );
     const profileById = new Map(decksWithProfiles.map((deck) => [deck.id, deck.profile]));
+    this.dayInputs = { raw: rawById, profiles: profileById, studied: dailyById, globalRemaining: globalDailyRemaining };
     for (const g of tagGroups) {
       let totalCount = 0;
       let totalMature = 0;

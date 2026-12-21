@@ -418,6 +418,9 @@ describe("DeckManager Deck Group Stats Integration Tests", () => {
       const all = await deckManager.getAllDeckStatsMap();
       expect(all.get(stats.deckId)?.newCount).toBe(3);
       for (const deckId of deckGroup.deckIds) expect(all.get(deckId)?.newCount).toBe(3);
+      // A folder of the same decks, each keeping its own limits, still shares the one allowance.
+      expect(deckManager.countDecks(deckGroup.deckIds)).toEqual({ newCount: 3, dueCount: 0 });
+      expect(deckManager.countDecks(deckGroup.deckIds.slice(0, 1))).toEqual({ newCount: 3, dueCount: 0 });
     });
   });
 });

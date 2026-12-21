@@ -37,7 +37,7 @@
     sumNodeLevels,
     levelTotal,
   } from "@decks/core";
-  import type { DeckTree, DirectoryDeckRecord, TreeNode, FlatRow, ExamData, ExamNumbers, DeckLevels } from "@decks/core";
+  import type { BranchCounts, DeckTree, DirectoryDeckRecord, TreeNode, FlatRow, ExamData, ExamNumbers, DeckLevels } from "@decks/core";
 
   import DocInfoButton from "./DocInfoButton.svelte";
   import MasteryRing from "../dashboard/MasteryRing.svelte";
@@ -129,6 +129,8 @@
   // after the user's normal cloud sync. The panel owns rendering and
   // re-sort; the parent owns persistence via onTogglePin.
   export let pinnedDeckIds: string[] = [];
+  /** New and due cards of decks studied together, as a folder's review serves them. */
+  export let countDecks: BranchCounts | undefined = undefined;
   export let onTogglePin: (id: string) => Promise<void> | void = () => {};
 
   $: pinnedIds = new Set(pinnedDeckIds);
@@ -276,7 +278,7 @@
       pinned: false,
     };
     // Studying everything keeps each deck's own daily limits.
-    return { ...groupForNode(everything), deckLimits: true };
+    return groupForNode(everything);
   }
 
   let collapsedIds = new Set(collapsedDeckNodeIds);
@@ -424,6 +426,7 @@
       minDeckCardCount: minCount,
       flat: view === "flat",
       directoryTitles: titles,
+      branchCounts: countDecks,
     });
   }
 
@@ -536,7 +539,7 @@
   // While searching, results start fully expanded (empty transient set) and the
   // user can fold branches into searchCollapsed; otherwise use the persisted set.
   $: activeCollapsed = filtering ? searchCollapsed : collapsedIds;
-  $: sortedFilteredTree = sortDeckTree(filterDeckTree(tree, filterText), deckListSort);
+  $: sortedFilteredTree = sortDeckTree(filterDeckTree(tree, filterText, countDecks), deckListSort);
   $: flattenedRows = flattenDeckTree(sortedFilteredTree, activeCollapsed);
   // Count matches from a fully-expanded flatten so folding all results during a
   // search doesn't falsely trigger the "no matches" empty state.
@@ -545,8 +548,7 @@
     0,
   );
 
-  // Synthetic profile for subtree study — limits disabled so a folder/section
-  // review surfaces every due+new card underneath, uncapped.
+  // Order and settings for subtree study; each deck keeps its own daily limits.
   const syntheticProfile: DeckProfile = {
     ...DEFAULT_DECK_PROFILE,
     id: "profile_default",
@@ -569,6 +571,7 @@
       name: node.name,
       deckIds: node.deckIds,
       profile: syntheticProfile,
+      deckLimits: true,
       lastReviewed: null,
       created: "",
       modified: "",

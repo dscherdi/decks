@@ -882,6 +882,7 @@ export class DecksView extends ItemView {
         },
         deckTag: this.settings.parsing.deckTag,
         pinnedDeckIds: this.settings.ui.pinnedDeckIds,
+        countDecks: (deckIds: readonly string[]) => this.deckManager.countDecks(deckIds),
         onTogglePin: (id: string) => this.togglePin(id),
         deckListSort: this.settings.ui.deckListSort,
         minDeckCardCount: this.settings.ui.minDeckCardCount,
