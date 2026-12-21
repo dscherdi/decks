@@ -680,12 +680,17 @@ export class DecksView extends ItemView {
       fresh += stats.newCount;
       if (stats.dueCount + stats.newCount > 0) decks += 1;
     }
-    if (this.globalCap) {
+    const ids = study.map((deck) => deck.id);
+    // Counted as Start reviewing serves them: decks on a whole-group profile share one allowance.
+    const pooled = this.deckManager.countDecks(ids);
+    if (pooled) {
+      due = pooled.dueCount;
+      fresh = pooled.newCount;
+    } else if (this.globalCap) {
       const left = Math.max(0, this.globalCap.cap - this.globalCap.done);
       due = Math.min(due, left);
       fresh = Math.min(fresh, left - due);
     }
-    const ids = study.map((deck) => deck.id);
     const { late, rawDue } = this.lateAndDue(ids, new Set());
     const split = splitDue(due, rawDue, late);
     let week = new Array<number>(WEEK_DAYS).fill(0);
