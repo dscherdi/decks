@@ -29,7 +29,7 @@ import type {
 import type { ConceptCard, RubricCode, SessionCounts } from "@decks/core";
 import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
-import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
+import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, NOT_EXAM_DECK_CARD, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
 import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed, parseNotebook } from "@decks/core";
 import { FSRS6_WEIGHTS_VERSION, liveSetDeletedAt, normalizeProfile, profileParsingChanged } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
@@ -3073,7 +3073,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       const { sql, params } = this.buildFilterQuery(
         deck.filterDefinition,
         "COUNT(*)",
-        "f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?)",
+        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${NOT_EXAM_DECK_CARD}`,
         ["new", now, now]
       );
       const results = (await this.querySql(sql, params)) as (string | number | null)[][];
@@ -3095,7 +3095,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       const { sql, params } = this.buildFilterQuery(
         deck.filterDefinition,
         "COUNT(*)",
-        "f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?)",
+        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${NOT_EXAM_DECK_CARD}`,
         ["review", now, now]
       );
       const results = (await this.querySql(sql, params)) as (string | number | null)[][];
@@ -3133,7 +3133,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       const { sql, params } = this.buildFilterQuery(
         deck.filterDefinition,
         "f.*",
-        "f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?)",
+        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${NOT_EXAM_DECK_CARD}`,
         ["review", now, now]
       );
       const results = (await this.querySql(`${sql} ORDER BY f.due_date ASC`, params)) as (string | number | null)[][];
@@ -3155,7 +3155,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       const { sql, params } = this.buildFilterQuery(
         deck.filterDefinition,
         "f.*",
-        "f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?)",
+        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${NOT_EXAM_DECK_CARD}`,
         ["new", now, now]
       );
       const results = (await this.querySql(`${sql} ORDER BY f.due_date ASC`, params)) as (string | number | null)[][];

@@ -49,7 +49,12 @@ import {
 } from "../dashboard/types";
 import {
   forecastBounds,
+  generateDeckGroupId,
+  isDeckGroup,
   levelTotal,
+  loadDeckLateCounts,
+  splitDue,
+  type SessionOptions,
   loadSessionReport,
   loadDeckForecasts,
   loadDeckLevels,
@@ -62,6 +67,7 @@ import {
 } from "@decks/core";
 
 import DeckListPanel from "./DeckListPanel.svelte";
+import { SessionOptionsModal, type SessionChoiceInfo } from "./review/SessionOptionsModal";
 import { LibraryCopyModal } from "./directory/LibraryCopyModal";
 import { mount, unmount } from "svelte";
 import { ProgressTracker } from "@/utils/progress";
@@ -118,6 +124,9 @@ export class DecksView extends ItemView {
   private masteryToken = 0;
   private latestDecks: DeckWithProfile[] = [];
   private latestStats = new Map<string, DeckStats>();
+  /** Each deck's cards due before today's study day began, and all its due cards. */
+  private lateById: ReadonlyMap<string, number> = new Map();
+  private rawDueById: ReadonlyMap<string, number> = new Map();
   private globalCap: { done: number; cap: number } | null = null;
   private pace = 0;
   private paceReadAt = 0;
@@ -628,12 +637,15 @@ export class DecksView extends ItemView {
     }
     if (token !== this.detailToken) return;
     const levels = numbers?.levels;
+    const own = node.customDeck ? { late: 0, rawDue: 0 } : this.lateAndDue(node.deckIds, examDeckIds);
+    const split = splitDue(node.dueCount, own.rawDue, own.late);
     const detail: DeckDetail = {
       node,
       crumbs: crumbsOf(node),
       cardCount: levels ? levelTotal(levels) : exam ? readinessTotal(exam.readiness) : null,
       profileName: node.fileDeck?.profile.name ?? node.group?.profile.name ?? null,
-      due: node.dueCount,
+      due: split.today,
+      late: node.dueCount > 0 ? own.late : 0,
       fresh: node.newCount,
       minutes: minutesFor(node.dueCount + node.newCount, this.pace),
       mastery: levels
@@ -674,6 +686,8 @@ export class DecksView extends ItemView {
       fresh = Math.min(fresh, left - due);
     }
     const ids = study.map((deck) => deck.id);
+    const { late, rawDue } = this.lateAndDue(ids, new Set());
+    const split = splitDue(due, rawDue, late);
     let week = new Array<number>(WEEK_DAYS).fill(0);
     try {
       if (Date.now() - this.paceReadAt > PACE_REFRESH_MS && ids.length > 0) {
@@ -687,8 +701,16 @@ export class DecksView extends ItemView {
       week = new Array<number>(WEEK_DAYS).fill(0);
     }
     if (token !== this.nextToken) return;
-    week[0] = due + fresh;
-    this.whatsNext?.setNumbers({ due, fresh, decks: Math.min(decks, due + fresh), minutes: minutesFor(due + fresh, this.pace), week });
+    // Today's bar is today's own cards; the late ones have their own bar.
+    week[0] = split.today + fresh;
+    this.whatsNext?.setNumbers({
+      due: split.today,
+      late: due > 0 ? late : 0,
+      fresh,
+      decks: Math.min(decks, due + fresh),
+      minutes: minutesFor(due + fresh, this.pace),
+      week,
+    });
     void this.showDetail();
   }
 
@@ -776,7 +798,13 @@ export class DecksView extends ItemView {
     const main = decks.createDiv({ cls: "decks-dash-main" });
     this.whatsNext = mount(WhatsNext, {
       target: main,
-      props: { onStart: () => this.deckListPanelComponent?.studyEverything?.(I18n.t.views.decks) },
+      props: {
+        onStart: () => this.deckListPanelComponent?.studyEverything?.(I18n.t.views.decks),
+        onOptions: () => {
+          const everything = this.deckListPanelComponent?.everythingSelection?.(I18n.t.views.decks);
+          if (everything) void this.openSessionOptions(everything);
+        },
+      },
     }) as WhatsNextExports;
     const list = main.createDiv({ cls: "decks-dash-list" });
     const foot = main.createDiv({ cls: "decks-dash-foot" });
@@ -790,6 +818,10 @@ export class DecksView extends ItemView {
         onStatistics: (node: TreeNode) => this.navigate({ screen: "statistics", key: scopeOfTreeNode(node) ?? undefined }),
         onOpenNote: (node: TreeNode) => {
           if (node.fileDeck) openDeckSourceFile(this.app, node.fileDeck.filepath).catch(console.error);
+        },
+        onOptions: (node: TreeNode) => {
+          const selection = this.deckListPanelComponent?.selectionOfNode?.(node);
+          if (selection) void this.openSessionOptions(selection);
         },
       },
     }) as DeckDetailExports;
@@ -818,6 +850,7 @@ export class DecksView extends ItemView {
           this.startCramForSelection({ ...deck, type: "file" }),
         onCramDeckGroup: (deckGroup: DeckGroup) =>
           this.startCramForSelection(deckGroup),
+        onStudyWithOptions: (selection: DeckOrGroup) => void this.openSessionOptions(selection),
         isCramResumable: (deck: DeckWithProfile) =>
           this.scheduler.hasResumableCram({ ...deck, type: "file" }, new Date()),
         isCramResumableGroup: (deckGroup: DeckGroup) =>
@@ -909,6 +942,7 @@ export class DecksView extends ItemView {
   async update(updatedDecks: DeckWithProfile[], deckStats: Map<string, DeckStats>) {
     this.latestDecks = updatedDecks;
     this.latestStats = deckStats;
+    await this.loadLateCounts();
     await this.deckListPanelComponent?.updateAll?.(updatedDecks, deckStats);
     await this.pushGlobalReviewCap();
     this.refreshWhatsNext().catch((error) => this.logger.debug("Could not count today's work", error));
@@ -916,6 +950,33 @@ export class DecksView extends ItemView {
     // A screen restored at startup read the database before the sync log replayed into it.
     this.tool?.refresh?.();
     this.markPainted();
+  }
+
+  /** Late and raw due counts per deck, for the late markers. */
+  private async loadLateCounts(): Promise<void> {
+    try {
+      const [late, raw] = await Promise.all([
+        loadDeckLateCounts(this.db, new Date(), this.settings.review.nextDayStartsAt),
+        this.db.getDeckCardStatsBatch(),
+      ]);
+      this.lateById = late;
+      this.rawDueById = new Map(raw.map((row) => [row.deckId, row.dueCount]));
+    } catch (error) {
+      this.logger.debug("Could not count late cards", error);
+    }
+    this.deckListPanelComponent?.setLateCounts?.(this.lateById);
+  }
+
+  /** Late and raw due cards over decks, leaving exam decks out. */
+  private lateAndDue(deckIds: readonly string[], examDeckIds: ReadonlySet<string>): { late: number; rawDue: number } {
+    let late = 0;
+    let rawDue = 0;
+    for (const id of deckIds) {
+      if (examDeckIds.has(id)) continue;
+      late += this.lateById.get(id) ?? 0;
+      rawDue += this.rawDueById.get(id) ?? 0;
+    }
+    return { late, rawDue };
   }
 
   // Refresh the deck list's global daily review-cap indicator.
@@ -1125,8 +1186,44 @@ export class DecksView extends ItemView {
     });
   }
 
-  private openReviewSession(deckOrGroup: DeckOrGroup, cards: Flashcard[], browseMode: boolean): void {
-    void this.openStudy({ mode: browseMode ? "browse" : "review", selection: deckOrGroup, cards });
+  private openReviewSession(deckOrGroup: DeckOrGroup, cards: Flashcard[], browseMode: boolean, options?: SessionOptions): void {
+    void this.openStudy({ mode: browseMode ? "browse" : "review", selection: deckOrGroup, cards, options });
+  }
+
+  /** Opens one review session's own options for a deck or group, then starts it with them. */
+  private async openSessionOptions(selection: DeckOrGroup): Promise<void> {
+    if (selection.type === "custom") return;
+    const group = isDeckGroup(selection) ? selection : null;
+    const fileDeck = selection.type === "file" ? selection : null;
+    const examDeckIds = new Set(this.latestDecks.filter((deck) => deck.profile.examEnabled === true).map((deck) => deck.id));
+    const deckIds = (group ? group.deckIds : fileDeck ? [fileDeck.id] : []).filter((id) => !examDeckIds.has(id));
+    if (deckIds.length === 0) return;
+    await this.loadLateCounts();
+    const raw = await this.db.getDeckCardStatsBatch();
+    let fresh = 0;
+    for (const row of raw) if (deckIds.includes(row.deckId)) fresh += row.newCount;
+    const { late, rawDue } = this.lateAndDue(deckIds, examDeckIds);
+    const offer = this.latestStats.get(group ? generateDeckGroupId(group.tag) : (fileDeck?.id ?? ""));
+    const decks = this.latestDecks.filter((deck) => deckIds.includes(deck.id));
+    const profiles = new Set(decks.map((deck) => deck.profile.id));
+    const shared = group && !group.deckLimits ? group.profile : profiles.size === 1 ? decks[0]?.profile ?? null : null;
+    const choice: SessionChoiceInfo = {
+      title: selection.name,
+      profileName: shared?.name ?? null,
+      late: Math.min(late, rawDue),
+      today: Math.max(0, rawDue - late),
+      fresh,
+      newOffer: offer?.newCount ?? fresh,
+      reviewOffer: offer?.dueCount ?? rawDue,
+      newPerDay: shared?.hasNewCardsLimitEnabled ? shared.newCardsPerDay : null,
+      reviewsPerDay: shared?.hasReviewCardsLimitEnabled ? shared.reviewCardsPerDay : null,
+      order: (shared ?? selection.profile).reviewOrder,
+      minutes: this.settings.review.sessionDuration,
+    };
+    new SessionOptionsModal(this.app, choice, (options) => {
+      if (group) void this.startReviewForDeckGroup(group, options);
+      else if (fileDeck) void this.startReview(fileDeck, options);
+    }).open();
   }
 
   // Sync only the decks whose file changed (one bulk meta query + mtime checks).
@@ -1140,9 +1237,14 @@ export class DecksView extends ItemView {
     }
   }
 
-  async startReview(deck: DeckWithProfile) {
+  async startReview(deck: DeckWithProfile, options?: SessionOptions) {
     try {
       await this.syncStaleDecks([deck.id]);
+      // The session's own options pick its first card once the session has started.
+      if (options) {
+        this.openReviewSession({ ...deck, type: "file" }, [], false, options);
+        return;
+      }
       // Get daily review counts to show remaining allowance
       const dailyCounts = await this.db.getDailyReviewCounts(deck.id, this.settings.review.nextDayStartsAt);
 
@@ -1275,12 +1377,16 @@ export class DecksView extends ItemView {
     }
   }
 
-  async startReviewForDeckGroup(deckGroup: DeckGroup) {
+  async startReviewForDeckGroup(deckGroup: DeckGroup, options?: SessionOptions) {
     try {
       this.logger.debug(`Starting review for deck group: ${deckGroup.name}`);
 
       // Sync only the decks in the group whose files changed (else instant).
       await this.syncStaleDecks(deckGroup.deckIds);
+      if (options) {
+        this.openReviewSession(deckGroup, [], false, options);
+        return;
+      }
 
       // Check for available cards
       const nextCard = await this.scheduler.getNextForDeckGroup(

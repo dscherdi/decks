@@ -1,6 +1,6 @@
 import { Component, MarkdownRenderer, Notice, type App } from "obsidian";
 import { mount, unmount } from "svelte";
-import { I18n, type ExamAttempt, type RatingLabel, type ResolvedRender, type Scheduler, type SessionReport } from "@decks/core";
+import { I18n, type ExamAttempt, type RatingLabel, type ResolvedRender, type Scheduler, type SessionOptions, type SessionReport } from "@decks/core";
 import type { DeckOrGroup, Flashcard } from "../database/types";
 import type { DecksSettings } from "../settings";
 import type { IDatabaseService } from "../database/DatabaseFactory";
@@ -30,6 +30,8 @@ export interface StudySession {
   mode: StudyMode;
   selection: DeckOrGroup;
   cards: Flashcard[];
+  /** One review session's own cards, numbers, order and length; the profile keeps its settings. */
+  options?: SessionOptions;
 }
 
 export interface StudyHost {
@@ -109,6 +111,7 @@ export class ReviewScreen {
         browseMode,
         cramMode,
         allCards: session.cards,
+        sessionOptions: session.options ?? null,
         onReview: async (cards: Flashcard[], rating: RatingLabel, timeElapsed?: number, shownAt?: Date) => {
           if (cards.length === 0) return;
           await host.scheduler.rateGroup(cards, rating, timeElapsed, shownAt);

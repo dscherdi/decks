@@ -87,6 +87,9 @@ export type DeckListPanelComponent = (
   browseNode?(node: TreeNode): void;
   cramNode?(node: TreeNode): void;
   selectionOf?(scope: { kind: string; id: string }): DeckOrGroup | null;
+  selectionOfNode?(node: TreeNode): DeckOrGroup | null;
+  everythingSelection?(name: string): DeckOrGroup | null;
+  setLateCounts?(late: ReadonlyMap<string, number>): void;
   nodeIdOf?(scope: { kind: string; id: string }): string | null;
 };
 

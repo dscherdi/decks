@@ -1,5 +1,6 @@
 <script lang="ts">
   import { I18n, readinessPercent, type TreeNode } from "@decks/core";
+  import { setIcon } from "obsidian";
   import type { DeckDetail } from "./types";
   import MasteryRing from "./MasteryRing.svelte";
 
@@ -9,9 +10,11 @@
     onBrowse: (node: TreeNode) => void;
     onStatistics: (node: TreeNode) => void;
     onOpenNote: (node: TreeNode) => void;
+    /** Opens one review session's own options for the deck or group. */
+    onOptions: (node: TreeNode) => void;
   }
 
-  const { onStudy, onCram, onBrowse, onStatistics, onOpenNote }: Props = $props();
+  const { onStudy, onCram, onBrowse, onStatistics, onOpenNote, onOptions }: Props = $props();
 
   const t = I18n.t;
   const d = t.dashboard;
@@ -23,7 +26,20 @@
     detail = next;
   }
 
-  const peak = $derived(Math.max(1, ...(detail?.forecast ?? [])));
+  // Today's bar is today's own cards; the late ones have their own bar before it.
+  const days = $derived.by(() => {
+    const current = detail;
+    if (!current?.forecast) return [];
+    return current.forecast.map((count, day) => (day === 0 ? Math.max(0, count - current.late) : count));
+  });
+  const daysPeak = $derived(Math.max(1, ...days));
+  const lateCut = $derived(detail !== null && days.some((count) => count > 0) && detail.late > daysPeak * 2);
+  const peak = $derived(lateCut ? daysPeak : Math.max(daysPeak, detail?.late ?? 0));
+  const canOptions = $derived(detail !== null && !detail.exam && !detail.node.customDeck && detail.node.kind !== "section");
+
+  function icon(el: HTMLElement, name: string): void {
+    setIcon(el, name);
+  }
   const ringPercent = $derived(
     detail?.exam ? readinessPercent(detail.exam.readiness) : (detail?.mastery?.percent ?? 0)
   );
@@ -48,15 +64,27 @@
 
     {#if !detail.exam}
       <p class="decks-dash-detail-load">
-        {#if detail.due + detail.fresh === 0}
+        {#if detail.due + detail.late + detail.fresh === 0}
           {d.nothing}
         {:else}
-          <span class="decks-dash-due">{detail.due} {d.due}</span>
-          ·
+          {#if detail.late > 0}
+            <span class="decks-dash-late"
+              ><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg
+              >{detail.late} {d.late}</span
+            >
+            ·
+          {/if}
+          {#if detail.late === 0 || detail.due > 0}
+            <span class="decks-dash-due">{detail.due} {d.due}</span>
+            ·
+          {/if}
           <span class="decks-dash-new">{detail.fresh} {d.new}</span>
           · ~{I18n.format(d.shortMinutes, { minutes: detail.minutes })}
         {/if}
       </p>
+      {#if detail.late > 0}
+        <p class="decks-dash-muted decks-dash-late-line">{I18n.format(d.lateLine, { count: detail.late })}</p>
+      {/if}
     {/if}
 
     {#if detail.exam || detail.mastery}
@@ -112,7 +140,14 @@
       <div class="decks-dash-forecast">
         <span class="decks-dash-overline">{d.next14}</span>
         <div class="decks-dash-forecast-bars" aria-hidden="true">
-          {#each detail.forecast as count, day (day)}
+          {#if detail.late > 0}
+            <span
+              class="decks-dash-bar decks-dash-bar-late"
+              class:decks-dash-bar-cut={lateCut}
+              style:--decks-bar={lateCut ? 1 : Math.max(0.06, detail.late / peak)}
+            ></span>
+          {/if}
+          {#each days as count, day (day)}
             <span
               class="decks-dash-bar"
               class:decks-dash-bar-today={day === 0}
@@ -124,9 +159,22 @@
       </div>
     {/if}
 
-    <button type="button" class="mod-cta decks-dash-primary" onclick={() => onStudy(node)}>
-      {detail.exam ? t.exam.startExam : t.deckList.review}
-    </button>
+    <div class="decks-dash-primary-row">
+      <button type="button" class="mod-cta decks-dash-primary" onclick={() => onStudy(node)}>
+        {detail.exam ? t.exam.startExam : t.deckList.review}
+      </button>
+      {#if canOptions}
+        <button
+          type="button"
+          class="decks-dash-options"
+          disabled={detail.due + detail.late + detail.fresh === 0}
+          aria-label={t.sessionOptions.open}
+          title={t.sessionOptions.open}
+          onclick={() => onOptions(node)}
+          use:icon={"sliders-horizontal"}
+        ></button>
+      {/if}
+    </div>
     <div class="decks-dash-actions">
       {#if detail.canCram}
         <button type="button" onclick={() => onCram(node)}>{t.deckList.cram}</button>

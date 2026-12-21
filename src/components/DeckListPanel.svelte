@@ -88,6 +88,8 @@
   export let onBrowseDeckGroup: (deckGroup: DeckGroup) => void;
   export let onCramDeck: ((deck: DeckWithProfile) => void) | undefined = undefined;
   export let onCramDeckGroup: ((deckGroup: DeckGroup) => void) | undefined = undefined;
+  /** Opens one review session's own options for a deck or group. */
+  export let onStudyWithOptions: ((selection: DeckOrGroup) => void) | undefined = undefined;
   export let isCramResumable:
     | ((deck: DeckWithProfile) => Promise<boolean>)
     | undefined = undefined;
@@ -196,6 +198,33 @@
   export function studyEverything(name: string): void {
     const group = everythingGroup(name);
     if (group) onDeckGroupClick(group);
+  }
+
+  /** Each deck's cards due before today's study day began. */
+  let lateById: ReadonlyMap<string, number> = new Map();
+
+  export function setLateCounts(late: ReadonlyMap<string, number>): void {
+    lateById = late;
+  }
+
+  /** A row's late cards, when it has due cards to show them in; exam decks and custom decks have none. */
+  function lateOf(node: TreeNode, late: ReadonlyMap<string, number>): number {
+    if (node.customDeck || node.dueCount === 0) return 0;
+    let sum = 0;
+    for (const id of node.deckIds) if (!examDeckIds.has(id)) sum += late.get(id) ?? 0;
+    return sum;
+  }
+
+  /** The deck or group a row reviews; null for sections and custom decks, which take no session options. */
+  export function selectionOfNode(node: TreeNode): DeckOrGroup | null {
+    if (node.fileDeck) return { ...node.fileDeck, type: "file" };
+    if (node.customDeck || node.kind === "section") return null;
+    return node.group ?? groupForNode(node);
+  }
+
+  /** Every deck on the list but exam decks, as one group. */
+  export function everythingSelection(name: string): DeckGroup | null {
+    return everythingGroup(name);
   }
 
   /** A saved scope as the deck, group or custom deck it names, while it still exists. */
@@ -854,6 +883,9 @@
     if (groupExamEnabled && onExamDeckGroup) dropdown.appendChild(examOption);
     dropdown.appendChild(browseOption);
     dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`tag:${group.tag}`)));
+    if (onStudyWithOptions && !groupExamEnabled) {
+      dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.(group)));
+    }
     if (onCramDeckGroup && !groupExamEnabled) dropdown.appendChild(cramOption);
     dropdown.appendChild(exportOption);
     dropdown.appendChild(configOption);
@@ -1010,6 +1042,9 @@
     if (deckExamEnabled && onExamDeck) dropdown.appendChild(examOption);
     dropdown.appendChild(browseOption);
     dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`deck:${deck.id}`)));
+    if (onStudyWithOptions && !deckExamEnabled) {
+      dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.({ ...deck, type: "file" })));
+    }
     if (onCramDeck && !deckExamEnabled) dropdown.appendChild(cramOption);
     // A directory deck has no note to open and is not the user's to re-export.
     const fromDirectory = isDirectoryDeckPath(deck.filepath);
@@ -1437,6 +1472,9 @@
     if (statsScope) {
       dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(statsScope)));
     }
+    if (onStudyWithOptions && !onlyExamDecks(node.deckIds)) {
+      dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.(group)));
+    }
     if (onCramDeckGroup && !onlyExamDecks(node.deckIds)) {
       const cramOption = buildDropdownOption(t.deckList.cram, () =>
         onCramDeckGroup?.(group),
@@ -1684,6 +1722,7 @@
                   </button>
                 {/if}
                 {#if !exam && node.dueCount + node.newCount > 0}
+                  {@const late = lateOf(node, lateById)}
                   {#if node.hasLimit}
                     <span class="decks-limit-indicator" title={newTitle(node)}>⚠</span>
                   {/if}
@@ -1694,12 +1733,16 @@
                     type="button"
                     class="decks-study-pill"
                     class:updating={isUpdatingStats}
-                    title={`${dueTitle(node)}\n${newTitle(node)}`}
-                    aria-label={studyLabel(node)}
+                    title={late > 0
+                      ? `${dueTitle(node)}\n${I18n.format(t.dashboard.lateTooltip, { count: late })}\n${newTitle(node)}`
+                      : `${dueTitle(node)}\n${newTitle(node)}`}
+                    aria-label={late > 0 ? `${studyLabel(node)}, ${I18n.format(t.dashboard.lateTooltip, { count: late })}` : studyLabel(node)}
                     on:click|stopPropagation={() => handleRowStudy(node)}
                   >
                     <span class="decks-study-play"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16l14-8z"></path></svg></span>
-                    {#if node.dueCount > 0}<b class="decks-count-due">{node.dueCount}</b>{/if}
+                    {#if node.dueCount > 0}<b class="decks-count-due" class:decks-count-late={late > 0}
+                        >{#if late > 0}<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>{/if}{node.dueCount}</b
+                      >{/if}
                     {#if node.dueCount > 0 && node.newCount > 0}<span class="decks-study-dot">·</span>{/if}
                     {#if node.newCount > 0}<b class="decks-count-new">{node.newCount}</b>{/if}
                   </button>
@@ -1925,6 +1968,14 @@
 
   .decks-count-due {
     color: var(--color-green);
+  }
+
+  /* A due count that holds late cards: red, with a clock. */
+  .decks-count-late {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--color-red);
   }
 
   .decks-count-new {

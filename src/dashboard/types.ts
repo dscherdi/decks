@@ -34,7 +34,10 @@ export interface AiSetupOptions {
 
 /** Today's work across every deck, for the What's next card. */
 export interface NextNumbers {
+  /** Today's own due cards; the late ones are counted apart. */
   due: number;
+  /** Cards on offer that fell due before today's study day began. */
+  late: number;
   fresh: number;
   decks: number;
   minutes: number;
@@ -49,6 +52,7 @@ export interface DeckDetail {
   cardCount: number | null;
   profileName: string | null;
   due: number;
+  late: number;
   fresh: number;
   minutes: number;
   mastery: { levels: DeckLevels; percent: number; mature: number; strong: number; mastered: number } | null;

@@ -8,7 +8,7 @@
   } from "../../database/types";
   import { isDeckGroup, isCustomDeck } from "../../database/types";
   import type { DecksSettings } from "../../settings";
-  import { type RatingLabel, type CramRating, type SchedulingCard } from "@decks/core";
+  import { type RatingLabel, type CramRating, type SchedulingCard, type SessionOptions } from "@decks/core";
   import type {
     CramBreakdown,
     Scheduler,
@@ -73,6 +73,9 @@
   // faces, where ![[img]] embeds must become native <img> tags).
   export let resolveEmbed: (linkpath: string, sourcePath: string) => string | null = () => null;
   export let settings: DecksSettings;
+  /** This session's own options; null studies by the profiles. */
+  export let sessionOptions: SessionOptions | null = null;
+  $: sessionMinutes = sessionOptions?.minutes ?? settings.review.sessionDuration;
   export let scheduler: Scheduler;
   export let tts: TtsService | undefined = undefined;
   export let onCardReviewed:
@@ -709,7 +712,8 @@
       session = await scheduler.startReviewSessionForDeckGroup(
         deckOrGroup,
         new Date(),
-        settings.review.sessionDuration
+        sessionMinutes,
+        sessionOptions ?? undefined
       );
     } else if (isCustomDeck(deckOrGroup)) {
       session = await scheduler.startReviewSessionForCustomDeck(
@@ -720,7 +724,8 @@
       session = await scheduler.startFreshSession(
         deckOrGroup.id,
         new Date(),
-        settings.review.sessionDuration
+        sessionMinutes,
+        sessionOptions ?? undefined
       );
     }
 
@@ -1690,7 +1695,7 @@
       showScratchpad = false;
       actionsMenuOpen = false;
       const elapsed = Date.now() - roundStartTime;
-      const roundMs = settings.review.sessionDuration * 60 * 1000;
+      const roundMs = sessionMinutes * 60 * 1000;
       let stillDue = 0;
       if (!cramMode && timeUp) {
         const remaining = await nextScheduledCard();
@@ -1762,7 +1767,7 @@
   }
 
   function startSessionTimer() {
-    const sessionDurationMs = settings.review.sessionDuration * 60 * 1000; // Convert minutes to milliseconds
+    const sessionDurationMs = sessionMinutes * 60 * 1000;
     sessionStartTime = Date.now();
     sessionTimeRemaining = sessionDurationMs;
 
@@ -1977,7 +1982,7 @@
       bind:this={reportView}
       {report}
       stillDue={reportStillDue}
-      roundMinutes={settings.review.sessionDuration}
+      roundMinutes={sessionMinutes}
       busy={isLoading}
       onAnotherRound={() => void startAnotherRound()}
       onCram={() => void cramReportedCards()}
