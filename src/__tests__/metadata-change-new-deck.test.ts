@@ -26,6 +26,7 @@ function makePlugin(deckPaths: string[] = [], indexedBefore = cacheWith()) {
   // Whether the discovery sync gives a deck the tag its note has now.
   const syncRetags = { on: true };
   const awaitingDiscovery = new Set<string>();
+  const taggedNotes = new Set(deckPaths);
   const deckSynchronizer = {
     isMigrating: false,
     createDeckForFile: jest.fn().mockResolvedValue(undefined),
@@ -33,6 +34,7 @@ function makePlugin(deckPaths: string[] = [], indexedBefore = cacheWith()) {
     sync: jest.fn(async () => {
       for (const path of awaitingDiscovery) if (adoptable.has(path)) decks.add(path);
       const tag = pickedDeckTag(indexed);
+      if (!tag) taggedNotes.clear();
       if (tag && syncRetags.on) for (const path of decks) deckTags.set(path, tag);
     }),
   };
@@ -41,7 +43,7 @@ function makePlugin(deckPaths: string[] = [], indexedBefore = cacheWith()) {
       decks.has(path) ? { id: path, tag: deckTags.get(path) ?? "#decks" } : null,
     ),
     updateDeck: jest.fn(async (path: string, updates: { tag?: string }) => {
-      if (updates.tag) deckTags.set(path, updates.tag);
+      if (updates.tag !== undefined) deckTags.set(path, updates.tag);
     }),
   };
   const scheduleFullSync = jest.fn();
@@ -53,6 +55,7 @@ function makePlugin(deckPaths: string[] = [], indexedBefore = cacheWith()) {
       vault: { getAbstractFileByPath: (path: string) => new TFile(path) },
     },
     logger: { debug: jest.fn() },
+    deckManager: { taggedNotes },
     settings: { parsing: { deckTag: "#decks" } },
     db,
     eachDecksView: async () => {},
@@ -227,6 +230,29 @@ describe("a deck note whose tag changes in a save", () => {
     expect(scheduleFullSync).toHaveBeenCalledTimes(1);
     await runDiscoverySync();
     expect(deckTags.get("French.md")).toBe("#decks/french");
+  });
+});
+
+describe("a note that loses its deck tag in a save", () => {
+  it("gets one discovery sync, and none while it stays untagged", async () => {
+    const { save, scheduleFullSync, runDiscoverySync } = makePlugin(["French.md"], cacheWith("#decks"));
+    const file = new TFile("French.md");
+
+    await save(file, cacheWith("#other"));
+    expect(scheduleFullSync).toHaveBeenCalledTimes(1);
+    await runDiscoverySync();
+    await save(file, cacheWith("#other"));
+    expect(scheduleFullSync).toHaveBeenCalledTimes(1);
+  });
+
+  it("is listed again when the tag returns", async () => {
+    const { save, deckTags, scheduleFullSync } = makePlugin(["French.md"], cacheWith("#decks/french"));
+    deckTags.set("French.md", "");
+
+    await save(new TFile("French.md"), cacheWith("#decks/french"));
+
+    expect(deckTags.get("French.md")).toBe("#decks/french");
+    expect(scheduleFullSync).toHaveBeenCalledTimes(1);
   });
 });
 

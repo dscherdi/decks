@@ -29,7 +29,7 @@ import type {
 import type { ConceptCard, RubricCode, SessionCounts } from "@decks/core";
 import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
-import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, moveDeckArchive, CUSTOM_DECK_SERVES, NOT_ARCHIVED, SQL_QUERIES, UPSERT_CARD_TAG_SQL, UPSERT_DECK_ARCHIVE_SQL, writeCardTags, writeDeckArchive, type CardTagChange, type SyncOpV1 } from "@decks/core";
+import { isUntagged, UNTAGGED_DECK_IDS, assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, moveDeckArchive, CUSTOM_DECK_SERVES, NOT_ARCHIVED, SQL_QUERIES, UPSERT_CARD_TAG_SQL, UPSERT_DECK_ARCHIVE_SQL, writeCardTags, writeDeckArchive, type CardTagChange, type SyncOpV1 } from "@decks/core";
 import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed, parseNotebook } from "@decks/core";
 import { FSRS6_WEIGHTS_VERSION, liveSetDeletedAt, normalizeProfile, profileParsingChanged } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
@@ -639,7 +639,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       | number
       | null
     )[][];
-    return results.map((row) => this.parseDeckRow(row));
+    return results.map((row) => this.parseDeckRow(row)).filter((deck) => !isUntagged(deck));
   }
 
   async updateDeck(id: string, updates: Partial<Deck>): Promise<void> {
@@ -1266,7 +1266,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   }
 
   async getAllFlashcards(): Promise<Flashcard[]> {
-    const sql = `SELECT * FROM flashcards ORDER BY created`;
+    const sql = `SELECT * FROM flashcards WHERE deck_id NOT IN (${UNTAGGED_DECK_IDS}) ORDER BY created`;
     const results = (await this.querySql(sql, [])) as (
       | string
       | number
@@ -1278,7 +1278,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   }
 
   async getAllFlashcardTags(): Promise<string[]> {
-    const sql = `SELECT DISTINCT tags FROM flashcards WHERE tags != ''`;
+    const sql = `SELECT DISTINCT tags FROM flashcards WHERE tags != '' AND deck_id NOT IN (${UNTAGGED_DECK_IDS})`;
     const results = (await this.querySql(sql, [])) as (string | number | null)[][];
     const tagSet = new Set<string>();
     for (const row of results) {
@@ -1637,6 +1637,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
                  AND (buried_until IS NULL OR buried_until <= ?) THEN 1 ELSE 0 END) AS due_count,
         SUM(CASE WHEN state = 'review' AND stability >= ${MATURE_STABILITY_DAYS} THEN 1 ELSE 0 END) AS mature_count
       FROM flashcards
+      WHERE deck_id NOT IN (${UNTAGGED_DECK_IDS})
       GROUP BY deck_id`;
     const rows = await this.querySql<{
       deck_id: string;
@@ -2336,7 +2337,8 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     const rows = (await this.querySql(
       `SELECT d.id FROM decks d
        JOIN deckprofiles p ON p.id = d.profile_id
-       WHERE p.exam_enabled = 1 AND p.deleted_at IS NULL`,
+       WHERE p.exam_enabled = 1 AND p.deleted_at IS NULL
+         AND d.id NOT IN (${UNTAGGED_DECK_IDS})`,
       []
     )) as (string | number | null)[][];
     return rows.map((row) => row[0] as string);
@@ -3031,9 +3033,10 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     const from = compiled.requiresDeckJoin
       ? "flashcards f JOIN decks d ON f.deck_id = d.id"
       : "flashcards f";
+    const listed = `f.deck_id NOT IN (${UNTAGGED_DECK_IDS})`;
     const where = extraWhere
-      ? `(${compiled.whereClause}) AND (${extraWhere})`
-      : compiled.whereClause;
+      ? `(${compiled.whereClause}) AND (${extraWhere}) AND ${listed}`
+      : `(${compiled.whereClause}) AND ${listed}`;
     const params = [...compiled.params, ...(extraParams ?? [])];
     return { sql: `SELECT ${selectClause} FROM ${from} WHERE ${where}`, params };
   }

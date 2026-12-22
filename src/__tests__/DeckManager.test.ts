@@ -23,6 +23,8 @@ describe("DeckManager", () => {
       });
       const db = {
         getAllDecks: jest.fn(async () => [held]),
+        getAllDeckSyncMeta: jest.fn(async () => [{ id: held.id, filepath: held.filepath, lastSyncedMtime: 0 }]),
+        getDeckByFilepath: jest.fn(async () => null),
         getProfileIdForTags: jest.fn(async () => null),
         createDeck,
         updateDeck: jest.fn(async () => {}),
@@ -64,13 +66,15 @@ describe("DeckManager", () => {
       } as unknown as MetadataCache;
 
       const deleteDeckByFilepath = jest.fn(async () => {});
+      const decks = [
+        { id: "d_a", name: "A", filepath: "a.md" },
+        { id: "d_b", name: "B", filepath: "b.md" },
+        { id: "d_cold", name: "Cold", filepath: "cold.md" }, // registry-cold, on disk
+        { id: "d_gone", name: "Gone", filepath: "gone.md" }, // gone from both
+      ];
       const db = {
-        getAllDecks: jest.fn(async () => [
-          { id: "d_a", name: "A", filepath: "a.md" },
-          { id: "d_b", name: "B", filepath: "b.md" },
-          { id: "d_cold", name: "Cold", filepath: "cold.md" }, // registry-cold, on disk
-          { id: "d_gone", name: "Gone", filepath: "gone.md" }, // gone from both
-        ]),
+        getAllDecks: jest.fn(async () => decks),
+        getAllDeckSyncMeta: jest.fn(async () => decks.map(({ id, filepath }) => ({ id, filepath, lastSyncedMtime: 0 }))),
         deleteDeckByFilepath,
       } as unknown as IDatabaseService;
 
@@ -101,6 +105,7 @@ describe("DeckManager", () => {
         ]),
         getAllDeckSyncMeta: jest.fn(async () => [
           { id: "deck_dir_x", filepath: "decks-directory:capitals", lastSyncedMtime: 0 },
+          { id: "d_gone", filepath: "gone.md", lastSyncedMtime: 0 },
         ]),
         deleteDeckByFilepath,
       } as unknown as IDatabaseService;

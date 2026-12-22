@@ -41,6 +41,8 @@ function setup(noteTags: string[], deck?: Pick<DeckRow, "tag" | "profileId">) {
   });
   const db = {
     getAllDecks: async () => [...rows.values()].map((row) => ({ ...row })),
+    getAllDeckSyncMeta: async () => [...rows.values()].map(({ id, filepath }) => ({ id, filepath, lastSyncedMtime: 0 })),
+    getDeckByFilepath: async (path: string) => [...rows.values()].find((row) => row.filepath === path) ?? null,
     getProfileIdForTags: async (tags: string[]) => profileFor(tags),
     createDeck,
     updateDeck,

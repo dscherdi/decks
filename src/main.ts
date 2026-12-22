@@ -66,7 +66,7 @@ import {
 } from "@decks/core";
 import { EXAMS_PROFILE_ID, getExamDeckTag } from "@decks/core";
 import { AnchorUpgrader, occlusionFromEmbed, parseHeaderLevels, schedulesFsrs7 } from "@decks/core";
-import { hasReverseTag, locateCardHost, parseOptionsFor, reverseTagFrom, type ParseOptions } from "@decks/core";
+import { hasReverseTag, isUntagged, locateCardHost, parseOptionsFor, reverseTagFrom, type ParseOptions } from "@decks/core";
 import { canvasNodeText, type InlineEditSource } from "./utils/inline-edit";
 import { forwardCard } from "./utils/reverse-card";
 import { DeviceLocalState } from "./services/DeviceLocalState";
@@ -2714,6 +2714,8 @@ export default class DecksPlugin extends Plugin {
             `Updating deck tag from ${existingDeck.tag} to ${newTag}`
           );
           await this.db.updateDeck(existingDeck.id, { tag: newTag });
+          // A deck that was hidden for want of a tag has to be listed again.
+          if (isUntagged(existingDeck)) this.scheduleFullSync();
         }
 
         // Defer the heavy parse/diff/DB-write to a trailing-edge debounce per
@@ -2997,7 +2999,7 @@ export default class DecksPlugin extends Plugin {
     this.registerEvent(ref);
   }
 
-  // A tagged note whose deck is missing or carries another tag gets one discovery sync.
+  // A note whose deck is missing, carries another tag or outlived the tag gets one discovery sync.
   async handleMetadataChanged(file: TFile, cache: CachedMetadata): Promise<void> {
     if (file.extension !== "md" || this.deckSynchronizer.isMigrating) return;
     if (await this.deckMatchesIndex(file.path, cache)) {
@@ -3009,10 +3011,11 @@ export default class DecksPlugin extends Plugin {
     this.scheduleFullSync();
   }
 
-  // True when the note has no deck tag, or has a deck that carries the tag picked for the note.
+  // True when the note's deck carries the tag picked for the note, or the note has none and had none before.
   private async deckMatchesIndex(path: string, cache: CachedMetadata | null): Promise<boolean> {
-    const deckTag = noteDeckTag((cache && getAllTags(cache)) || [], this.settings.parsing.deckTag);
-    if (!deckTag) return true;
+    if (!cache) return true;
+    const deckTag = noteDeckTag(getAllTags(cache) ?? [], this.settings.parsing.deckTag);
+    if (!deckTag) return !this.deckManager.taggedNotes.has(path);
     const deck = await this.db.getDeckByFilepath(path);
     return deck !== null && deck.tag === deckTag;
   }

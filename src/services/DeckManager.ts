@@ -18,6 +18,7 @@ import {
   groupDayCounts,
   generateDeckId,
   isDirectoryDeckPath,
+  UNTAGGED,
   yieldToUI,
   type StudiedToday,
 } from "@decks/core";
@@ -64,6 +65,8 @@ export class DeckManager {
   private fileFilter: FileFilter;
   // Notes already told their path's deck id is taken, so each sync doesn't repeat it.
   private reportedDeckIdCollisions = new Set<string>();
+  /** Notes that carried a deck tag when last looked at, so losing it is noticed without asking the database. */
+  readonly taggedNotes = new Set<string>();
 
   constructor(
     vault: Vault,
@@ -99,13 +102,12 @@ export class DeckManager {
    * Returns the number of orphan decks deleted.
    */
   async cleanupOrphanedDecks(): Promise<number> {
-    const existingDecks = await this.db.getAllDecks();
+    // Every deck, listed or not: an untagged note can be deleted too.
+    const existingDecks = await this.db.getAllDeckSyncMeta();
     let deleted = 0;
     for (const deck of existingDecks) {
       if (await this.fileIsTrulyGone(deck.filepath)) {
-        this.debugLog(
-          `Cleaning up orphaned deck: "${deck.name}" (${deck.filepath})`
-        );
+        this.debugLog(`Cleaning up orphaned deck: ${deck.filepath}`);
         await this.db.deleteDeckByFilepath(deck.filepath);
         deleted++;
       }
@@ -128,6 +130,21 @@ export class DeckManager {
       return false;
     }
     return true;
+  }
+
+  // Only when the index has read the note and the note has text: a cold index or an undelivered file proves nothing.
+  private async lostDeckTag(filepath: string): Promise<boolean> {
+    if (isDirectoryDeckPath(filepath) || !filepath.toLowerCase().endsWith(".md")) return false;
+    const file = this.vault.getAbstractFileByPath(filepath);
+    const metadata = file instanceof TFile ? this.metadataCache.getFileCache(file) : null;
+    if (!(file instanceof TFile) || !metadata) return false;
+    const baseTag = this.settings?.parsing.deckTag || "#decks";
+    if (noteDeckTag(getAllTags(metadata) ?? [], baseTag)) return false;
+    try {
+      return (await this.vault.read(file)).trim() !== "";
+    } catch {
+      return false;
+    }
   }
 
   private debugLog(message: string, ...args: unknown[]): void {
@@ -229,6 +246,9 @@ export class DeckManager {
       let totalFiles = 0;
       const scope = tagScopeFromSettings(this.settings?.parsing);
 
+      this.taggedNotes.clear();
+      for (const files of decksMap.values()) for (const file of files) this.taggedNotes.add(file.path);
+
       // Process each file as its own deck
       for (const [tag, files] of decksMap) {
         for (const file of files) {
@@ -236,7 +256,8 @@ export class DeckManager {
           const filePath = file.path;
           const deckName = file.basename; // Use file basename as deck name
 
-          const existingDeck = existingDecksByFile.get(filePath);
+          // A deck hidden while its note had no deck tag is taken up again with its cards.
+          const existingDeck = existingDecksByFile.get(filePath) ?? (await this.db.getDeckByFilepath(filePath));
 
           this.debugLog(`Checking file: ${filePath}`);
           this.debugLog(
@@ -318,13 +339,18 @@ export class DeckManager {
       // decks (and cascade-deleting their cards). getAbstractFileByPath is
       // reliable before the cache resolves.
       let deletedDecks = 0;
-      for (const deck of existingDecks) {
+      for (const deck of await this.db.getAllDeckSyncMeta()) {
         if (await this.fileIsTrulyGone(deck.filepath)) {
-          this.debugLog(
-            `Deleting orphaned deck: "${deck.name}" (${deck.filepath})`
-          );
+          this.debugLog(`Deleting orphaned deck: ${deck.filepath}`);
           await this.db.deleteDeckByFilepath(deck.filepath);
           deletedDecks++;
+        }
+      }
+
+      for (const deck of existingDecks) {
+        if (await this.lostDeckTag(deck.filepath)) {
+          this.debugLog(`Hiding "${deck.name}": its note has no deck tag`);
+          await this.db.updateDeck(deck.id, { tag: UNTAGGED });
         }
       }
 
@@ -635,6 +661,7 @@ export class DeckManager {
    * Create deck for a single file without running full sync
    */
   async createDeckForFile(filePath: string, tag: string): Promise<void> {
+    this.taggedNotes.add(filePath);
     const file = this.vault.getAbstractFileByPath(filePath);
     if (!file || !(file instanceof TFile)) return;
 
