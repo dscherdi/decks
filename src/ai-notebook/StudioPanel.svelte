@@ -4,9 +4,14 @@
     actionLabel,
     checkedQuestionCount,
     setLabel,
+    sourceTitle,
+    studioDeckLine,
     type StudioSet,
   } from "@decks/core";
+  import { creditNumber } from "./credits.svelte";
   import type { NotebookController } from "./notebook.svelte";
+  import PackOfferCard from "./PackOfferCard.svelte";
+  import { flashcardsShort, type ShortRun } from "./short";
   import { icon } from "./ui";
 
   export type StudioForm = "flashcards" | "fill_gaps";
@@ -17,6 +22,7 @@
     onQuestions: () => void;
     onOpenSet: (id: string) => void;
     onCoverage: () => void;
+    onShort: (run: ShortRun) => void;
     heading?: boolean;
   }
 
@@ -26,12 +32,13 @@
     onQuestions,
     onOpenSet,
     onCoverage,
+    onShort,
     heading = false,
   }: Props = $props();
   const t = I18n.t.modals.aiGenerator.notebook;
 
   const ideas = $derived(
-    nb.ticked.reduce(
+    nb.studioTicked.reduce(
       (n, s) =>
         n + nb.conceptRows(s).filter((r) => r.state === "no_card").length,
       0
@@ -41,7 +48,7 @@
     let total = 0;
     let holding = 0;
     let busy = false;
-    for (const source of nb.ticked) {
+    for (const source of nb.studioTicked) {
       const rows = nb.conceptRows(source);
       total += rows.length;
       holding += rows.filter((r) => r.state !== "no_card").length;
@@ -52,23 +59,50 @@
 
   /** A single chosen chapter's title for the set's name; other names are worded when shown. */
   function scopeName(): string | undefined {
-    if (nb.ticked.length !== 1) return undefined;
-    const source = nb.ticked[0];
+    if (nb.studioTicked.length !== 1) return undefined;
+    const source = nb.studioTicked[0];
     if (source.kind !== "pdf") return undefined;
     const chapters = nb.store.get(source.key).chapters;
     const chosen = chapters.filter((c) => source.selectedIds.includes(c.id));
     return chosen.length === 1 ? chosen[0].title : undefined;
   }
 
+  /** What Studio does beside ticked decks. */
+  const deckLine = $derived(studioDeckLine(nb.ticked));
+  const cost = $derived(
+    nb.studioTicked.length > 0 ? nb.flashcardCredits(nb.studioTicked) : null
+  );
+  const flashcardsSub = $derived.by(() => {
+    if (nb.sources.length === 0) return t.topic;
+    // The line under the tiles says what to tick.
+    if (nb.studioTicked.length === 0 && deckLine) return "";
+    const only =
+      nb.studioTicked.length === 1 && deckLine ? nb.studioTicked[0] : null;
+    const scope = only
+      ? I18n.format(t.tileFrom, { name: sourceTitle(only) })
+      : I18n.format(t.tileFlashcardsSub, { count: nb.studioTicked.length });
+    return cost === null
+      ? scope
+      : I18n.format(I18n.t.credits.tileCost, {
+          scope,
+          count: creditNumber(cost),
+        });
+  });
+
   function quickFlashcards(): void {
-    if (nb.ticked.length === 0) {
+    if (nb.studioTicked.length === 0) {
       onForm("flashcards");
+      return;
+    }
+    const short = flashcardsShort(nb, nb.studioTicked);
+    if (short) {
+      onShort(short);
       return;
     }
     nb.start({
       id: "flashcards",
       amount: "standard",
-      sources: nb.ticked.map((s) => s.key),
+      sources: nb.studioTicked.map((s) => s.key),
       scope: scopeName(),
     });
   }
@@ -138,18 +172,14 @@
       <button
         class="decks-nb-tile-hit"
         type="button"
-        disabled={nb.ticked.length === 0 && nb.sources.length > 0}
+        disabled={nb.studioTicked.length === 0 && nb.sources.length > 0}
         onclick={quickFlashcards}
       >
         <span class="decks-nb-plate"><span use:icon={"layers"}></span></span>
         <span>
           <span class="decks-nb-tile-name">{t.tileFlashcards}</span>
           <span class="decks-nb-meta"
-            >{nb.sources.length === 0
-              ? t.topic
-              : I18n.format(t.tileFlashcardsSub, {
-                  count: nb.ticked.length,
-                })}</span
+            >{flashcardsSub}</span
           >
         </span>
       </button>
@@ -157,7 +187,7 @@
         class="decks-nb-pen"
         type="button"
         aria-label={t.options}
-        disabled={nb.ticked.length === 0 && nb.sources.length > 0}
+        disabled={nb.studioTicked.length === 0 && nb.sources.length > 0}
         onclick={() => onForm("flashcards")}
       >
         <span use:icon={"pencil"}></span>
@@ -167,7 +197,7 @@
       <button
         class="decks-nb-tile-hit"
         type="button"
-        disabled={!nb.ticked.some((s) => s.kind === "pdf")}
+        disabled={!nb.studioTicked.some((s) => s.kind === "pdf")}
         onclick={onQuestions}
       >
         <span class="decks-nb-plate"
@@ -183,7 +213,7 @@
       <button
         class="decks-nb-tile-hit"
         type="button"
-        disabled={nb.ticked.length === 0}
+        disabled={nb.studioTicked.length === 0}
         onclick={() => onForm("fill_gaps")}
       >
         <span class="decks-nb-plate"><span use:icon={"lightbulb"}></span></span>
@@ -201,7 +231,7 @@
       <button
         class="decks-nb-tile-hit"
         type="button"
-        disabled={nb.ticked.length === 0 || !nb.svc.conceptLedger}
+        disabled={nb.studioTicked.length === 0 || !nb.svc.conceptLedger}
         onclick={onCoverage}
       >
         <span class="decks-nb-plate"
@@ -214,6 +244,8 @@
       </button>
     </div>
   </div>
+
+  {#if deckLine}<p class="decks-nb-meta decks-nb-decknote">{deckLine}</p>{/if}
 
   <div class="decks-nb-ov decks-nb-made-title">{t.madeHere}</div>
   <div class="decks-nb-made" class:decks-nb-made-card={!heading}>
@@ -319,6 +351,9 @@
       <p class="decks-nb-meta decks-nb-none">{t.nothingMade}</p>
     {/if}
   </div>
+  <div class="decks-nb-offer" class:decks-nb-offer-flat={heading}>
+    <PackOfferCard credits={nb.credits} />
+  </div>
   {#if nb.run || nb.sets.length > 0}
     <p class="decks-nb-meta decks-nb-foot">{t.keepsWorking}</p>
   {/if}
@@ -352,6 +387,11 @@
     padding: 2px 12px 0;
   }
 
+  .decks-nb-offer-flat {
+    --decks-nb-card-bg: var(--background-secondary);
+    padding: 0 12px;
+  }
+
   .decks-nb-tile {
     position: relative;
     border-radius: var(--decks-nb-radius);
@@ -370,6 +410,7 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
+    justify-content: flex-start;
     gap: 10px;
     padding: 12px;
     border: 0;
@@ -409,6 +450,14 @@
     justify-content: center;
     padding: 0;
     cursor: pointer;
+  }
+
+  .decks-nb-decknote {
+    margin: 10px 4px 0;
+  }
+
+  .decks-nb-tiles-flat ~ .decks-nb-decknote {
+    margin: 10px 16px 0;
   }
 
   .decks-nb-made-title {

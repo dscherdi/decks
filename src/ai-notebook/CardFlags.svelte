@@ -12,9 +12,11 @@
   interface Props {
     nb: NotebookController;
     row: StagedRow;
+    /** Opens a card that may be wrong beside its page's text. */
+    onCompare?: () => void;
   }
 
-  const { nb, row }: Props = $props();
+  const { nb, row, onCompare }: Props = $props();
   const g = I18n.t.modals.aiGenerator;
   const t = g.notebook;
 
@@ -42,7 +44,13 @@
         g.rubricCodes[code]}</span
     >
   {/each}
-  {#if fix}
+  {#if onCompare && nb.findingFor(row)}
+    <button
+      class="decks-nb-btn decks-nb-btn-small"
+      type="button"
+      onclick={onCompare}>{t.check.compare}</button
+    >
+  {:else if fix}
     <button
       class="decks-nb-btn decks-nb-btn-small"
       type="button"

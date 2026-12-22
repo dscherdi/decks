@@ -5,7 +5,7 @@
   // come from the parent via props/callbacks.
   import { tick } from "svelte";
   import { Menu, setIcon } from "obsidian";
-  import { DECKS_TIER_FAST, I18n, type AiModelOption } from "@decks/core";
+  import { I18n, type AiModelOption } from "@decks/core";
   import type { ContextItem } from "../utils/attachments";
   import type { MentionItem, PdfSource } from "./ai-generator-types";
 
@@ -78,8 +78,7 @@
   ]
     .filter(Boolean)
     .join(" · ") || t.aiOptions;
-  $: optionsIcon =
-    modelOptions.length > 1 ? (selectedModel === DECKS_TIER_FAST ? "zap" : "wand-2") : "layers";
+  $: optionsIcon = modelOptions.length > 1 ? "wand-2" : "layers";
 
   // A keyboard click has no pointer position, so the menu opens under the button instead.
   function showMenu(menu: Menu, e: MouseEvent) {

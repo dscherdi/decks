@@ -2,28 +2,37 @@
   import {
     I18n,
     allIds,
+    cardListLine,
+    cardPlace,
     chapterFacts,
     conceptsByPage,
+    deckReadLine,
+    missedMost,
     pickState,
     sourceTitle,
     togglePick,
     type AiNotebookSource,
     type ChapterFacts,
     type ChapterNode,
+    type DeckSourceCard,
   } from "@decks/core";
   import { TFile } from "obsidian";
   import { openVaultPdf } from "../utils/pdf-open";
   import type { NotebookController } from "./notebook.svelte";
-  import { icon } from "./ui";
+  import { sourceIcon } from "./source-icon";
+  import { icon, plainLine } from "./ui";
 
   interface Props {
     nb: NotebookController;
     source: AiNotebookSource;
     onClose: () => void;
     onRead: (sourceKey: string) => void;
+    /** Opens a card of a deck. */
+    onCard: (card: DeckSourceCard) => void;
+    onExplain: (cards: readonly DeckSourceCard[]) => void;
   }
 
-  const { nb, source, onClose, onRead }: Props = $props();
+  const { nb, source, onClose, onRead, onCard, onExplain }: Props = $props();
   const gen = I18n.t.modals.aiGenerator;
   const t = gen.notebook;
   const loaded = $derived(nb.store.get(source.key));
@@ -52,15 +61,32 @@
   const cards = $derived(
     Object.values(cardsByPage).reduce((n, c) => n + c, 0)
   );
-  const summary = $derived(
-    source.kind === "pdf" && loaded.status === "ready"
+  const summary = $derived.by(() => {
+    if (loaded.status !== "ready") return "";
+    if (deck) return deckReadLine(deck);
+    return source.kind === "pdf"
       ? [
           t.kindPdf,
           I18n.format(t.wholePdf, { count: loaded.numPages }),
           I18n.format(t.setCount, { count: cards }),
         ].join(" · ")
-      : ""
+      : "";
+  });
+
+  // --- A deck's cards ---
+  const DECK_ROWS = 100;
+  const deck = $derived(source.kind === "deck" ? nb.store.deck(source.key) : null);
+  const missed = $derived(
+    deck ? missedMost(deck.cards).sort((a, b) => a.n - b.n) : []
   );
+  const severalDecks = $derived(
+    new Set(deck?.cards.map((c) => c.deckId)).size > 1
+  );
+  const pictures = $derived(deck?.cards.filter((c) => c.picture).length ?? 0);
+  let showAll = $state(false);
+  let limit = $state(DECK_ROWS);
+  const onlyMissed = $derived(missed.length > 0 && !showAll);
+  const listed = $derived(onlyMissed ? missed : (deck?.cards ?? []));
 
   /** Chapters fold their sections until opened. */
   let opened = $state<Set<string>>(new Set());
@@ -133,11 +159,7 @@
     <div class="decks-nb-src-head">
       <span class="decks-nb-src-plate" aria-hidden="true"
         ><span
-          use:icon={source.kind === "pdf"
-            ? "file-text"
-            : source.kind === "photos"
-              ? "image"
-              : "sticky-note"}
+          use:icon={source.kind === "note" ? "sticky-note" : sourceIcon(source)}
         ></span></span
       >
       <div class="decks-nb-src-heading">
@@ -268,6 +290,80 @@
       </div>
     {:else if source.kind === "pdf" && loaded.status === "missing"}
       <p class="decks-nb-meta">{t.missingPdf}</p>
+    {:else if source.kind === "deck"}
+      {#if deck && deck.cards.length > 0}
+        {#if missed.length > 0}
+          <div class="decks-nb-chiprow">
+            <button
+              class="decks-nb-chip"
+              class:decks-nb-chip-on={!onlyMissed}
+              class:decks-nb-chip-fill={onlyMissed}
+              type="button"
+              aria-pressed={!onlyMissed}
+              onclick={() => (showAll = true)}
+              >{I18n.format(t.allCards, { count: deck.cards.length })}</button
+            >
+            <button
+              class="decks-nb-chip"
+              class:decks-nb-chip-on={onlyMissed}
+              class:decks-nb-chip-fill={!onlyMissed}
+              type="button"
+              aria-pressed={onlyMissed}
+              onclick={() => (showAll = false)}
+              >{I18n.format(t.missedMost, { count: missed.length })}</button
+            >
+          </div>
+        {/if}
+        <div class="decks-nb-group decks-nb-src-list decks-nb-src-cards">
+          {#each listed.slice(0, limit) as card (card.id)}
+            <button
+              class="decks-nb-src-card"
+              type="button"
+              onclick={() => onCard(card)}
+            >
+              <span class="decks-nb-src-num">{card.n}</span>
+              <span class="decks-nb-src-text">
+                <span class="decks-nb-src-front" dir="auto"
+                  >{plainLine(card.front) || cardPlace(card)}</span
+                >
+                <span class="decks-nb-meta" dir="auto"
+                  >{cardListLine(card, severalDecks)}</span
+                >
+              </span>
+            </button>
+          {/each}
+          {#if listed.length > limit}
+            <button
+              class="decks-nb-btn decks-nb-btn-text"
+              type="button"
+              onclick={() => (limit += DECK_ROWS)}
+              >{I18n.format(I18n.t.manager.loadMore, {
+                remaining: listed.length - limit,
+              })}</button
+            >
+          {/if}
+        </div>
+        {#if pictures > 0}
+          <p class="decks-nb-meta decks-nb-src-lead">
+            {I18n.format(t.unreadable, { count: pictures })}
+          </p>
+        {/if}
+        {#if onlyMissed}
+          <button
+            class="decks-nb-btn decks-nb-btn-wash"
+            type="button"
+            disabled={nb.asking || !nb.svc.ask}
+            onclick={() => onExplain(missed)}
+          >
+            <span use:icon={"sparkles"}></span>
+            {I18n.format(t.explainThese, { count: missed.length })}
+          </button>
+        {/if}
+      {:else if loaded.status !== "loading"}
+        <p class="decks-nb-meta">
+          {loaded.status === "missing" ? t.missingDeck : t.emptyDeck}
+        </p>
+      {/if}
     {:else if source.kind === "photos"}
       <p class="decks-nb-meta">
         {I18n.format(t.photoCount, { count: loaded.images })}
@@ -347,6 +443,52 @@
   .decks-nb-src-list {
     max-height: 46vh;
     overflow-y: auto;
+  }
+
+  /* Its rows keep their height in the sheet's column. */
+  .decks-nb-src-cards {
+    flex: none;
+  }
+
+  .decks-nb-src-card {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    height: auto;
+    padding: 9px 14px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
+    text-align: start;
+    white-space: normal;
+    cursor: pointer;
+  }
+
+  .decks-nb-src-card:hover {
+    background: var(--background-modifier-hover);
+  }
+
+  .decks-nb-src-num {
+    flex: none;
+    min-width: 24px;
+    font-family: var(--font-monospace);
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+  }
+
+  .decks-nb-src-front {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-weight: 500;
+    line-height: 1.35;
   }
 
   .decks-nb-src-row {

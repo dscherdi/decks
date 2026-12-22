@@ -171,6 +171,27 @@ describe("DecksProAuth account", () => {
     expect(called).toBe(false);
   });
 
+  it("reads the credit history with the same credential", async () => {
+    const { auth, keyStore } = setup();
+    await keyStore.set("decks-pro", "dk_token");
+    let url = "";
+    setRequestUrlHandler(async (options) => {
+      url = options.url;
+      return { status: 200, text: "", json: { spent: [], grants: [] } };
+    });
+
+    expect(await auth.fetchCreditHistory()).toEqual({ spent: [], grants: [] });
+    expect(new URL(url).pathname).toBe("/api/credits/history");
+  });
+
+  it("has no credit history when signed out or refused", async () => {
+    const { auth, keyStore } = setup();
+    expect(await auth.fetchCreditHistory()).toBeNull();
+    await keyStore.set("decks-pro", "dk_token");
+    setRequestUrlHandler(async () => ({ status: 404, text: "", json: null }));
+    expect(await auth.fetchCreditHistory()).toBeNull();
+  });
+
   it("drops a device token the backend says is revoked", async () => {
     const { auth, keyStore } = setup();
     await keyStore.set("decks-pro", "dk_revoked");

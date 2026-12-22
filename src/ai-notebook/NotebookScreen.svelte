@@ -2,11 +2,12 @@
   import { onDestroy, onMount } from "svelte";
   import { Menu, TFile, type App } from "obsidian";
   import {
-    DECKS_TIER_FAST,
-    DECKS_TIER_QUALITY,
     I18n,
+    citedNumber,
     sourceTitle,
+    type AiCitedCard,
     type AiNotebookSource,
+    type DeckSourceCard,
   } from "@decks/core";
   import type { IDatabaseService } from "../database/DatabaseFactory";
   import type { AiGeneratorOptions } from "../components/ai-generator-types";
@@ -21,9 +22,14 @@
   import QuestionsView from "./QuestionsView.svelte";
   import OptionsSheet from "./OptionsSheet.svelte";
   import AddSourceSheet from "./AddSourceSheet.svelte";
+  import CardPeek from "./CardPeek.svelte";
+  import DeckPickSheet from "./DeckPickSheet.svelte";
   import SourceSheet from "./SourceSheet.svelte";
   import SaveSheet from "./SaveSheet.svelte";
+  import ShortSheet from "./ShortSheet.svelte";
+  import type { ShortRun } from "./short";
   import CardView from "./CardView.svelte";
+  import CreditPill from "./CreditPill.svelte";
   import OneAtATime from "./OneAtATime.svelte";
   import ReaderOverlay from "./ReaderOverlay.svelte";
   import { ConfirmModal } from "../components/ConfirmModal";
@@ -68,7 +74,17 @@
     | { kind: "questions" };
   let studio = $state<StudioView>({ kind: "list" });
   let form = $state<StudioForm | null>(null);
+  let short = $state<ShortRun | null>(null);
   let adding = $state(false);
+  /** The deck picker, with whether its Back returns to the add sheet. */
+  let picking = $state<{ fromSheet: boolean } | null>(null);
+  /** A deck's card, opened from a citation or the deck's list. */
+  let cited = $state.raw<{
+    id: string;
+    key: string;
+    n: number;
+    anchor: HTMLElement | null;
+  } | null>(null);
   let sourceOpen = $state<AiNotebookSource | null>(null);
   let saving = $state<string | null>(null);
   let card = $state<{ setId: string; rowId: string } | null>(null);
@@ -84,8 +100,10 @@
   const openSet = $derived(
     studio.kind === "set" ? nb.setById(studio.id) : undefined
   );
-  /** Set and coverage views keep their actions in a bar on the bottom edge, so their column does not scroll. */
-  const docked = $derived(studio.kind !== "list");
+  /** The options take the Studio column where there is one, and a sheet elsewhere. */
+  const formInColumn = $derived(wide && form !== null);
+  /** Set, coverage and options keep their actions in a bar on the bottom edge, so their column does not scroll. */
+  const docked = $derived(studio.kind !== "list" || formInColumn);
   const studioBadge = $derived(
     nb.sets.filter((set) => nb.saveable(set).length > 0).length +
       (nb.run ? 1 : 0)
@@ -118,7 +136,20 @@
       observer.observe(root);
       width = root.clientWidth;
     }
+    void nb.credits?.refresh();
     void start();
+  });
+
+  // What the ticked sources come to, for the estimates.
+  $effect(() => {
+    if (!nb.credits?.metered) return;
+    for (const source of nb.ticked) {
+      if (
+        nb.store.get(source.key).status === "ready" &&
+        !nb.readingFor([source])
+      )
+        void nb.measure(source);
+    }
   });
 
   onDestroy(() => {
@@ -129,12 +160,19 @@
   async function start(): Promise<void> {
     try {
       if (sessionId) await nb.open(sessionId);
-      // A note's own AI actions return to the notebook made over it.
+      // A note's or deck's own AI actions return to the notebook made over it.
       const reused =
-        !sessionId && seed?.note && !seed.from && !seed.pdfPath
-          ? await nb.openNoteNotebook(seed.note)
-          : false;
-      if (seed) await applySeed(reused ? { ...seed, note: undefined } : seed);
+        sessionId || !seed || seed.from || seed.pdfPath
+          ? false
+          : seed.note
+            ? await nb.openNoteNotebook(seed.note)
+            : seed.deck
+              ? await nb.openDeckNotebook(seed.deck)
+              : false;
+      if (seed)
+        await applySeed(
+          reused ? { ...seed, note: undefined, deck: undefined } : seed
+        );
     } catch (e) {
       console.warn("Decks: could not open the notebook", e);
     }
@@ -147,6 +185,7 @@
       adding = true;
     if (s.from === "topic") form = "flashcards";
     if (s.note) await nb.addNote(s.note);
+    if (s.deck) await nb.addDeck(s.deck);
     if (s.pdfPath) {
       const file = app.vault.getAbstractFileByPath(s.pdfPath);
       if (file instanceof TFile)
@@ -162,11 +201,15 @@
       });
       tab = "studio";
     } else if (s.do === "cards" && nb.ticked.length > 0) {
-      nb.start({
-        id: "flashcards",
-        amount: "standard",
-        sources: nb.ticked.map((x) => x.key),
-      });
+      await nb.credits?.refresh();
+      // With credits the options open instead, which show what the run takes.
+      if (nb.credits?.metered) form = "flashcards";
+      else
+        nb.start({
+          id: "flashcards",
+          amount: "standard",
+          sources: nb.ticked.map((x) => x.key),
+        });
       tab = "studio";
     } else if (s.do === "gaps") {
       studio = { kind: "coverage" };
@@ -195,6 +238,7 @@
   });
 
   function showSet(id: string): void {
+    form = null;
     studio = { kind: "set", id };
     if (!wide) tab = "studio";
   }
@@ -216,6 +260,7 @@
   }
 
   function showCoverage(): void {
+    form = null;
     studio = { kind: "coverage" };
     if (!wide) tab = "studio";
   }
@@ -231,6 +276,28 @@
       nb.sources.find((x) => x.kind === "pdf");
     if (source?.kind === "pdf" && nb.store.doc(source.key))
       reading = { source, page, mark };
+  }
+
+  function openCited(card: AiCitedCard, anchor: HTMLElement): void {
+    cited = { id: card.id, key: card.key, n: citedNumber(card), anchor };
+  }
+
+  /** The card's number goes to the message box, where the question is typed. */
+  function askAboutCited(): void {
+    if (!cited) return;
+    nb.askAboutCard({ id: cited.id, key: cited.key, n: cited.n });
+    cited = null;
+    sourceOpen = null;
+    if (!wide) tab = "chat";
+  }
+
+  function explainCards(key: string, cards: readonly DeckSourceCard[]): void {
+    nb.tick(key);
+    sourceOpen = null;
+    if (!wide) tab = "chat";
+    void nb.ask(I18n.format(t.askMissed, { count: cards.length }), {
+      cards: cards.map((c) => c.id),
+    });
   }
 
   /** Sources with that page: PDFs using it first, then any long enough; notes by their sections. */
@@ -286,23 +353,6 @@
 
   function openMenu(event: MouseEvent): void {
     const menu = new Menu();
-    if (nb.canPickTier) {
-      menu.addItem((item) =>
-        item
-          .setTitle(t.menuFast)
-          .setIcon("zap")
-          .setChecked(nb.model === DECKS_TIER_FAST)
-          .onClick(() => nb.setModel(DECKS_TIER_FAST))
-      );
-      menu.addItem((item) =>
-        item
-          .setTitle(t.menuCareful)
-          .setIcon("wand-2")
-          .setChecked(nb.model === DECKS_TIER_QUALITY)
-          .onClick(() => nb.setModel(DECKS_TIER_QUALITY))
-      );
-      menu.addSeparator();
-    }
     if (nb.sources.some((x) => x.kind === "pdf")) {
       menu.addItem((item) =>
         item
@@ -356,8 +406,21 @@
   }
 </script>
 
+<svelte:window
+  onkeydown={(e) => e.key === "Escape" && (renaming = null)}
+/>
+
 {#snippet studioContent()}
-  {#if studio.kind === "set" && openSet}
+  {#if form && formInColumn}
+    <OptionsSheet
+      {nb}
+      {form}
+      panel
+      onClose={() => (form = null)}
+      onCoverage={showCoverage}
+      onShort={(run) => (short = run)}
+    />
+  {:else if studio.kind === "set" && openSet}
     <SetView
       {nb}
       set={openSet}
@@ -366,6 +429,7 @@
       onCard={(row) => (card = { setId: openSet.id, rowId: row.id })}
       onOneByOne={() => (oneByOne = openSet.id)}
       onSave={() => (saving = openSet.id)}
+      onShort={(run) => (short = run)}
     />
   {:else if studio.kind === "coverage"}
     <CoverageView {nb} onBack={() => (studio = { kind: "list" })} />
@@ -374,6 +438,7 @@
       {nb}
       onBack={() => (studio = { kind: "list" })}
       onMade={() => (studio = { kind: "list" })}
+      onShort={(run) => (short = run)}
     />
   {:else}
     <StudioPanel
@@ -383,6 +448,7 @@
       onQuestions={showQuestions}
       onOpenSet={showSet}
       onCoverage={showCoverage}
+      onShort={(run) => (short = run)}
     />
   {/if}
 {/snippet}
@@ -403,6 +469,7 @@
         <span class="decks-nb-meta">{summary}</span>
       {/if}
       <span class="decks-nb-flex"></span>
+      <CreditPill credits={nb.credits} />
       <button
         class="decks-nb-round"
         type="button"
@@ -447,6 +514,7 @@
           {nb}
           heading
           onAdd={() => (adding = true)}
+          onAddDeck={() => (picking = { fromSheet: false })}
           onSource={(x) => (sourceOpen = x)}
         />
       </aside>
@@ -457,13 +525,14 @@
           heading
           onOpenSet={showSet}
           onOpenPage={openPage}
+          onOpenCited={openCited}
           onOpenCard={openCard}
         />
       </main>
       <aside class="decks-nb-panel decks-nb-col-studio">
         <div
           class="decks-nb-col-scroll"
-          class:decks-nb-col-pad={studio.kind !== "list"}
+          class:decks-nb-col-pad={docked}
           class:decks-nb-col-docked={docked}
         >
           {@render studioContent()}
@@ -480,6 +549,7 @@
         <SourcesPanel
           {nb}
           onAdd={() => (adding = true)}
+          onAddDeck={() => (picking = { fromSheet: false })}
           onSource={(x) => (sourceOpen = x)}
         />
       {:else if tab === "chat"}
@@ -488,6 +558,7 @@
           {renderMarkdown}
           onOpenSet={showSet}
           onOpenPage={openPage}
+          onOpenCited={openCited}
           onOpenCard={openCard}
         />
       {:else}
@@ -531,27 +602,73 @@
       />
     {/if}
   {/if}
-  {#if form}
+  {#if form && !formInColumn}
     <OptionsSheet
       {nb}
       {form}
-      onClose={() => (form = null)}
+      onClose={() => !short && (form = null)}
       onCoverage={showCoverage}
+      onShort={(run) => (short = run)}
+    />
+  {/if}
+  {#if short && nb.credits}
+    {@const pdf = (short.pages ?? 0) > 0 ? short.source : undefined}
+    <ShortSheet
+      credits={nb.credits}
+      run={short}
+      onChoosePages={pdf ? () => (sourceOpen = pdf) : undefined}
+      onClose={() => (short = null)}
     />
   {/if}
   {#if adding}
-    <AddSourceSheet {nb} onClose={() => (adding = false)} />
+    <AddSourceSheet
+      {nb}
+      onDeck={() => {
+        adding = false;
+        picking = { fromSheet: true };
+      }}
+      onClose={() => (adding = false)}
+    />
+  {/if}
+  {#if picking}
+    {@const { fromSheet } = picking}
+    <DeckPickSheet
+      {nb}
+      onBack={() => {
+        picking = null;
+        adding = fromSheet;
+      }}
+      onClose={() => (picking = null)}
+    />
   {/if}
   {#if sourceOpen}
+    {@const open = sourceOpen}
     <SourceSheet
       {nb}
-      source={sourceOpen}
-      onClose={() => (sourceOpen = null)}
+      source={open}
+      onClose={() => !cited && (sourceOpen = null)}
+      onCard={(x) =>
+        (cited = { id: x.id, key: open.key, n: x.n, anchor: null })}
+      onExplain={(cards) => explainCards(open.key, cards)}
       onRead={(key) => {
         sourceOpen = null;
         read(key);
       }}
     />
+  {/if}
+  {#if cited}
+    {#key cited}
+      <CardPeek
+        {nb}
+        card={cited}
+        n={cited.n}
+        anchor={cited.anchor}
+        {renderMarkdown}
+        onClose={() => (cited = null)}
+        onAsk={askAboutCited}
+        onBrowse={(x) => svc.showCard({ id: x.id, deckId: x.deckId })}
+      />
+    {/key}
   {/if}
   {#if saving}
     {@const set = nb.setById(saving)}

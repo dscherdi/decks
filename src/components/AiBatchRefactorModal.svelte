@@ -45,7 +45,7 @@
   export let onClose: () => void;
   export let aiProvider: AiProviderId;
   export let defaultModel = "";
-  /** Remember the tier chosen here; there is no settings control for it. */
+  /** Remember the model chosen here. */
   export let onModelChange: (id: string) => void = () => {};
   /** Open with split on, for cards that each cram several facts. */
   export let startSplit = false;

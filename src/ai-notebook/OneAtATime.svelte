@@ -2,6 +2,7 @@
   import { I18n, setLabel, sourceTitle, type StudioSet } from "@decks/core";
   import type { StagedRow } from "./session.svelte";
   import type { NotebookController } from "./notebook.svelte";
+  import WrongNote from "./WrongNote.svelte";
   import { icon, markdownAction, type RenderMarkdown } from "./ui";
 
   interface Props {
@@ -30,17 +31,20 @@
 
   let at = $state(0);
   const row = $derived(nb.session.rows.find((r) => r.id === order[at]) ?? null);
-  const source = $derived(
-    row
-      ? (nb.sources.find((s) => s.key === row.sourceKey) ?? nb.sources[0])
-      : undefined
-  );
+  const source = $derived(row ? nb.sourceOf(row) : undefined);
   const fix = $derived(row ? nb.fixFor(row) : null);
+  const wrong = $derived(row ? nb.findingFor(row) !== null : false);
+  const suggestion = $derived(row ? nb.suggestionFor(row) : null);
 
   function decide(keep: boolean): void {
     if (!row) return;
-    nb.setKeep(row.id, keep);
+    if (keep && wrong) nb.keepAsIs(row.id);
+    else nb.setKeep(row.id, keep);
     at += 1;
+  }
+
+  function takeSuggestion(): void {
+    if (row) void nb.useSuggestion(row).then(() => (at += 1));
   }
 
   function keydown(e: KeyboardEvent): void {
@@ -94,7 +98,19 @@
       {/if}
     </div>
 
-    {#if row.verdict?.verdict === "flagged" && row.keep}
+    {#if wrong}
+      <WrongNote {nb} {row} {renderMarkdown} />
+      {#if suggestion}
+        <button
+          class="decks-nb-btn decks-nb-btn-primary"
+          type="button"
+          onclick={takeSuggestion}
+          >{suggestion.front !== row.card.front
+            ? t.check.useSuggestedCard
+            : t.check.useSuggested}</button
+        >
+      {/if}
+    {:else if row.verdict?.verdict === "flagged" && row.keep}
       <div class="decks-nb-one-flag">
         <p>
           {row.verdict.fix ||
@@ -128,10 +144,13 @@
         ><span use:icon={"x"}></span>{t.skip}</button
       >
       <button
-        class="decks-nb-btn decks-nb-btn-primary"
+        class="decks-nb-btn"
+        class:decks-nb-btn-primary={!wrong}
         type="button"
         onclick={() => decide(true)}
-        ><span use:icon={"check"}></span>{t.keep}</button
+        ><span use:icon={"check"}></span>{wrong
+          ? t.check.keepAsIs
+          : t.keep}</button
       >
     </div>
     <p class="decks-nb-meta decks-nb-one-hint">{t.keysHint}</p>

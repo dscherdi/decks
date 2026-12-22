@@ -10,6 +10,7 @@
   } from "@decks/core";
   import type { AiWorkbenchData } from "../components/ai-workbench-types";
   import type { NotebookSeed } from "./seed";
+  import { sourceIcon } from "./source-icon";
   import { icon } from "./ui";
 
   interface Props {
@@ -67,12 +68,7 @@
 
   function iconOf(session: AiSession): string {
     const first = notebookSources(session)[0];
-    if (!first) return "sparkles";
-    return first.kind === "pdf"
-      ? "file-text"
-      : first.kind === "photos"
-        ? "image"
-        : "file";
+    return first ? sourceIcon(first) : "sparkles";
   }
 
   function meta(session: AiSession): { text: string; warn: string | null } {

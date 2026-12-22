@@ -9,6 +9,14 @@ import type { NotebookScreenOptions } from "../ai-notebook/mount";
 /** The screens the header's tabs open. */
 export type DashboardTab = "decks" | "statistics" | "cards" | "ai" | "directory";
 
+/** Where a notebook sends the tab it is drawn in. */
+export interface NotebookNav {
+  back: () => void;
+  stored: (id: string) => void;
+  /** Opens the card browser on one card of its deck. */
+  showCard: (card: { id: string; deckId: string }) => void;
+}
+
 /** What the plugin supplies for screens built from its own services. */
 export interface HostScreens {
   ankiImport: () => AnkiImportController;
@@ -18,9 +26,11 @@ export interface HostScreens {
   aiHub: () => AiWorkbenchOptions;
   aiSetup: () => AiSetupOptions;
   /** A notebook by id, or "new" for one the plugin is about to seed. */
-  aiNotebook: (key: string, nav: { back: () => void; stored: (id: string) => void }) => NotebookScreenOptions;
+  aiNotebook: (key: string, nav: NotebookNav) => NotebookScreenOptions;
   /** A note deck's AI actions, which open the note's notebook; absent while AI is off. */
   noteAi?: () => ((path: string, action: "cards" | "gaps" | "ask") => void) | null;
+  /** Asks about the cards of a scope, in the notebook made over it; absent while AI is off. */
+  deckAi?: () => ((scope: string) => void) | null;
 }
 
 /** What the AI tab's setup screen asks of the plugin while AI is off or missing its key. */

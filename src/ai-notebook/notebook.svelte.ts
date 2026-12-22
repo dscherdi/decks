@@ -1,4 +1,5 @@
 import type { App } from "obsidian";
+import { SvelteMap } from "svelte/reactivity";
 import {
   CHAT_SOURCE_CHARS,
   mapReading,
@@ -9,42 +10,76 @@ import {
   pdfPageImager,
   AiError,
   EXAMS_PROFILE_ID,
+  DECKS_TIER_FAST,
   I18n,
+  NOTHING_TO_READ,
+  NotebookHolds,
   OVERVIEW_QUESTION,
+  OVERVIEW_QUESTION_DECK,
   OVERVIEW_QUESTION_NO_CARDS,
   ThinkingBuffer,
   actionCardType,
   actionForm,
   actionInstruction,
   actionLabel,
+  addReading,
   aiConceptId,
+  askedDecks,
   buildConceptRows,
   cardTypeOfForm,
+  cardsCredits,
   chapterIdsForPages,
   chatItems,
+  checkBatches,
+  checkBatchesOver,
   chunkLabel,
+  citedCards,
   continuationCards,
+  deckChatSource,
+  deckKnownCards,
+  deckNotebookSource,
+  deckOverviewSource,
+  deckReadingUnits,
+  deckSourceCards,
+  findingOf,
+  findingVerdict,
   fixActionFor,
   fixInstructionFor,
   formatIssueSummary,
   generatedCardId,
   getExamDeckTag,
   isCrammed,
+  isDeckSource,
   isScenarioCard,
   latestOverview,
+  mayBeWrong,
+  missedMost,
   ocrSentinelForTier,
   offersContinue,
   originForFix,
   passageSource,
+  pdfReading,
+  photoReading,
   planChunks,
+  questionAboutCards,
+  questionCredits,
+  readDeckSource,
+  readingLength,
   repairCardFormat,
   SCENARIO_KEEP_FORM,
   sessionName,
   shouldChunk,
   sourceTitle,
   studioSets,
+  studioSourcesOf,
+  suggestedCard,
+  textReading,
   tickedSources,
+  topicCredits,
+  unitsOfCards,
   chatAnswerOptions,
+  type AiCitedCard,
+  type AiNotebookAmount,
   type AiNotebookAnswers,
   type AiSession as StoredAiSession,
   type AiNotebookSource,
@@ -52,8 +87,14 @@ import {
   type ChatAnswerOptions,
   type TurnRanker,
   type AiTurnAction,
+  type AskedDeck,
+  type CardFinding,
+  type CardVerdict,
+  type CheckBatch,
+  type CheckedCard,
   type ConceptCard,
   type ConceptRow,
+  type DeckSourceCard,
   type FixAction,
   type GenerateHandlers,
   type GenerateResult,
@@ -64,6 +105,7 @@ import {
   type OcrRunner,
   type PassageText,
   type PdfParseMode,
+  type ReadingSize,
   type SourceConcept,
   type StudioSet,
   type ThreadBlock,
@@ -72,7 +114,8 @@ import type { IDatabaseService } from "../database/DatabaseFactory";
 import type { AiGeneratorOptions } from "../components/ai-generator-types";
 import type { GeneratorSaveRequest } from "../components/generator-save";
 import type { SaveFormat } from "../services/FlashcardComposer";
-import { buildSectionContent, buildSectionPages, pdfDrawingOps, renderPageImage } from "../utils/pdf";
+import { buildSectionPages, pdfDrawingOps, renderPageImage } from "../utils/pdf";
+import type { ProCredits } from "./credits.svelte";
 import { AiSession, claimedPage, type StagedRow } from "./session.svelte";
 import { SourceStore } from "./sources.svelte";
 
@@ -122,6 +165,8 @@ export interface ListRows {
 
 export interface SetOutcome {
   error?: string;
+  /** The run ended because the credits ran out. */
+  noCredits?: boolean;
   stopped?: boolean;
   nothingNew?: boolean;
   offer?: boolean;
@@ -154,6 +199,26 @@ export interface SaveResult {
   filePath?: string;
 }
 
+/** How a question is asked, beyond its words. */
+export interface AskOptions {
+  /** Reads a long source's map rather than a few of its parts. */
+  whole?: boolean;
+  /** Answered as the sources stand, without the notebook's answer options. */
+  plain?: boolean;
+  /** The cards it is about, by flashcard id. */
+  cards?: readonly string[];
+  /** The question as sent, when it reads differently in the thread. */
+  sent?: string;
+}
+
+/** A card the next question is about, put in the message box as "Card 34: ". */
+export interface AboutCard {
+  id: string;
+  /** The deck source it belongs to. */
+  key: string;
+  n: number;
+}
+
 const EMPTY_COVERAGE: CoverageState = {
   concepts: [],
   extracted: new Set(),
@@ -162,6 +227,11 @@ const EMPTY_COVERAGE: CoverageState = {
   error: null,
 };
 const OVERVIEW_CHARS = 24_000;
+
+/** Whether the backend refused a request because no credits are left. */
+function ranOut(e: unknown): boolean {
+  return e instanceof AiError && e.code === "no_credits";
+}
 
 /** Pages already transcribed, read from the cache; the rest are left untranscribed. */
 async function cachedPages(
@@ -178,6 +248,28 @@ async function cachedPages(
   return out;
 }
 
+/** Shared by every notebook screen: work can end after the screen that started it was left. */
+const holds = new NotebookHolds<NotebookController>();
+/** Cards being compared with their pages, by notebook. */
+const comparing = new SvelteMap<string, ReadonlySet<string>>();
+const NO_CARDS: ReadonlySet<string> = new Set();
+
+/** Verdicts on cards as they were sent, for whichever copy of the notebook takes them. */
+function judged(verdicts: readonly CardVerdict[], cards: readonly CheckedCard[]): (session: AiSession) => void {
+  const sent = new Map(cards.map(({ id, card }) => [id, card]));
+  return (session) => session.applyVerdicts(verdicts, sent);
+}
+
+function setComparing(notebook: string, ids: readonly string[], on: boolean): void {
+  const next = new Set(comparing.get(notebook));
+  for (const id of ids) {
+    if (on) next.add(id);
+    else next.delete(id);
+  }
+  if (next.size > 0) comparing.set(notebook, next);
+  else comparing.delete(notebook);
+}
+
 /** An open notebook and everything that runs against it; the panels read and call this. */
 export class NotebookController {
   readonly session = new AiSession();
@@ -189,20 +281,31 @@ export class NotebookController {
   asking = $state(false);
   overviewBusy = $state(false);
   chatError = $state<string | null>(null);
+  /** The last question was refused for want of credits. */
+  chatNoCredits = $state(false);
   /** The options of the notebook that last set some, for one that has none yet. */
   private lastAnswers = $state<AiNotebookAnswers | null>(null);
   private lastAnswersRead = false;
   critiquing = $state(false);
   fixing = $state<Set<string>>(new Set());
+  /** What reading each source comes to, for the estimate before a run. */
+  sizes = $state<Record<string, ReadingSize>>({});
+  private measuring = new Set<string>();
   coverage = $state<Record<string, CoverageState>>({});
   sourceCards = $state<Record<string, ConceptCard[]>>({});
   error = $state<string | null>(null);
   saving = $state(false);
   model = $state("");
   changing = $state<CardRef | null>(null);
+  /** Set by "Ask about this card"; the message box takes it from here. */
+  aboutCard = $state<AboutCard | null>(null);
   cardTalk = $state<CardTalk[]>([]);
   private talkSeq = 0;
 
+  /** The screen was left; what still runs is finished without it. */
+  private left = false;
+  private opened: Promise<boolean> = Promise.resolve(true);
+  private readonly working = new Set<Promise<void>>();
   private controller: AbortController | null = null;
   private conceptControllers = new Map<string, AbortController>();
   private thinking = new ThinkingBuffer((text) => {
@@ -218,6 +321,7 @@ export class NotebookController {
     this.model = svc.defaultModel;
     this.store = new SourceStore({
       app,
+      readDeck: async (scope) => readDeckSource(db, await svc.scopeTree({ counts: false }), scope),
       keepSourcePdf: svc.keepSourcePdf,
       readSourcePdf: svc.readSourcePdf,
       keepSourceImage: svc.keepSourceImage,
@@ -234,6 +338,35 @@ export class NotebookController {
 
   get ticked(): AiNotebookSource[] {
     return tickedSources(this.sources);
+  }
+
+  /** The sources Studio makes cards from: all but decks. */
+  get studioSources(): AiNotebookSource[] {
+    return studioSourcesOf(this.sources);
+  }
+
+  get studioTicked(): AiNotebookSource[] {
+    return studioSourcesOf(this.ticked);
+  }
+
+  /** The ticked decks as a question sends them, their numbers running on from deck to deck. */
+  private get askedDecks(): AskedDeck[] {
+    return askedDecks(
+      this.ticked.flatMap((source) => {
+        const deck = isDeckSource(source) ? this.store.deck(source.key) : null;
+        return deck && deck.cards.length > 0 ? [{ source, name: deck.name, cards: deck.cards }] : [];
+      })
+    );
+  }
+
+  /** The cards missed most in the ticked decks. */
+  get missed(): DeckSourceCard[] {
+    return missedMost(this.askedDecks.flatMap((d) => d.cards));
+  }
+
+  /** The source a card was made from; one that names none belongs to the first source cards are made from. */
+  sourceOf(row: StagedRow): AiNotebookSource | undefined {
+    return this.sources.find((s) => s.key === row.sourceKey) ?? this.studioSources[0];
   }
 
   get sets(): StudioSet[] {
@@ -256,6 +389,7 @@ export class NotebookController {
     return (
       sessionName({
         sourceRef: first ? sourceTitle(first) : "",
+        sourceKind: first?.kind,
         turns: this.chat.flatMap((c) =>
           c.kind === "question"
             ? [{ role: "user" as const, text: c.text, at: "" }]
@@ -291,6 +425,9 @@ export class NotebookController {
       else if (this.needsLook(row)) out.check.push(row);
       else out.ready.push(row);
     }
+    out.check.sort(
+      (a, b) => Number(mayBeWrong(b.verdict)) - Number(mayBeWrong(a.verdict))
+    );
     return out;
   }
 
@@ -329,13 +466,28 @@ export class NotebookController {
     return this.run?.actionId === setId;
   }
 
-  get canPickTier(): boolean {
+  /** Cards being compared with their pages; they are not saved until that is done. */
+  private get checking(): ReadonlySet<string> {
+    return comparing.get(this.session.id ?? "") ?? NO_CARDS;
+  }
+
+  isChecking(set: StudioSet): boolean {
+    return this.checking.size > 0 && set.rowIds.some((id) => this.checking.has(id));
+  }
+
+  /** Cards of this set may still turn out wrong, so saving waits. */
+  settling(set: StudioSet): boolean {
+    return this.isChecking(set) || (this.hosted && this.isRunning(set.id));
+  }
+
+  /** On the hosted provider; the others use the model chosen in settings. */
+  get hosted(): boolean {
     return this.svc.aiProvider === "decks-pro";
   }
 
-  setModel(id: string): void {
-    this.model = id;
-    this.svc.onModelChange?.(id);
+  /** The account's credits; absent with an own key. */
+  get credits(): ProCredits | undefined {
+    return this.hosted ? this.svc.credits : undefined;
   }
 
   /** How PDF pages become text: transcribed on the hosted provider, extracted elsewhere. */
@@ -345,7 +497,7 @@ export class NotebookController {
     cachedOnly = false
   ): { mode: PdfParseMode; ocr: OcrRunner } {
     const mode: PdfParseMode =
-      this.svc.aiProvider !== "decks-pro"
+      !this.hosted
         ? "text"
         : this.svc.pdfReading === "transcribe"
           ? "ocr"
@@ -356,11 +508,12 @@ export class NotebookController {
       const hash = source.hash;
       if (!cache || !doc || !hash)
         return Promise.resolve(new Map<number, string>());
-      if (cachedOnly) return cachedPages(cache, hash, ocrSentinelForTier(this.model), pages);
+      const reader = ocrSentinelForTier(DECKS_TIER_FAST);
+      if (cachedOnly) return cachedPages(cache, hash, reader, pages);
       return cache.runOcr(
         doc,
         hash,
-        ocrSentinelForTier(this.model),
+        reader,
         pages,
         () => onEach?.(),
         signal
@@ -377,9 +530,17 @@ export class NotebookController {
     return id ? this.open(id) : false;
   }
 
+  /** Opens the newest notebook made over this deck alone, if there is one. */
+  async openDeckNotebook(scope: string): Promise<boolean> {
+    const id = await AiSession.newestForDeck(this.db, scope);
+    return id ? this.open(id) : false;
+  }
+
   async open(id: string): Promise<boolean> {
-    const ok = await this.session.restore(this.db, id);
-    if (!ok) return false;
+    if (this.left) return false;
+    holds.take(id, this);
+    this.opened = this.session.restore(this.db, id);
+    if (!(await this.opened)) return false;
     await this.loadSources();
     return true;
   }
@@ -387,6 +548,7 @@ export class NotebookController {
   async loadSources(): Promise<void> {
     void this.readLastAnswers();
     await Promise.all(this.sources.map((s) => this.store.ensure(s)));
+    this.nameDecks();
     this.syncPrimary();
     await Promise.all(this.sources.map((s) => this.loadKnowledge(s)));
   }
@@ -416,11 +578,97 @@ export class NotebookController {
     }
   }
 
+  /** Makes the next question one about this card, with its deck ticked. */
+  askAboutCard(card: AboutCard): void {
+    this.changing = null;
+    this.tick(card.key);
+    this.aboutCard = card;
+  }
+
+  /** Ticks a source that is not in use. */
+  tick(key: string): void {
+    if (this.sources.some((s) => s.key === key && !s.ticked)) this.toggle(key);
+  }
+
+  /** Read the ticked decks' cards again, so an answer is about them as they are now. */
+  private async refreshDecks(): Promise<void> {
+    await Promise.all(this.ticked.filter(isDeckSource).map((s) => this.store.loadDeck(s.key)));
+    this.nameDecks();
+  }
+
+  /** A renamed deck shows its new name. */
+  private nameDecks(): void {
+    const renamed = (s: AiNotebookSource): string | null => {
+      const name = isDeckSource(s) ? this.store.deck(s.key)?.name : undefined;
+      return name && name !== s.ref ? name : null;
+    };
+    if (!this.sources.some((s) => renamed(s) !== null)) return;
+    this.setSources(this.sources.map((s) => ({ ...s, ref: renamed(s) ?? s.ref })));
+  }
+
   release(): void {
+    this.left = true;
+    this.queue = [];
     this.controller?.abort();
     this.indexController?.abort();
     for (const c of this.conceptControllers.values()) c.abort();
-    this.store.release();
+    holds.leave(this);
+    // The cards made so far are still compared with their pages, which needs the sources.
+    void this.finished().then(() => this.store.release());
+  }
+
+  private async finished(): Promise<void> {
+    while (this.working.size > 0) await Promise.allSettled([...this.working]);
+  }
+
+  /** Work the sources are kept for after the screen was left. */
+  private track(work: Promise<void>): Promise<void> {
+    const tracked = work.finally(() => this.working.delete(tracked));
+    this.working.add(tracked);
+    return tracked;
+  }
+
+  // --- Storing ------------------------------------------------------------
+
+  /** False once the notebook was opened again after this screen: its copy is older then, and not written. */
+  private get latest(): boolean {
+    return !this.session.id || holds.isLatest(this.session.id, this);
+  }
+
+  private async persistNow(): Promise<void> {
+    if (!this.latest) return;
+    await this.session
+      .ensureStored(this.db)
+      .catch((e) => console.warn("Decks: could not store the notebook", e));
+  }
+
+  private async persist(): Promise<void> {
+    if (this.latest) await this.session.persist(this.db).catch(() => {});
+  }
+
+  private persistSoon(): void {
+    if (this.latest) this.session.schedulePersist(this.db);
+  }
+
+  /** Puts a result into the notebook it is for: here, where it is open now, or in its stored copy. */
+  private async deliver(notebook: string | null, change: (session: AiSession) => void): Promise<void> {
+    if (!notebook || (this.session.id === notebook && this.latest)) {
+      change(this.session);
+      return this.persistNow();
+    }
+    if (await this.deliverToHolder(notebook, change)) return;
+    const stored = new AiSession();
+    if (!(await stored.restore(this.db, notebook)) || (await this.deliverToHolder(notebook, change))) return;
+    change(stored);
+    await stored.persist(this.db);
+  }
+
+  private async deliverToHolder(notebook: string, change: (session: AiSession) => void): Promise<boolean> {
+    const holder = holds.holder(notebook);
+    if (!holder || !(await holder.opened) || holder.session.id !== notebook) return false;
+    change(holder.session);
+    await holder.persistNow();
+    return true;
   }
 
   // --- Sources ------------------------------------------------------------
@@ -488,6 +736,12 @@ export class NotebookController {
     await this.add(source);
   }
 
+  /** A deck, folder, tag or custom deck from the picker, by its scope. */
+  async addDeck(scope: string): Promise<void> {
+    const deck = await this.store.loadDeck(scope);
+    if (deck) await this.add(deckNotebookSource(scope, deck.name, new Date().toISOString()));
+  }
+
   toggle(key: string): void {
     this.setSources(
       this.sources.map((s) => (s.key === key ? { ...s, ticked: !s.ticked } : s))
@@ -538,17 +792,94 @@ export class NotebookController {
     void this.persistNow();
   }
 
-  private async persistNow(): Promise<void> {
-    await this.session
-      .ensureStored(this.db)
-      .catch((e) => console.warn("Decks: could not store the notebook", e));
+  // --- Credits ------------------------------------------------------------
+
+  private sizeKey(source: AiNotebookSource, pages: readonly number[]): string {
+    return `${source.key}|${pages.join(",")}`;
+  }
+
+  /** Work out what a source comes to; the pages already transcribed here are not read again. */
+  async measure(source: AiNotebookSource): Promise<void> {
+    if (!this.credits?.metered) return;
+    const pages = this.store.pagesInUse(source);
+    const key = this.sizeKey(source, pages);
+    if (this.measuring.has(key)) return;
+    this.measuring.add(key);
+    const size = await this.readingOf(source, pages).catch(() => null);
+    this.measuring.delete(key);
+    if (size) this.sizes = { ...this.sizes, [key]: size };
+  }
+
+  private async readingOf(
+    source: AiNotebookSource,
+    pages: readonly number[]
+  ): Promise<ReadingSize> {
+    if (source.kind === "note") return textReading(this.store.get(source.key).text);
+    if (source.kind === "photos") return photoReading(this.store.imagesOf(source).length);
+    if (isDeckSource(source)) return NOTHING_TO_READ;
+    const doc = this.store.doc(source.key);
+    if (!doc) return NOTHING_TO_READ;
+    const read = this.readFor(source, undefined, true);
+    return pdfReading(doc, pages, read.mode, await read.ocr([...pages]));
+  }
+
+  /** What a run over these sources reads, or null while one is still being measured. */
+  readingFor(sources: readonly AiNotebookSource[]): ReadingSize | null {
+    let total = NOTHING_TO_READ;
+    for (const source of sources) {
+      const size = this.sizes[this.sizeKey(source, this.store.pagesInUse(source))];
+      if (!size) return null;
+      total = addReading(total, size);
+    }
+    return total;
+  }
+
+  /** Credits a run of flashcards usually takes; null off credits or while measuring. */
+  flashcardCredits(
+    sources: readonly AiNotebookSource[],
+    amount: AiNotebookAmount = "standard"
+  ): number | null {
+    const estimates = this.credits?.estimates;
+    const reading = estimates ? this.readingFor(sources) : null;
+    return reading && estimates ? cardsCredits(estimates, reading, amount) : null;
+  }
+
+  /** Credits for cards on some of a source's pages; null while it is being measured. */
+  pagesCredits(source: AiNotebookSource, pages: number): number | null {
+    const size = this.readingFor([source]);
+    const estimates = this.credits?.estimates;
+    if (!size || size.pages === 0 || !estimates) return null;
+    const share = pages / size.pages;
+    return cardsCredits(estimates, {
+      chars: size.chars * share,
+      pages,
+      toRead: Math.round(size.toRead * share),
+    });
+  }
+
+  /** Credits for repeating what made this set; null when there is no estimate for it. */
+  moreCredits(set: StudioSet): number | null {
+    const estimates = this.credits?.estimates;
+    const action = set.action;
+    if (!estimates || !action) return null;
+    if (action.id === "flashcards") {
+      if (action.sources.length === 0) return topicCredits(estimates, action.amount);
+      const chosen = this.sources.filter((s) => action.sources.includes(s.key));
+      return chosen.length > 0 ? this.flashcardCredits(chosen, action.amount) : null;
+    }
+    if (action.id === "questions")
+      return questionCredits(
+        estimates,
+        action.sections.reduce((n, s) => n + s.count, 0)
+      );
+    return null;
   }
 
   // --- Studio -------------------------------------------------------------
 
   start(action: AiTurnAction): void {
     this.queue = [...this.queue, action];
-    if (!this.run) void this.drain();
+    if (!this.run) void this.track(this.drain());
   }
 
   stop(): void {
@@ -595,12 +926,22 @@ export class NotebookController {
       return id;
     };
     const made: Array<{ id: string; form: GenerationForm }> = [];
+    const compared: Array<Promise<void>> = [];
+    let from = 0;
+    let reading: { source: AiNotebookSource | null; context?: string } | null = null;
+    const compareNew = (): void => {
+      const ids = made.slice(from).map((m) => m.id);
+      from = made.length;
+      if (reading && ids.length > 0)
+        compared.push(this.track(this.compare(ids, reading.source, reading.context)));
+    };
     try {
       for (const step of this.plan(action, owner)) {
         if (signal.aborted) break;
         if (step.section && this.run)
           this.run = { ...this.run, section: step.section };
         const form = step.form ?? cardType;
+        reading = step;
         const result = await this.generate(step.source, nextRound(), {
           ask: step.ask,
           form,
@@ -610,15 +951,21 @@ export class NotebookController {
           context: step.context,
           onRow: (id) => made.push({ id, form }),
         });
+        compareNew();
         if (result.error) {
           outcome.error = result.error;
+          outcome.noCredits = result.noCredits;
           break;
         }
         outcome.offer = offersContinue(result.result ?? {});
       }
     } catch (e) {
-      if (!signal.aborted) outcome.error = this.describe(e);
+      if (!signal.aborted) {
+        outcome.error = this.describe(e);
+        outcome.noCredits = ranOut(e);
+      }
     } finally {
+      compareNew();
       if (signal.aborted) outcome.stopped = true;
       if (made.length === 0) {
         this.session.dropEmptyAction(actionId);
@@ -627,13 +974,15 @@ export class NotebookController {
       this.outcomes = { ...this.outcomes, [owner?.id ?? actionId]: outcome };
       this.run = null;
       this.controller = null;
-      await this.session.persist(this.db).catch(() => {});
+      await this.persist();
       for (const form of new Set(made.map((m) => m.form))) {
         this.critique(
           made.filter((m) => m.form === form).map((m) => m.id),
           form
         );
       }
+      void Promise.all(compared).then(() => this.credits?.reload());
+      if (!this.left) for (const source of this.ticked) void this.measure(source);
     }
   }
 
@@ -650,16 +999,16 @@ export class NotebookController {
     form?: GenerationForm;
   }> {
     const find = (key: string | null) =>
-      (key ? this.sources.find((s) => s.key === key) : undefined) ??
-      this.ticked[0] ??
-      this.sources[0];
+      (key ? this.studioSources.find((s) => s.key === key) : undefined) ??
+      this.studioTicked[0] ??
+      this.studioSources[0];
     switch (action.id) {
       case "flashcards": {
         const keys = new Set(action.sources);
-        const chosen = this.sources.filter((s) => keys.has(s.key));
+        const chosen = this.studioSources.filter((s) => keys.has(s.key));
         const ask = actionInstruction(action);
         if (action.sources.length === 0) return [{ source: null, ask }];
-        return (chosen.length > 0 ? chosen : this.ticked).map((source) => ({
+        return (chosen.length > 0 ? chosen : this.studioTicked).map((source) => ({
           source,
           ask,
         }));
@@ -725,7 +1074,7 @@ export class NotebookController {
       }
       case "more":
         if (!owner?.action)
-          return this.ticked.map((source) => ({ source, ask: "" }));
+          return this.studioTicked.map((source) => ({ source, ask: "" }));
         return this.plan(owner.action, undefined);
       case "overview":
         return [];
@@ -752,7 +1101,7 @@ export class NotebookController {
       context?: string;
       onRow: (id: string) => void;
     }
-  ): Promise<{ result?: GenerateResult; error?: string }> {
+  ): Promise<{ result?: GenerateResult; error?: string; noCredits?: boolean }> {
     const signal = this.controller?.signal ?? new AbortController().signal;
     const doc = source ? this.store.doc(source.key) : null;
     const units = source && doc ? this.store.units(source, opts.only) : [];
@@ -778,7 +1127,7 @@ export class NotebookController {
             made: this.run.made + 1,
             progressAt: Date.now(),
           };
-        this.session.schedulePersist(this.db);
+        this.persistSoon();
       },
       onPartial: (card) => {
         if (this.run) this.run = { ...this.run, partial: card };
@@ -789,6 +1138,8 @@ export class NotebookController {
       onReasoning: (text) => this.thinking.push(text),
     };
     const existingCards = continuationCards(opts.existing ?? [], false);
+    // An exam question may ask what a card of the deck already asks; a flashcard may not.
+    const knownCards = cardTypeOfForm(opts.form) === "mcq" ? undefined : deckKnownCards(this.askedDecks);
     const images =
       source?.kind === "photos" ? this.store.imagesOf(source) : undefined;
     const model = this.model || undefined;
@@ -803,15 +1154,17 @@ export class NotebookController {
       const chunks = planChunks(units).map((chunk) => ({
         pages: chunk.pages,
         label: chunkLabel(chunk),
-        load: () => buildSectionContent(doc, chunk.pages, read.mode, read.ocr),
+        load: () => buildSectionPages(doc, chunk.pages, read.mode, read.ocr),
       }));
       const run = await this.svc.generateChunked(
         {
           prompt: opts.ask,
           chunks,
           existingCards,
+          knownCards,
           cardType: opts.form,
           model,
+          sourceId: vectorFileId(source),
         },
         handlers,
         signal
@@ -819,7 +1172,11 @@ export class NotebookController {
       if (run.emptyChunks === chunks.length)
         return { error: I18n.t.modals.aiGenerator.notebook.scannedPdf };
       if (run.error !== undefined && !signal.aborted)
-        return { result: run, error: this.describe(run.error) };
+        return {
+          result: run,
+          error: this.describe(run.error),
+          noCredits: ranOut(run.error),
+        };
       return { result: run };
     }
     const text = opts.context
@@ -845,6 +1202,7 @@ export class NotebookController {
         prompt: opts.ask,
         sourceContext: text || undefined,
         existingCards,
+        knownCards,
         maxBatches: 1,
         cardType: opts.form,
         images: images && images.length > 0 ? images : undefined,
@@ -865,7 +1223,7 @@ export class NotebookController {
 
   setKeep(id: string, keep: boolean): void {
     this.session.setKeep(id, keep);
-    this.session.schedulePersist(this.db);
+    this.persistSoon();
   }
 
   keepAll(set: StudioSet): void {
@@ -874,7 +1232,7 @@ export class NotebookController {
       new Set(set.rowIds.filter((id) => !replaced.has(id))),
       true
     );
-    this.session.schedulePersist(this.db);
+    this.persistSoon();
   }
 
   edit(row: StagedRow, front: string, back: string): void {
@@ -884,7 +1242,78 @@ export class NotebookController {
         ? { ...r, card: { ...r.card, front, back }, verdict: undefined }
         : r
     );
-    this.session.schedulePersist(this.db);
+    this.persistSoon();
+  }
+
+  /** Compare new cards with the text they came from. A card the check could not reach stays as it is. */
+  private async compare(
+    ids: string[],
+    source: AiNotebookSource | null,
+    context?: string
+  ): Promise<void> {
+    const check = this.svc.checkCards;
+    if (!this.hosted || !check || ids.length === 0) return;
+    const notebook = this.session.id;
+    setComparing(notebook ?? "", ids, true);
+    try {
+      const cards = this.session.rows
+        .filter((r) => ids.includes(r.id))
+        .map((r) => ({ id: r.id, card: r.card }));
+      const batches = await this.checkBatchesFor(cards, source, context);
+      if (batches.length === 0) return;
+      const findings = await check(batches);
+      if (findings.length > 0) await this.deliver(notebook, judged(findings.map(findingVerdict), cards));
+    } catch (e) {
+      console.debug("Decks: the cards were not compared with their pages", e);
+    } finally {
+      setComparing(notebook ?? "", ids, false);
+    }
+  }
+
+  private async checkBatchesFor(
+    cards: CheckedCard[],
+    source: AiNotebookSource | null,
+    context?: string
+  ): Promise<CheckBatch[]> {
+    if (context) return checkBatchesOver(cards, context);
+    if (source?.kind === "note")
+      return checkBatchesOver(cards, this.store.get(source.key).text);
+    const doc = source ? this.store.doc(source.key) : null;
+    if (!source || !doc) return [];
+    const near = new Set(
+      cards.flatMap(({ card }) =>
+        card.page ? [card.page - 1, card.page, card.page + 1] : []
+      )
+    );
+    const wanted = [...near]
+      .filter((p) => p >= 1 && p <= doc.numPages)
+      .sort((a, b) => a - b);
+    if (wanted.length === 0) return [];
+    const read = this.readFor(source, undefined, true);
+    return checkBatches(cards, await buildSectionPages(doc, wanted, read.mode, read.ocr));
+  }
+
+  /** What the check says against a card, while the person has not decided. */
+  findingFor(row: StagedRow): Omit<CardFinding, "id"> | null {
+    return !row.saved && row.keep && row.verdict && mayBeWrong(row.verdict)
+      ? findingOf(row.verdict)
+      : null;
+  }
+
+  /** The card with the suggested text; null when there is none to offer. */
+  suggestionFor(row: StagedRow): GeneratedCard | null {
+    const finding = this.findingFor(row);
+    return finding ? suggestedCard(row.card, finding, this.formOf(row)) : null;
+  }
+
+  async useSuggestion(row: StagedRow): Promise<void> {
+    const card = this.suggestionFor(row);
+    if (card) await this.adopt(row, "rewrite", [card]);
+  }
+
+  keepAsIs(id: string): void {
+    this.session.keepAsIs(id);
+    this.persistSoon();
   }
 
   private critique(ids: string[], cardType: GenerationForm): void {
@@ -892,15 +1321,11 @@ export class NotebookController {
       .filter((r) => ids.includes(r.id))
       .map((r) => ({ id: r.id, card: r.card }));
     if (cards.length === 0) return;
+    const notebook = this.session.id;
     this.critiquing = true;
     void this.svc
       .critique(cards, this.model || undefined, undefined, cardType)
-      .then((verdicts) => {
-        if (verdicts) {
-          this.session.applyVerdicts(verdicts);
-          this.session.schedulePersist(this.db);
-        }
-      })
+      .then((verdicts) => (verdicts ? this.deliver(notebook, judged(verdicts, cards)) : undefined))
       .catch((e) => console.debug("Decks: the card check did not run", e))
       .finally(() => (this.critiquing = false));
   }
@@ -951,10 +1376,15 @@ export class NotebookController {
         model: this.model || undefined,
       });
       if (produced.length === 0) return;
+      const page = row.card.page;
       const children = await this.adopt(
         row,
         action,
-        produced.map(repairCardFormat)
+        produced.map((c) => repairCardFormat({ ...c, page: c.page ?? page }))
+      );
+      void this.compare(
+        children.map((c) => c.id),
+        this.sources.find((s) => s.key === row.sourceKey) ?? null
       );
       this.critique(
         children.map((c) => c.id),
@@ -968,8 +1398,7 @@ export class NotebookController {
   }
 
   private async contextFor(row: StagedRow): Promise<string | undefined> {
-    const source =
-      this.sources.find((s) => s.key === row.sourceKey) ?? this.sources[0];
+    const source = this.sourceOf(row);
     if (!source) return undefined;
     const page = row.card.page;
     return (
@@ -1008,7 +1437,7 @@ export class NotebookController {
       return child;
     });
     this.session.setKeep(row.id, false);
-    await this.session.persist(this.db).catch(() => {});
+    await this.persist();
     return children;
   }
 
@@ -1021,7 +1450,7 @@ export class NotebookController {
       const [child] = await this.adopt(row, "fix_format", [mended]);
       if (row.verdict)
         this.session.applyVerdicts([{ ...row.verdict, id: child.id }]);
-      this.session.schedulePersist(this.db);
+      this.persistSoon();
       return;
     }
     await this.applyFix(row, "fix_format");
@@ -1030,12 +1459,12 @@ export class NotebookController {
   undoFix(row: StagedRow): void {
     if (!row.parentId) return;
     this.session.undoFix(row.parentId);
-    this.session.schedulePersist(this.db);
+    this.persistSoon();
   }
 
   clearUnsaved(): void {
     this.session.clear();
-    this.session.schedulePersist(this.db);
+    this.persistSoon();
   }
 
   // --- Changing a card in the chat ----------------------------------------
@@ -1127,25 +1556,35 @@ export class NotebookController {
 
   // --- Chat ---------------------------------------------------------------
 
-  /** `cachedOnly` reads no page that still needs transcribing. */
-  private async chatSource(cap?: number, cachedOnly = false): Promise<string> {
+  /** The ticked sources as one text, each under its name; `cachedOnly` reads no page that still needs transcribing. */
+  private async chatSource(decks: readonly AskedDeck[], cap?: number, cachedOnly = false): Promise<string> {
     const parts: string[] = [];
+    const share = cap ? Math.floor(cap / this.ticked.length) : undefined;
     for (const source of this.ticked) {
       if (source.kind === "photos") continue;
+      const deck = decks.find((d) => d.source.key === source.key);
+      if (deck) {
+        parts.push(`## ${deck.name}\n\n${share ? deckOverviewSource(deck, share) : deckChatSource(deck)}`);
+        continue;
+      }
       const text = await this.store.text(source, this.readFor(source, undefined, cachedOnly));
       if (!text.trim()) continue;
-      parts.push(
-        `## ${sourceTitle(source)}\n\n${cap ? text.slice(0, Math.floor(cap / this.ticked.length)) : text}`
-      );
+      parts.push(`## ${sourceTitle(source)}\n\n${share ? text.slice(0, share) : text}`);
     }
     return parts.join("\n\n");
   }
 
   /** The ticked sources' parts for chat, per source. */
-  private async readingParts(): Promise<Array<{ source: AiNotebookSource; units: ReadingUnit[] }>> {
+  private async readingParts(
+    decks: readonly AskedDeck[]
+  ): Promise<Array<{ source: AiNotebookSource; units: ReadingUnit[] }>> {
     const parts: Array<{ source: AiNotebookSource; units: ReadingUnit[] }> = [];
     for (const source of this.ticked) {
-      parts.push({ source, units: await this.store.readingUnits(source, this.readFor(source)) });
+      const deck = decks.find((d) => d.source.key === source.key);
+      parts.push({
+        source,
+        units: deck ? deckReadingUnits(deck) : await this.store.readingUnits(source, this.readFor(source)),
+      });
     }
     return parts.filter((p) => p.units.length > 0);
   }
@@ -1153,17 +1592,18 @@ export class NotebookController {
   /** What chat sends: the ticked sources whole, or a map and the parts the question needs when they are long. */
   private async chatReading(
     question: string,
-    whole: boolean
+    decks: readonly AskedDeck[],
+    { whole = false, cards = [] }: AskOptions
   ): Promise<{ source: string; read: ChatRead | null }> {
-    const parts = await this.readingParts();
+    const parts = await this.readingParts(decks);
     const units = parts.flatMap((p) => p.units);
-    const total = units.reduce((n, u) => n + u.text.length, 0);
-    if (total <= CHAT_SOURCE_CHARS) return { source: await this.chatSource(), read: null };
+    if (readingLength(units) <= CHAT_SOURCE_CHARS) return { source: await this.chatSource(decks), read: null };
     const vectors =
       whole || !this.svc.readingVectors
         ? undefined
         : await this.svc.readingVectors(question, parts.map((p) => vectorFileId(p.source))).catch(() => undefined);
-    const reading = mapReading(question, units, { cited: this.lastCited(), whole, vectors });
+    const asked = unitsOfCards(units, decks, cards);
+    const reading = mapReading(question, units, { cited: this.lastCited(units, decks), asked, whole, vectors });
     if (!whole && !reading.byVectors) void this.indexForChat();
     return reading;
   }
@@ -1173,7 +1613,7 @@ export class NotebookController {
 
   /** Pro: embed long ticked sources in the background, once, so questions about them are read by meaning. */
   indexForChat(): Promise<void> {
-    if (!this.canPickTier || !this.svc.indexForChat) return Promise.resolve();
+    if (!this.hosted || !this.svc.indexForChat) return Promise.resolve();
     this.indexing ??= this.runIndex().finally(() => {
       this.indexing = null;
     });
@@ -1181,9 +1621,8 @@ export class NotebookController {
   }
 
   private async runIndex(): Promise<void> {
-    const parts = await this.readingParts();
-    const total = parts.reduce((n, p) => n + p.units.reduce((m, u) => m + u.text.length, 0), 0);
-    if (total <= CHAT_SOURCE_CHARS || !this.svc.indexForChat) return;
+    const parts = await this.readingParts(this.askedDecks);
+    if (readingLength(parts.flatMap((p) => p.units)) <= CHAT_SOURCE_CHARS || !this.svc.indexForChat) return;
     this.indexController = new AbortController();
     const ops = await pdfDrawingOps().catch(() => null);
     await this.svc.indexForChat(
@@ -1200,13 +1639,17 @@ export class NotebookController {
     );
   }
 
-  /** The pages the last answer cited, so a follow-up reads them again. */
-  private lastCited(): Array<{ sourceKey: string; n: number }> {
+  /** The pages and cards the last answer cited, so a follow-up reads them again. */
+  private lastCited(
+    units: readonly ReadingUnit[],
+    decks: readonly AskedDeck[]
+  ): Array<{ sourceKey: string; n: number }> {
     const last = [...this.session.blocks].reverse().find((b) => b.kind === "answer");
     if (!last || last.kind !== "answer") return [];
-    return this.ticked
+    const pages = this.ticked
       .filter((s) => s.kind === "pdf")
       .flatMap((s) => last.pages.map((n) => ({ sourceKey: s.key, n })));
+    return [...pages, ...unitsOfCards(units, decks, (last.cards ?? []).map((c) => c.id))];
   }
 
   private knownFronts(): string[] {
@@ -1230,29 +1673,41 @@ export class NotebookController {
     );
   }
 
-  /** `whole` questions (what did I miss) read a long source's map rather than a few of its parts. */
-  async ask(
-    question: string,
-    strings: { noTicked: string; failed: string },
-    whole = false
-  ): Promise<void> {
+  /** Why a question has nothing to read: a deck that is gone or empty, or nothing ticked. */
+  private nothingToRead(): string {
+    const t = I18n.t.modals.aiGenerator.notebook;
+    const decks = this.ticked.filter(isDeckSource);
+    if (decks.length === 0) return t.noTicked;
+    return decks.some((s) => this.store.get(s.key).status === "missing") ? t.missingDeck : t.emptyDeck;
+  }
+
+  ask(question: string, options: AskOptions = {}): Promise<void> {
     const asked = question.trim();
+    return asked && !this.asking ? this.track(this.askNow(asked, options)) : Promise.resolve();
+  }
+
+  private async askNow(asked: string, options: AskOptions): Promise<void> {
     const ask = this.svc.ask;
-    if (!asked || this.asking || !ask) return;
+    if (!ask) return;
+    const notebook = this.session.id;
     this.chatError = null;
+    this.chatNoCredits = false;
     this.asking = true;
     this.session.beginQuestion(asked);
     try {
-      const { source, read } = await this.chatReading(asked, whole);
+      await this.refreshDecks();
+      const decks = this.askedDecks;
+      const sent = options.sent?.trim() || asked;
+      const { source, read } = await this.chatReading(sent, decks, options);
       const images = this.ticked.flatMap((s) =>
         s.kind === "photos" ? this.store.imagesOf(s) : []
       );
       if (!source.trim() && images.length === 0) {
-        this.chatError = strings.noTicked;
+        this.chatError = this.nothingToRead();
         return;
       }
       const { answer } = await ask({
-        question: asked,
+        question: questionAboutCards(sent, options.cards ?? [], decks),
         source,
         staged: this.knownFronts(),
         uncovered: this.ticked.flatMap((s) =>
@@ -1260,32 +1715,45 @@ export class NotebookController {
             .filter((r) => r.state === "no_card")
             .map((r) => r.term)
         ),
-        history: this.session.chatHistory(),
+        history: this.session.chatHistory(decks),
         images,
-        ...(whole ? {} : { answers: this.answers }),
+        ...(options.plain ? {} : { answers: this.answers }),
         ...(await this.turnRanker()),
       });
-      this.session.addAnswer(answer.text, answer.pages, answer.gaps, undefined, read, {
-        beyond: answer.beyond,
-        check: answer.check,
+      // A gap is an idea to make a card for, which takes a source Studio reads.
+      const gaps = this.studioTicked.length > 0 ? answer.gaps : [];
+      await this.deliver(notebook, (session) => {
+        if (session !== this.session && !session.isAsking(asked)) session.beginQuestion(asked);
+        session.addAnswer(answer.text, answer.pages, gaps, undefined, read, {
+          beyond: answer.beyond,
+          check: answer.check,
+          cards: citedCards(answer.cards ?? [], decks),
+        });
       });
-      await this.persistNow();
-      void this.indexChat();
+      if (!this.left) void this.indexChat();
     } catch (e) {
       this.chatError =
-        e instanceof Error && e.message.trim() ? e.message : strings.failed;
+        e instanceof Error && e.message.trim() ? e.message : I18n.t.modals.aiGenerator.chat.failed;
+      this.chatNoCredits = ranOut(e);
     } finally {
       this.asking = false;
+      void this.credits?.reload();
     }
   }
 
   /** A question about a passage picked in the reader; the answer lands in the chat. */
-  async askAbout(passage: PassageText, question: string): Promise<void> {
-    const ask = this.svc.ask;
+  askAbout(passage: PassageText, question: string): Promise<void> {
     const asked = question.trim();
-    if (!ask || !asked || this.asking) return;
+    return asked && !this.asking ? this.track(this.askAboutNow(passage, asked)) : Promise.resolve();
+  }
+
+  private async askAboutNow(passage: PassageText, asked: string): Promise<void> {
+    const ask = this.svc.ask;
+    if (!ask) return;
+    const notebook = this.session.id;
     this.asking = true;
     this.chatError = null;
+    this.chatNoCredits = false;
     this.session.beginQuestion(asked);
     try {
       const { answer } = await ask({
@@ -1295,12 +1763,16 @@ export class NotebookController {
         uncovered: [],
         history: [],
       });
-      this.session.addAnswer(answer.text, answer.pages, answer.gaps);
-      await this.persistNow();
+      await this.deliver(notebook, (session) => {
+        if (session !== this.session && !session.isAsking(asked)) session.beginQuestion(asked);
+        session.addAnswer(answer.text, answer.pages, answer.gaps);
+      });
     } catch (e) {
       this.chatError = e instanceof Error ? e.message : String(e);
+      this.chatNoCredits = ranOut(e);
     } finally {
       this.asking = false;
+      void this.credits?.reload();
     }
   }
 
@@ -1323,23 +1795,28 @@ export class NotebookController {
     const ask = this.svc.ask;
     if (this.overviewBusy || this.ticked.length === 0 || !ask) return;
     this.overviewBusy = true;
+    const notebook = this.session.id;
     try {
       // Written unasked, so it never starts a transcription.
-      const source = await this.chatSource(OVERVIEW_CHARS, true);
+      const decks = this.askedDecks;
+      const source = await this.chatSource(decks, OVERVIEW_CHARS, true);
       if (!source.trim()) return;
       const staged = this.knownFronts();
+      const withCards = staged.length > 0 ? OVERVIEW_QUESTION : OVERVIEW_QUESTION_NO_CARDS;
       const { answer } = await ask({
-        question: staged.length > 0 ? OVERVIEW_QUESTION : OVERVIEW_QUESTION_NO_CARDS,
+        question: this.studioTicked.length === 0 ? OVERVIEW_QUESTION_DECK : withCards,
         source,
         staged,
         uncovered: [],
         history: [],
       });
       if (answer.text.trim()) {
-        this.session.addAnswer(answer.text, answer.pages, [], {
-          id: "overview",
+        await this.deliver(notebook, (session) => {
+          if (session !== this.session && session.blocks.length > 0) return;
+          session.addAnswer(answer.text, answer.pages, [], { id: "overview" }, null, {
+            cards: citedCards(answer.cards ?? [], decks),
+          });
         });
-        await this.persistNow();
       }
     } catch (e) {
       console.debug("Decks: no overview", e);
@@ -1348,25 +1825,33 @@ export class NotebookController {
     }
   }
 
+  /** A cited card as it is now, from the open decks or the database; null once it is gone. */
+  async cardOf(cited: Pick<AiCitedCard, "id" | "key">): Promise<DeckSourceCard | null> {
+    const open = this.store.deck(cited.key)?.cards.find((c) => c.ids.includes(cited.id));
+    if (open) return open;
+    const card = await this.db.getFlashcardById(cited.id);
+    if (!card) return null;
+    const deck = await this.db.getDeckById(card.deckId);
+    return deckSourceCards([card], new Map([[card.deckId, deck?.name ?? ""]])).cards[0] ?? null;
+  }
+
   async makeCard(answerId: string): Promise<void> {
     if (!this.session.captureAnswer(answerId)) return;
-    await this.session.persist(this.db).catch(() => {});
+    await this.persist();
   }
 
   clearChat(): void {
     this.chatError = null;
+    this.chatNoCredits = false;
     this.cardTalk = [];
     this.session.clearChat();
-    void this.session
-      .persist(this.db)
-      .catch(() => {})
-      .then(() => this.indexChat());
+    void this.persist().then(() => this.indexChat());
   }
 
   /** Pro: older exchanges ranked by meaning; keywords otherwise. */
   private async turnRanker(): Promise<{ rankTurns?: TurnRanker }> {
     const id = this.session.id;
-    if (!this.canPickTier || !id || !this.svc.turnRanker) return {};
+    if (!this.hosted || !id || !this.svc.turnRanker) return {};
     const rankTurns = await this.svc.turnRanker(id).catch(() => undefined);
     return rankTurns ? { rankTurns } : {};
   }
@@ -1374,14 +1859,14 @@ export class NotebookController {
   /** Pro: embed the exchanges that have no vector yet, in the background. */
   private async indexChat(): Promise<void> {
     const id = this.session.id;
-    if (!this.canPickTier || !id || !this.svc.indexChat) return;
-    await this.svc.indexChat(id, this.session.chatHistory()).catch(() => {});
+    if (!this.hosted || !id || !this.svc.indexChat) return;
+    await this.svc.indexChat(id, this.session.chatHistory(this.askedDecks)).catch(() => {});
   }
 
   /** Keep an answer's outside help as a card, marked in the set as not from the sources. */
   async makeBeyondCard(answerId: string): Promise<void> {
     if (!this.session.captureBeyond(answerId)) return;
-    await this.session.persist(this.db).catch(() => {});
+    await this.persist();
   }
 
   // --- Coverage -----------------------------------------------------------
@@ -1392,9 +1877,7 @@ export class NotebookController {
 
   cardsFor(source: AiNotebookSource): ConceptCard[] {
     const own = this.session.rows
-      .filter(
-        (r) => r.keep && (r.sourceKey ?? this.sources[0]?.key) === source.key
-      )
+      .filter((r) => r.keep && this.sourceOf(r)?.key === source.key)
       .map((r) => ({
         id: `row:${r.id}`,
         text: `${r.card.front} ${r.card.back} ${r.card.notes}`,
@@ -1521,6 +2004,7 @@ export class NotebookController {
   ): Promise<SaveResult | null> {
     const rows = this.saveable(set);
     if (rows.length === 0) return null;
+    const notebook = this.session.id;
     this.saving = true;
     this.error = null;
     try {
@@ -1559,9 +2043,10 @@ export class NotebookController {
       const path =
         result.filePath ??
         (request.kind === "append" ? request.filePath : undefined);
-      if (path) this.session.savedTo(path);
-      this.session.markSaved(new Set(rows.map((r) => r.id)));
-      await this.session.persist(this.db).catch(() => {});
+      await this.deliver(notebook, (session) => {
+        if (path) session.savedTo(path);
+        session.markSaved(new Set(rows.map((r) => r.id)));
+      }).catch((e) => console.warn("Decks: could not store what was saved", e));
       return {
         ok: true,
         count: result.count ?? rows.length,

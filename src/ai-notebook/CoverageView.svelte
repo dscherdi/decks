@@ -27,7 +27,7 @@
   const t = g.notebook;
   const c = g.coverage;
 
-  const readable = $derived(nb.ticked.filter((s) => s.kind !== "photos"));
+  const readable = $derived(nb.studioTicked.filter((s) => s.kind !== "photos"));
   let chosenKey = $state<string | null>(null);
   const source = $derived(
     readable.find((s) => s.key === chosenKey) ?? readable[0]
@@ -93,6 +93,8 @@
   $effect(() => {
     if (started || !source || !cov || cov.busy || cov.extracted.size > 0)
       return;
+    // Reading takes credits, so it waits for its button; until the account is known, it waits too.
+    if (nb.credits && (!nb.credits.checked || nb.credits.metered)) return;
     started = true;
     void nb.extract(source, c.failed);
   });

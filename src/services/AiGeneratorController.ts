@@ -7,6 +7,7 @@ import type {
   GenerateResult,
   RefactorImage,
   SourceChunk,
+  WholeSource,
 } from "@decks/core";
 import type { DecksSettings } from "../settings";
 import type { AiKeyStore } from "./AiKeyStore";
@@ -29,6 +30,8 @@ export interface GenerateOptions {
    * deduplication and the model's context, without re-emitting them via onCard.
    */
   existingCards?: GeneratedCard[];
+  /** Cards that exist already and are not made again. */
+  knownCards?: GeneratedCard[];
   /** The round a refining instruction replaces; the reply rewrites it. */
   refining?: GeneratedCard[];
   /** Override the model for this run only (per-prompt picker); falls back to settings. */
@@ -68,6 +71,7 @@ export class AiGeneratorController {
         sourceContext: options.sourceContext,
         images: options.images,
         existingCards: options.existingCards,
+        knownCards: options.knownCards,
         refining: options.refining,
         cardType: options.cardType,
         maxBatches: options.maxBatches,
@@ -86,9 +90,11 @@ export class AiGeneratorController {
       extraContext?: string;
       images?: RefactorImage[];
       existingCards?: GeneratedCard[];
+      knownCards?: GeneratedCard[];
       modelOverride?: string;
       cardType?: GenerationForm;
       debug?: boolean;
+      whole?: WholeSource;
     },
     handlers: GenerateHandlers,
     signal?: AbortSignal,

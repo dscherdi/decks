@@ -8,6 +8,7 @@
     clampSectionQuestions,
     conceptsByPage,
     isPlannable,
+    questionCredits,
     scenarioSizes,
     sectionHasNothingToLearn,
     sectionsForSelection,
@@ -18,7 +19,9 @@
     type ExamSettings,
   } from "@decks/core";
   import type { NotebookController } from "./notebook.svelte";
+  import EstimateBox from "./EstimateBox.svelte";
   import ExamSettingsSheet from "./ExamSettingsSheet.svelte";
+  import type { ShortRun } from "./short";
   import { icon } from "./ui";
 
   interface Props {
@@ -26,9 +29,10 @@
     onBack: () => void;
     /** After the questions are queued: back to the list, where the set appears. */
     onMade: () => void;
+    onShort: (run: ShortRun) => void;
   }
 
-  const { nb, onBack, onMade }: Props = $props();
+  const { nb, onBack, onMade, onShort }: Props = $props();
   const g = I18n.t.modals.aiGenerator;
   const t = g.notebook;
 
@@ -101,6 +105,13 @@
     style === "scenario"
       ? planned.reduce((n, s) => n + scenarioSizes(s.questions).length, 0)
       : 0
+  );
+
+  const toRead = $derived(pdf ? (nb.readingFor([pdf])?.toRead ?? 0) : 0);
+  const need = $derived(
+    nb.credits?.estimates && total > 0
+      ? questionCredits(nb.credits.estimates, total, toRead)
+      : null
   );
 
   // Each PDF opens with ten questions spread by length; an outline that loads later is planned again.
@@ -181,6 +192,15 @@
         count: s.questions,
       }));
     if (chosen.length === 0) return;
+    if (need !== null && nb.credits?.short(need)) {
+      onShort({
+        need,
+        title: t.examQuestionsTitle,
+        sub: `${sourceTitle(pdf)} · ${I18n.format(t.setQuestionCount, { count: total })}`,
+        icon: "list-checks",
+      });
+      return;
+    }
     nb.start({ id: "questions", sourceKey: pdf.key, sections: chosen, style });
     onMade();
   }
@@ -369,6 +389,9 @@
           <span class="decks-nb-q-settings-icon decks-nb-flip" use:icon={"chevron-right"}
           ></span>
         </button>
+        {#if total > 0}
+          <EstimateBox credits={nb.credits} {need} {toRead} />
+        {/if}
       {/if}
     </div>
   </div>

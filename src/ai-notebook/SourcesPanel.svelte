@@ -12,16 +12,18 @@
     pickVaultImage,
     pickVaultPdf,
   } from "./source-pickers";
+  import { sourceIcon } from "./source-icon";
   import { icon } from "./ui";
 
   interface Props {
     nb: NotebookController;
     onAdd: () => void;
+    onAddDeck: () => void;
     onSource: (source: AiNotebookSource) => void;
     heading?: boolean;
   }
 
-  const { nb, onAdd, onSource, heading = false }: Props = $props();
+  const { nb, onAdd, onAddDeck, onSource, heading = false }: Props = $props();
   const t = I18n.t.modals.aiGenerator.notebook;
   let busy = $state(false);
 
@@ -45,14 +47,6 @@
     });
   }
 
-  function iconOf(source: AiNotebookSource): string {
-    return source.kind === "pdf"
-      ? "file-text"
-      : source.kind === "photos"
-        ? "image"
-        : "file";
-  }
-
   function inUse(source: AiNotebookSource, chapter: ChapterNode): boolean {
     if (source.selectedIds.length === 0) return true;
     const ids = new Set(source.selectedIds);
@@ -72,6 +66,13 @@
   function meta(source: AiNotebookSource): string {
     const loaded = nb.store.get(source.key);
     if (loaded.status === "loading") return "…";
+    if (source.kind === "deck") {
+      if (loaded.status === "missing") return t.missingDeck;
+      const count = nb.store.deck(source.key)?.cards.length ?? 0;
+      if (count === 0) return t.emptyDeck;
+      const deck = I18n.format(t.deckCards, { count });
+      return source.ticked ? deck : `${deck} · ${t.notInUse}`;
+    }
     if (loaded.status === "missing") return t.missingPdf;
     const what =
       source.kind === "photos"
@@ -140,6 +141,12 @@
         class="decks-nb-nosrc-tile"
         type="button"
         disabled={busy}
+        onclick={onAddDeck}><span use:icon={"layers"}></span>{t.kindDeck}</button
+      >
+      <button
+        class="decks-nb-nosrc-tile"
+        type="button"
+        disabled={busy}
         onclick={addPhoto}
         ><span use:icon={"image"}></span>{t.kindPhotos}</button
       >
@@ -160,7 +167,7 @@
           <span
             class="decks-nb-plate"
             class:decks-nb-plate-muted={!source.ticked}
-            ><span use:icon={iconOf(source)}></span></span
+            ><span use:icon={sourceIcon(source)}></span></span
           >
           <span class="decks-nb-src-text">
             <span
@@ -290,6 +297,7 @@
     min-width: 0;
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 10px;
     border: 0;
     background: transparent;
@@ -400,7 +408,7 @@
   .decks-nb-nosrc-tiles {
     margin: 8px 0 0;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 

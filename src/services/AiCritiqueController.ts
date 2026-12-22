@@ -30,7 +30,7 @@ export class AiCritiqueController {
     if (cards.length === 0) return { verdicts: [] };
     try {
       const config = await buildAiConfig(this.settings, this.keyStore);
-      // The tier the user picked for generation selects the critique slot; the
+      // The sentinel used for generation selects the critique one; the
       // backend resolves the sentinel. Other providers judge on their own model.
       const model =
         config.provider === "decks-pro"

@@ -7,8 +7,10 @@
     type StudioSet,
   } from "@decks/core";
   import AiStageLine from "../components/AiStageLine.svelte";
+  import { creditNumber } from "./credits.svelte";
   import type { StagedRow } from "./session.svelte";
   import type { NotebookController } from "./notebook.svelte";
+  import type { ShortRun } from "./short";
   import CardFlags from "./CardFlags.svelte";
   import { icon, markdownAction, type RenderMarkdown } from "./ui";
 
@@ -20,10 +22,19 @@
     onCard: (row: StagedRow) => void;
     onOneByOne: () => void;
     onSave: () => void;
+    onShort: (run: ShortRun) => void;
   }
 
-  const { nb, set, renderMarkdown, onBack, onCard, onOneByOne, onSave }: Props =
-    $props();
+  const {
+    nb,
+    set,
+    renderMarkdown,
+    onBack,
+    onCard,
+    onOneByOne,
+    onSave,
+    onShort,
+  }: Props = $props();
   const g = I18n.t.modals.aiGenerator;
   const t = g.notebook;
   const md = $derived(markdownAction(renderMarkdown));
@@ -31,6 +42,10 @@
   const rows = $derived(nb.liveRows(set));
   const groups = $derived(nb.listRows(set));
   const pending = $derived(nb.saveable(set));
+  const undecided = $derived(
+    groups.check.filter((r) => nb.findingFor(r)).length
+  );
+  const settling = $derived(nb.settling(set));
   const questions = $derived(rows.some((r) => r.cardType === "mcq"));
   const running = $derived(nb.isRunning(set.id));
   const outcome = $derived(nb.outcomes[set.id]);
@@ -83,8 +98,19 @@
       .join(" · ")
   );
 
+  const moreCost = $derived(nb.moreCredits(set));
+
   function more(): void {
-    if (set.turnId) nb.start({ id: "more", of: set.turnId });
+    if (!set.turnId) return;
+    if (moreCost !== null && nb.credits?.short(moreCost))
+      onShort({ need: moreCost, title: setLabel(set) });
+    else nb.start({ id: "more", of: set.turnId });
+  }
+
+  /** A card that may be wrong counts as not kept until someone says so. */
+  function tick(row: StagedRow): void {
+    if (nb.findingFor(row)) nb.keepAsIs(row.id);
+    else nb.setKeep(row.id, !row.keep);
   }
 
   function skipFlagged(): void {
@@ -94,6 +120,7 @@
 
 {#snippet cardRow(row: StagedRow)}
   {@const check = row.cardType === "mcq" ? nb.session.checkOf(row) : null}
+  {@const kept = row.keep && !nb.findingFor(row)}
   <article
     class="decks-nb-card"
     class:decks-nb-card-off={!row.keep && !row.saved}
@@ -144,17 +171,17 @@
         class="decks-nb-keep"
         type="button"
         role="checkbox"
-        aria-checked={row.keep}
-        aria-label={row.keep ? t.skip : t.keep}
-        onclick={() => nb.setKeep(row.id, !row.keep)}
+        aria-checked={kept}
+        aria-label={kept ? t.skip : t.keep}
+        onclick={() => tick(row)}
       >
-        <span class="decks-nb-keep-dot" class:decks-nb-keep-on={row.keep}>
-          {#if row.keep}<span use:icon={"check"}></span>{/if}
+        <span class="decks-nb-keep-dot" class:decks-nb-keep-on={kept}>
+          {#if kept}<span use:icon={"check"}></span>{/if}
         </span>
       </button>
     {/if}
     <div class="decks-nb-card-meta">
-      <CardFlags {nb} {row} />
+      <CardFlags {nb} {row} onCompare={() => onCard(row)} />
       {#if row.card.page}<span class="decks-nb-meta decks-nb-card-page"
           >{I18n.format(g.reader.selectionPage, { page: row.card.page })}</span
         >{/if}
@@ -190,6 +217,10 @@
             onStop={() => nb.stop()}
           />
         </div>
+      {:else if nb.isChecking(set)}
+        <p class="decks-nb-meta decks-nb-pulse" role="status">
+          {t.check.checking}
+        </p>
       {:else if nb.critiquing && rows.length > 0}
         <p class="decks-nb-meta decks-nb-pulse">{g.critiqueRunning}</p>
       {/if}
@@ -207,6 +238,13 @@
             onclick={skipFlagged}>{t.skipFlagged}</button
           >
         </div>
+        {#if undecided > 0}
+          <!-- Cards flagged for another reason stand in the same group, and the note is not about them. -->
+          <p class="decks-nb-meta decks-nb-check-note">
+            {#if undecided < groups.check.length}{t.flags.wrong_fact}:{/if}
+            {t.check.note}
+          </p>
+        {/if}
         {#each groups.check as row (row.id)}{@render cardRow(row)}{/each}
       {/if}
 
@@ -257,7 +295,13 @@
       {#if outcome?.error && !running}
         <div class="decks-nb-outcome">
           <span>{outcome.error}</span>
-          {#if set.turnId}<button
+          {#if outcome.noCredits && nb.credits}
+            <button
+              class="decks-nb-btn decks-nb-btn-small"
+              type="button"
+              onclick={() => nb.credits?.buy()}>{I18n.t.credits.buy}</button
+            >
+          {:else if set.turnId}<button
               class="decks-nb-btn decks-nb-btn-small"
               type="button"
               onclick={more}>{t.retry}</button
@@ -268,10 +312,17 @@
       {/if}
 
       {#if !running && set.kind === "action" && set.turnId && rows.length > 0 && !outcome?.nothingNew}
-        <button class="decks-nb-btn decks-nb-more" type="button" onclick={more}>
-          <span use:icon={"plus"}></span>
-          {t.moreCards}
-        </button>
+        <div class="decks-nb-more">
+          <button class="decks-nb-btn" type="button" onclick={more}>
+            <span use:icon={"plus"}></span>
+            {t.moreCards}
+          </button>
+          {#if moreCost !== null}<span class="decks-nb-meta"
+              >{I18n.format(I18n.t.credits.about, {
+                count: creditNumber(moreCost),
+              })}</span
+            >{/if}
+        </div>
       {/if}
     </div>
   </div>
@@ -286,7 +337,7 @@
       <button
         class="decks-nb-btn decks-nb-btn-primary decks-nb-dock-main"
         type="button"
-        disabled={nb.saving}
+        disabled={nb.saving || settling}
         onclick={onSave}
       >
         {I18n.format(questions ? t.saveQuestions : t.saveCards, {
@@ -498,7 +549,14 @@
     font-size: var(--font-ui-small);
   }
 
+  .decks-nb-check-note {
+    margin: -4px 2px 0;
+  }
+
   .decks-nb-more {
-    align-self: flex-start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
   }
 </style>

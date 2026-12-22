@@ -1,5 +1,11 @@
 import { requestUrl } from "obsidian";
-import { DECKS_PRO_DEFAULT_BASE_URL, DECKS_PRO_SITE_URL } from "@decks/core";
+import {
+  DECKS_PRO_DEFAULT_BASE_URL,
+  DECKS_PRO_SITE_URL,
+  type CreditBalance,
+  type CreditEstimates,
+  type CreditHistory,
+} from "@decks/core";
 import type { AiKeyStore } from "./AiKeyStore";
 import type { Logger } from "../utils/logging";
 
@@ -25,8 +31,10 @@ export interface ProAccount {
   user: { id: string | null; email: string | null };
   entitled: boolean;
   subscription: ProSubscription | null;
-  trial: { on_trial: boolean; exhausted: boolean };
   devices: ProDevice[];
+  credits?: CreditBalance;
+  /** What a unit of work usually takes, in credits. */
+  estimates?: CreditEstimates;
 }
 
 function randomState(): string {
@@ -153,7 +161,7 @@ export class DecksProAuth {
     await this.keyStore.set("decks-pro", "");
   }
 
-  /** Subscription, quota, and linked devices for the stored credential. */
+  /** Credits, subscription and linked devices for the stored credential. */
   async fetchAccount(): Promise<ProAccount | null> {
     const credential = await this.getCredential();
     if (!credential) return null;
@@ -178,6 +186,24 @@ export class DecksProAuth {
       return res.json as ProAccount;
     } catch (e) {
       this.logger?.debug(`Failed to fetch Decks Pro account: ${String(e)}`);
+      return null;
+    }
+  }
+
+  /** What the account's credits were spent on and where they came from; null when out of reach. */
+  async fetchCreditHistory(): Promise<CreditHistory | null> {
+    const credential = await this.getCredential();
+    if (!credential) return null;
+    try {
+      const res = await requestUrl({
+        url: `${this.base}/api/credits/history`,
+        method: "GET",
+        headers: { Authorization: `Bearer ${credential}` },
+        throw: false,
+      });
+      return res.status === 200 ? (res.json as CreditHistory) : null;
+    } catch (e) {
+      this.logger?.debug(`Failed to fetch credit history: ${String(e)}`);
       return null;
     }
   }

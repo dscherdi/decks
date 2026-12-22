@@ -24,7 +24,10 @@ import type { FsrsWeightSet } from "@/database/types";
 import { Logger } from "@/utils/logging";
 import { OptimizeFsrsModal } from "./OptimizeFsrsModal";
 import { OWN_KEY_PROVIDERS, providerLabel, resolveModelId } from "@/utils/ai-model-options";
+import { creditNumber, type ProCredits } from "../../ai-notebook/credits.svelte";
+import type { ProSubscription } from "../../services/DecksProAuth";
 import { docUrl } from "../../utils/docs";
+import { addExternalIcon } from "../../utils/external-icon";
 import { createAppBanner } from "../store-badges";
 import { richText, setCodeText } from "../../utils/rich-text";
 import { delimiterChangeCounts } from "../../services/inline-counts";
@@ -40,7 +43,9 @@ import {
   type LanguagePreference,
   PROVIDER_MODELS,
   SUPPORTED_LANGUAGES,
+  lectureCredits,
   parseIgnoredTags,
+  questionCredits,
   INLINE_DELIMITER_CHARS,
   DEFAULT_REVERSE_TAG,
   inlineDelimitersFrom,
@@ -51,6 +56,9 @@ import {
   currentModel,
   FSRS7_SET_VERSION,
 } from "@decks/core";
+
+/** Exam questions the price example is given for. */
+const PRICED_QUESTIONS = 20;
 
 export class DecksSettingTab extends PluginSettingTab {
   private settings: DecksSettings;
@@ -238,22 +246,42 @@ export class DecksSettingTab extends PluginSettingTab {
 
     const s = I18n.t.settings.ai;
     const provider = this.settings.ai.provider;
+    const isPro = provider === "decks-pro";
 
+    new Setting(containerEl).setName(s.providerDecksPro).setHeading();
+    this.renderDecksProAccount(containerEl);
+    if (isPro) {
+      new Setting(containerEl)
+        .setName(s.pdfReading)
+        .setDesc(s.pdfReadingDesc)
+        .addDropdown((dd) =>
+          dd
+            .addOption("auto", s.pdfReadingAuto)
+            .addOption("transcribe", s.pdfReadingTranscribe)
+            .setValue(this.settings.ai.pdfReading)
+            .onChange(async (value) => {
+              this.settings.ai.pdfReading = value === "transcribe" ? "transcribe" : "auto";
+              await this.saveSettings();
+            })
+        );
+    }
+
+    new Setting(containerEl).setName(I18n.t.dashboard.aiOwnKey).setHeading();
     new Setting(containerEl)
       .setName(s.provider)
-      .setDesc(s.providerDesc)
-      .addDropdown((dd) =>
-        dd
-          .addOptions(Object.fromEntries([...OWN_KEY_PROVIDERS, "decks-pro" as const].map((id) => [id, providerLabel(id)])))
-          .setValue(provider)
-          .onChange(async (value) => {
-            if (value === this.settings.ai.provider) return;
-            this.settings.ai.provider = value as AiProviderId;
-            await this.saveSettings();
-            // Rebuild only this sub-container (shows/hides the local URL field).
-            this.renderAiProviderSettings(containerEl);
-          })
-      );
+      .setDesc(I18n.t.credits.ownKeyFree)
+      .addDropdown((dd) => {
+        dd.addOption("decks-pro", s.providerNone);
+        for (const id of OWN_KEY_PROVIDERS) dd.addOption(id, providerLabel(id));
+        dd.setValue(provider).onChange(async (value) => {
+          if (value === this.settings.ai.provider) return;
+          this.settings.ai.provider = value as AiProviderId;
+          await this.saveSettings();
+          // Rebuild only this sub-container (shows/hides the local URL field).
+          this.renderAiProviderSettings(containerEl);
+        });
+      });
+    if (isPro) return;
 
     this.renderModelSetting(containerEl, provider);
 
@@ -269,27 +297,6 @@ export class DecksSettingTab extends PluginSettingTab {
               await this.saveSettings();
             })
         );
-    }
-
-
-    // Decks Pro authenticates by signing in; the other providers take an API key.
-    const isPro = provider === "decks-pro";
-    if (isPro) {
-      new Setting(containerEl)
-        .setName(s.pdfReading)
-        .setDesc(s.pdfReadingDesc)
-        .addDropdown((dd) =>
-          dd
-            .addOption("auto", s.pdfReadingAuto)
-            .addOption("transcribe", s.pdfReadingTranscribe)
-            .setValue(this.settings.ai.pdfReading)
-            .onChange(async (value) => {
-              this.settings.ai.pdfReading = value === "transcribe" ? "transcribe" : "auto";
-              await this.saveSettings();
-            })
-        );
-      this.renderDecksProAccount(containerEl);
-      return;
     }
 
     // Credential lives in the non-synced AiKeyStore, never in data.json.
@@ -313,18 +320,15 @@ export class DecksSettingTab extends PluginSettingTab {
       });
   }
 
-  /**
-   * Decks Pro account panel. Renders a signed-out prompt or the live account
-   * state (subscription, quota, sign-out), plus the license-key fallback for
-   * customers who bought before accounts existed.
-   */
+  /** The hosted provider's account: signing in, or the credits and what they pay for. */
   private renderDecksProAccount(containerEl: HTMLElement): void {
     const s = I18n.t.settings.ai;
 
     const panel = containerEl.createDiv();
     const render = () => {
       panel.empty();
-      void this.renderProAccountInto(panel, render);
+      // Its own element, so a slower earlier render cannot write into this one.
+      void this.renderProAccountInto(panel.createDiv(), render);
     };
     render();
 
@@ -366,12 +370,13 @@ export class DecksSettingTab extends PluginSettingTab {
   ): Promise<void> {
     const s = I18n.t.settings.ai;
     const auth = this.plugin.decksProAuth;
+    const credits = this.plugin.proCredits;
     const signedIn = await auth.isSignedIn();
 
     if (!signedIn) {
       new Setting(panel)
         .setName(s.account)
-        .setDesc(s.accountSignedOut)
+        .setDesc(`${s.accountSignedOut} ${I18n.t.credits.startFree}`)
         .addButton((button) =>
           button
             .setButtonText(s.signIn)
@@ -383,36 +388,91 @@ export class DecksSettingTab extends PluginSettingTab {
         )
         .addButton((button) =>
           button
-            .setButtonText(s.subscribe)
-            .onClick(() => window.open(auth.pricingUrl(), "_blank")),
+            .setButtonText(I18n.t.credits.seePacks)
+            .onClick(() => credits.buy()),
         );
       return;
     }
 
     const account = new Setting(panel).setName(s.account).setDesc(s.accountLoading);
     account.addButton((button) =>
-      button.setButtonText(s.accountRefresh).onClick(() => rerender()),
-    );
-    account.addButton((button) =>
       button.setButtonText(s.signOut).onClick(async () => {
         await auth.signOut();
+        await credits.reload();
         new Notice(s.signOutDone);
         rerender();
       }),
     );
 
-    const data = await auth.fetchAccount();
+    await credits.refresh();
+    const data = credits.account;
     if (!data) {
       account.setDesc(s.accountError);
+      account.addButton((button) => button.setButtonText(I18n.t.credits.checkNow).onClick(rerender));
       return;
     }
-
     account.setDesc(
       data.user.email
         ? I18n.format(s.accountSignedInAs, { email: data.user.email })
         : s.accountSignedIn,
     );
 
+    if (credits.metered) this.renderCredits(panel, credits, rerender);
+    else if (data.subscription) this.renderSubscription(panel, data.subscription);
+    if (!data.subscription) {
+      new Setting(panel)
+        .setName(s.manageAccount)
+        .setDesc(I18n.t.credits.manageDesc)
+        .addButton((button) => {
+          button.setButtonText(s.open).onClick(() => window.open(auth.accountUrl(), "_blank"));
+          addExternalIcon(button.buttonEl);
+        });
+    }
+  }
+
+  private renderCredits(panel: HTMLElement, credits: ProCredits, rerender: () => void): void {
+    const c = I18n.t.credits;
+    const lectures = credits.lectures;
+    const balance = new Setting(panel)
+      .setName(c.title)
+      .setDesc(
+        [
+          lectures > 0 ? I18n.format(c.lectureDecks, { count: creditNumber(lectures) }) : "",
+          c.worksInApp,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      )
+      .addButton((button) => button.setButtonText(c.history).onClick(() => credits.showHistory()))
+      .addButton((button) => {
+        button.setButtonText(c.buy).setCta().onClick(() => credits.buy());
+        addExternalIcon(button.buttonEl);
+      });
+    balance.nameEl.createSpan({
+      cls: "decks-credits-num decks-credits-setting-num",
+      text: creditNumber(credits.balance),
+    });
+
+    new Setting(panel)
+      .setDesc(c.buyOpensSite)
+      .addButton((button) => button.setButtonText(c.checkNow).onClick(rerender));
+
+    const estimates = credits.estimates;
+    if (!estimates) return;
+    const about = (count: number): string => I18n.format(c.paysAbout, { count: creditNumber(count) });
+    const pays = new Setting(panel).setName(c.paysFor);
+    pays.descEl.createDiv({
+      text: [
+        `${c.paysCards}: ${about(lectureCredits(estimates))}`,
+        `${c.paysQuestions}: ${about(questionCredits(estimates, PRICED_QUESTIONS))}`,
+        `${c.paysChat}: ${c.paysUnder}`,
+      ].join(" · "),
+    });
+    pays.descEl.createDiv({ text: c.estimateFirst });
+  }
+
+  private renderSubscription(panel: HTMLElement, subscription: ProSubscription): void {
+    const s = I18n.t.settings.ai;
     const statusLabels: Record<string, string> = {
       active: s.subscriptionActive,
       on_trial: s.subscriptionTrial,
@@ -421,41 +481,20 @@ export class DecksSettingTab extends PluginSettingTab {
       expired: s.subscriptionExpired,
       paused: s.subscriptionPaused,
     };
-
-    // A trial user has no subscription row yet — say which state they're in
-    // rather than showing a bare "no subscription".
-    const subscriptionDesc = data.subscription
-      ? (statusLabels[data.subscription.status] ?? data.subscription.status)
-      : data.trial?.exhausted
-        ? s.trialExhausted
-        : data.trial?.on_trial
-          ? s.trialActive
-          : s.subscriptionNone;
-
-    const subscription = new Setting(panel)
+    new Setting(panel)
       .setName(s.subscriptionStatus)
-      .setDesc(subscriptionDesc);
-    if (data.subscription) {
-      subscription.addButton((button) =>
+      .setDesc(statusLabels[subscription.status] ?? subscription.status)
+      .addButton((button) =>
         button
           .setButtonText(s.manageSubscription)
           .onClick(() =>
             window.open(
-              data.subscription?.customer_portal_url ?? auth.accountUrl(),
+              subscription.customer_portal_url ?? this.plugin.decksProAuth.accountUrl(),
               "_blank",
             ),
           ),
       );
-    } else {
-      subscription.addButton((button) =>
-        button
-          .setButtonText(s.subscribe)
-          .setCta()
-          .onClick(() => window.open(auth.pricingUrl(), "_blank")),
-      );
-    }
   }
-
 
   // The local (openai-compatible) provider keeps a free-text model field since
   // its ids depend on the running server; hosted providers get a curated
@@ -482,12 +521,8 @@ export class DecksSettingTab extends PluginSettingTab {
 
     const CUSTOM = "__custom__";
     const presets = PROVIDER_MODELS[provider];
-    // Decks Pro exposes generation *tiers* (no raw model / custom field); the
-    // dropdown is labelled "Tier".
-    const isPro = provider === "decks-pro";
-    const allowCustom = !isPro;
     this.settings.ai.customModel ??= {};
-    const isCustom = allowCustom && (this.settings.ai.customModel[provider] ?? false);
+    const isCustom = this.settings.ai.customModel[provider] ?? false;
 
     // Retirement: a non-custom stored id that is no longer offered (a model we
     // removed in an update) falls back to the first preset; persist so saved
@@ -499,25 +534,12 @@ export class DecksSettingTab extends PluginSettingTab {
       void this.saveSettings();
     }
 
-    // Decks Pro has no tier control here: the choice belongs next to the work,
-    // and every AI modal already offers it. This row is left as a pointer to
-    // what the tiers mean, with no duplicate control to drift out of sync.
-    if (isPro) {
-      const proSetting = new Setting(containerEl).setName(s.tier).setDesc(s.tierDesc);
-      proSetting.descEl.createEl("br");
-      proSetting.descEl.createEl("a", {
-        text: "decksmd.app/docs/ai-tiers",
-        href: "https://decksmd.app/docs/ai-tiers/",
-      });
-      return;
-    }
-
     new Setting(containerEl)
       .setName(s.model)
       .setDesc(s.modelDesc)
       .addDropdown((dd) => {
         for (const m of presets) dd.addOption(m.id, m.name);
-        if (allowCustom) dd.addOption(CUSTOM, s.modelCustom);
+        dd.addOption(CUSTOM, s.modelCustom);
         dd.setValue(isCustom ? CUSTOM : selectedId);
         dd.onChange(async (value) => {
           this.settings.ai.customModel ??= {};

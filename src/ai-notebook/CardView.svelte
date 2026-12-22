@@ -11,6 +11,7 @@
   import type { StagedRow } from "./session.svelte";
   import type { NotebookController } from "./notebook.svelte";
   import CardFlags from "./CardFlags.svelte";
+  import WrongNote from "./WrongNote.svelte";
   import {
     icon,
     isCloze,
@@ -44,6 +45,17 @@
 
   // Fixed when the view opens, so skipping a card does not move it out from under you.
   const order = untrack(() => nb.orderedRows(set).map((r) => r.id));
+  /** The cards that may be wrong when the view opens, gone through in order from "Compare". */
+  const toCheck = untrack(() => {
+    const ids = new Set(
+      nb
+        .liveRows(set)
+        .filter((r) => nb.findingFor(r))
+        .map((r) => r.id)
+    );
+    return order.filter((id) => ids.has(id));
+  });
+  const checkingThrough = untrack(() => toCheck.includes(rowId));
   let current = $state(untrack(() => rowId));
   let editing = $state(false);
   let front = $state("");
@@ -76,11 +88,7 @@
   const row = $derived(shownId ? byId.get(shownId) : undefined);
   const index = $derived(shownId ? ids.indexOf(shownId) : -1);
   const total = $derived(ids.length);
-  const source = $derived(
-    row
-      ? (nb.sources.find((s) => s.key === row.sourceKey) ?? nb.sources[0])
-      : undefined
-  );
+  const source = $derived(row ? nb.sourceOf(row) : undefined);
   const check = $derived(
     row && row.cardType === "mcq" ? nb.session.checkOf(row) : null
   );
@@ -116,9 +124,36 @@
     row ? nb.needsLook(row) || Boolean(row.parentId && !row.saved) : false
   );
 
+  const wrong = $derived(row ? nb.findingFor(row) !== null : false);
+  const suggestion = $derived(row ? nb.suggestionFor(row) : null);
+  const newFront = $derived(
+    Boolean(row && suggestion && suggestion.front !== row.card.front)
+  );
+  const checkAt = $derived(wrong && row ? toCheck.indexOf(row.id) + 1 : 0);
+  const subtitle = $derived(
+    checkAt > 0
+      ? `${setLabel(set)} · ${I18n.format(t.check.ofToCheck, { n: checkAt, total: toCheck.length })}`
+      : setLabel(set)
+  );
+
   $effect(() => {
     if (!row && ids.length === 0) onClose();
   });
+
+  /** After a decision: the next card to check, or back to the list when that was the last. */
+  async function decide(how: "suggested" | "keep" | "skip"): Promise<void> {
+    if (!row) return;
+    if (how === "suggested") await nb.useSuggestion(row);
+    else if (how === "keep") nb.keepAsIs(row.id);
+    else nb.setKeep(row.id, false);
+    if (!checkingThrough) return;
+    const next = toCheck.find((id) => {
+      const other = byId.get(id);
+      return other !== undefined && nb.findingFor(other) !== null;
+    });
+    if (next) current = next;
+    else onClose();
+  }
 
   onMount(() => {
     root?.focus();
@@ -194,9 +229,9 @@
       >
       <div class="decks-nb-cardview-title">
         <span class="decks-nb-cardview-n">{position}</span>
-        <span class="decks-nb-meta" dir="auto">{setLabel(set)}</span>
+        <span class="decks-nb-meta" dir="auto">{subtitle}</span>
       </div>
-      {#if row && !row.saved}
+      {#if row && !row.saved && !wrong}
         <button
           class="decks-nb-btn decks-nb-btn-text decks-nb-cardview-keep"
           type="button"
@@ -223,163 +258,199 @@
     </div>
 
     {#if row}
-      <section
-        class="decks-nb-cardview-card"
-        class:decks-nb-cardview-off={!row.keep && !row.saved}
-        aria-label={typeLabel}
+      <div
+        class="decks-nb-cardview-main"
+        class:decks-nb-cardview-main-wrong={wrong && !editing}
       >
-        {#if editing}
-          <textarea
-            class="decks-nb-cardview-edit decks-nb-cardview-edit-front"
-            bind:value={front}
-            rows="3"
-            aria-label={t.front}
-          ></textarea>
-          <div class="decks-nb-cardview-rule" aria-hidden="true"></div>
-          <textarea
-            class="decks-nb-cardview-edit"
-            bind:value={back}
-            rows="6"
-            aria-label={t.back}
-          ></textarea>
-        {:else if scenario && question}
-          <details class="decks-nb-case" open>
-            <summary dir="auto">{plainLine(row.card.front)}</summary>
-            {#if scenario.shared}<div
-                class="decks-nb-case-text"
-                dir="auto"
-                use:md={scenario.shared}
-              ></div>{/if}
-          </details>
-          {#if scenario.questions.length > 1}
+        <section
+          class="decks-nb-cardview-card"
+          class:decks-nb-cardview-off={!row.keep && !row.saved}
+          aria-label={typeLabel}
+        >
+          {#if editing}
+            <textarea
+              class="decks-nb-cardview-edit decks-nb-cardview-edit-front"
+              bind:value={front}
+              rows="3"
+              aria-label={t.front}
+            ></textarea>
+            <div class="decks-nb-cardview-rule" aria-hidden="true"></div>
+            <textarea
+              class="decks-nb-cardview-edit"
+              bind:value={back}
+              rows="6"
+              aria-label={t.back}
+            ></textarea>
+          {:else if scenario && question}
+            <details class="decks-nb-case" open>
+              <summary dir="auto">{plainLine(row.card.front)}</summary>
+              {#if scenario.shared}<div
+                  class="decks-nb-case-text"
+                  dir="auto"
+                  use:md={scenario.shared}
+                ></div>{/if}
+            </details>
+            {#if scenario.questions.length > 1}
+              <div
+                class="decks-nb-case-tabs"
+                role="tablist"
+                aria-label={t.scenarioQuestions}
+              >
+                {#each scenario.questions as _, i (i)}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={i === questionAt}
+                    aria-label={I18n.format(t.questionTab, { n: i + 1 })}
+                    onclick={() => (picked = { id: row.id, n: i })}
+                  >
+                    {i === questionAt
+                      ? I18n.format(t.questionTab, { n: i + 1 })
+                      : i + 1}
+                  </button>
+                {/each}
+              </div>
+            {/if}
             <div
-              class="decks-nb-case-tabs"
-              role="tablist"
-              aria-label={t.scenarioQuestions}
-            >
-              {#each scenario.questions as _, i (i)}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={i === questionAt}
-                  aria-label={I18n.format(t.questionTab, { n: i + 1 })}
-                  onclick={() => (picked = { id: row.id, n: i })}
-                >
-                  {i === questionAt
-                    ? I18n.format(t.questionTab, { n: i + 1 })
-                    : i + 1}
-                </button>
-              {/each}
-            </div>
-          {/if}
-          <div
-            class="decks-nb-cardview-front decks-nb-case-stem"
-            dir="auto"
-            use:md={question.stem}
-          ></div>
-          <div
-            class="decks-nb-cardview-rule decks-nb-case-rule"
-            aria-hidden="true"
-          ></div>
-          <ul class="decks-nb-cardview-options">
-            {#each question.options as option, i (i)}
-              <li class:decks-nb-cardview-right={option.correct}>
-                <span use:icon={option.correct ? "check" : "minus"}></span>
-                <span dir="auto" use:md={option.text}></span>
-              </li>
-            {/each}
-          </ul>
-          {#if question.explanation}
-            <div class="decks-nb-case-why">
-              <span class="decks-nb-case-why-label">{t.whyLabel}</span>
-              <div dir="auto" use:md={question.explanation}></div>
-            </div>
-          {/if}
-        {:else}
-          <div
-            class="decks-nb-cardview-front"
-            dir="auto"
-            use:md={row.card.front}
-          ></div>
-          <div class="decks-nb-cardview-rule" aria-hidden="true"></div>
-          {#if mcq}
+              class="decks-nb-cardview-front decks-nb-case-stem"
+              dir="auto"
+              use:md={question.stem}
+            ></div>
+            <div
+              class="decks-nb-cardview-rule decks-nb-case-rule"
+              aria-hidden="true"
+            ></div>
             <ul class="decks-nb-cardview-options">
-              {#each mcq as option, i (i)}
+              {#each question.options as option, i (i)}
                 <li class:decks-nb-cardview-right={option.correct}>
                   <span use:icon={option.correct ? "check" : "minus"}></span>
                   <span dir="auto" use:md={option.text}></span>
                 </li>
               {/each}
             </ul>
+            {#if question.explanation}
+              <div class="decks-nb-case-why">
+                <span class="decks-nb-case-why-label">{t.whyLabel}</span>
+                <div dir="auto" use:md={question.explanation}></div>
+              </div>
+            {/if}
           {:else}
             <div
-              class="decks-nb-cardview-back"
+              class="decks-nb-cardview-front"
               dir="auto"
-              use:md={row.card.back}
+              use:md={row.card.front}
             ></div>
+            <div class="decks-nb-cardview-rule" aria-hidden="true"></div>
+            {#if mcq}
+              <ul class="decks-nb-cardview-options">
+                {#each mcq as option, i (i)}
+                  <li class:decks-nb-cardview-right={option.correct}>
+                    <span use:icon={option.correct ? "check" : "minus"}></span>
+                    <span dir="auto" use:md={option.text}></span>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <div
+                class="decks-nb-cardview-back"
+                dir="auto"
+                use:md={row.card.back}
+              ></div>
+            {/if}
           {/if}
+          {#if flagged && !editing && !wrong}
+            <div class="decks-nb-cardview-flags"><CardFlags {nb} {row} /></div>
+          {/if}
+          {#if !wrong || editing}
+            <div class="decks-nb-cardview-meta">
+              <span>{typeLabel}</span>
+              <span class="decks-nb-cardview-sep" aria-hidden="true"></span>
+              <span>{stateLabel}</span>
+            </div>
+          {/if}
+        </section>
+        {#if wrong && !editing}
+          <WrongNote {nb} {row} {renderMarkdown} {onOpenPage} />
         {/if}
-        {#if flagged && !editing}
-          <div class="decks-nb-cardview-flags"><CardFlags {nb} {row} /></div>
-        {/if}
-        <div class="decks-nb-cardview-meta">
-          <span>{typeLabel}</span>
-          <span class="decks-nb-cardview-sep" aria-hidden="true"></span>
-          <span>{stateLabel}</span>
-        </div>
-      </section>
-
-      <div class="decks-nb-cardview-nav">
-        <button
-          class="decks-nb-round decks-nb-cardview-step"
-          type="button"
-          aria-label={t.previousCard}
-          disabled={index <= 0 || editing}
-          onclick={() => go(-1)}
-          ><span class="decks-nb-flip" use:icon={"chevron-left"}></span></button
-        >
-        {#if source && row.card.page}
-          {@const page = row.card.page}
-          <button
-            class="decks-nb-cardview-source"
-            type="button"
-            onclick={() => onOpenPage(source, page)}
-          >
-            <span use:icon={source.kind === "pdf" ? "file-text" : "file"}
-            ></span>
-            <span class="decks-nb-cardview-source-text" dir="auto"
-              >{sourceTitle(source)} · {I18n.format(g.reader.selectionPage, {
-                page,
-              })}</span
-            >
-          </button>
-        {:else}
-          <span class="decks-nb-cardview-source-none"></span>
-        {/if}
-        {#if !row.saved}
-          <button
-            class="decks-nb-btn decks-nb-btn-wash decks-nb-cardview-change"
-            type="button"
-            aria-label={t.changeInChat}
-            disabled={editing}
-            onclick={() => onChange(row, index + 1, total)}
-          >
-            <span use:icon={"message-square"}></span>
-            <span class="decks-nb-cardview-change-label">{t.changeInChat}</span>
-          </button>
-        {/if}
-        <button
-          class="decks-nb-round decks-nb-cardview-step"
-          type="button"
-          aria-label={t.nextCard}
-          disabled={index >= total - 1 || editing}
-          onclick={() => go(1)}
-          ><span class="decks-nb-flip" use:icon={"chevron-right"}></span></button
-        >
       </div>
+
+      {#if !wrong || editing || !checkingThrough}
+        <div class="decks-nb-cardview-nav">
+          <button
+            class="decks-nb-round decks-nb-cardview-step"
+            type="button"
+            aria-label={t.previousCard}
+            disabled={index <= 0 || editing}
+            onclick={() => go(-1)}
+            ><span class="decks-nb-flip" use:icon={"chevron-left"}></span></button
+          >
+          {#if source && row.card.page}
+            {@const page = row.card.page}
+            <button
+              class="decks-nb-cardview-source"
+              type="button"
+              onclick={() => onOpenPage(source, page)}
+            >
+              <span use:icon={source.kind === "pdf" ? "file-text" : "file"}
+              ></span>
+              <span class="decks-nb-cardview-source-text" dir="auto"
+                >{sourceTitle(source)} · {I18n.format(g.reader.selectionPage, {
+                  page,
+                })}</span
+              >
+            </button>
+          {:else}
+            <span class="decks-nb-cardview-source-none"></span>
+          {/if}
+          {#if !row.saved}
+            <button
+              class="decks-nb-btn decks-nb-btn-wash decks-nb-cardview-change"
+              type="button"
+              aria-label={t.changeInChat}
+              disabled={editing}
+              onclick={() => onChange(row, index + 1, total)}
+            >
+              <span use:icon={"message-square"}></span>
+              <span class="decks-nb-cardview-change-label">{t.changeInChat}</span>
+            </button>
+          {/if}
+          <button
+            class="decks-nb-round decks-nb-cardview-step"
+            type="button"
+            aria-label={t.nextCard}
+            disabled={index >= total - 1 || editing}
+            onclick={() => go(1)}
+            ><span class="decks-nb-flip" use:icon={"chevron-right"}></span></button
+          >
+        </div>
+      {/if}
     {/if}
     {#if nb.error}<p class="decks-nb-cardview-error">{nb.error}</p>{/if}
 
+    {#if row && wrong && !editing}
+      <footer class="decks-nb-cardview-decide">
+        {#if suggestion}
+          <button
+            class="decks-nb-btn decks-nb-btn-primary"
+            type="button"
+            onclick={() => void decide("suggested")}
+            >{newFront
+              ? t.check.useSuggestedCard
+              : t.check.useSuggested}</button
+          >
+        {/if}
+        <button
+          class="decks-nb-btn"
+          type="button"
+          onclick={() => void decide("keep")}>{t.check.keepAsIs}</button
+        >
+        <button
+          class="decks-nb-btn"
+          type="button"
+          onclick={() => void decide("skip")}>{t.skipCard}</button
+        >
+      </footer>
+    {/if}
     {#if row && editing}
       <footer class="decks-nb-dockbar">
         <button
@@ -474,6 +545,42 @@
     border-radius: 999px;
     background: var(--interactive-accent);
     transition: width 0.2s ease;
+  }
+
+  .decks-nb-cardview-main {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The card, its comparison and the page's words scroll as one; the inset keeps the card's shadow whole. */
+  .decks-nb-cardview-main-wrong {
+    gap: 14px;
+    margin: 0 -16px;
+    padding: 0 16px 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .decks-nb-cardview-main-wrong .decks-nb-cardview-card {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+    padding-bottom: 24px;
+  }
+
+  .decks-nb-cardview-decide {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 12px;
+  }
+
+  .decks-nb-cardview-decide .decks-nb-btn {
+    flex: 1 1 auto;
+    min-height: 40px;
   }
 
   /* Sized to its content, so the row below follows the card instead of the window's foot. */

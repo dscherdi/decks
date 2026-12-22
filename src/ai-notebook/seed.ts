@@ -6,6 +6,8 @@ export interface NotebookSeed {
   note?: string;
   /** A vault PDF to add as a source. */
   pdfPath?: string;
+  /** A deck, folder, tag or custom deck to ask about, by its scope. */
+  deck?: string;
   /** Exam misses: the pages missed, and the concepts on them when the ledger knows them. */
   pages?: number[];
   terms?: string[];

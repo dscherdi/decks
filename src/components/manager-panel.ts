@@ -29,6 +29,8 @@ export interface ManagerPanelOptions {
   initialFilter: FilterDefinition | null;
   /** The custom deck whose cards the browser opens with. */
   initialCustomDeckId: string | null;
+  /** The card the browser opens with. */
+  initialCardId: string | null;
   initialColumns: string[];
   onColumnsChange: (columns: string[]) => void;
   initialColumnWidths: Record<string, number>;
@@ -61,6 +63,7 @@ export function mountManagerPanel(target: HTMLElement, o: ManagerPanelOptions): 
       onColumnWidthsChange: o.onColumnWidthsChange ?? null,
       onOpenEditor: o.onOpenEditor ?? null,
       initialCustomDeckId: o.initialCustomDeckId,
+      initialCardId: o.initialCardId,
       initialColumns: o.initialColumns,
       onColumnsChange: o.onColumnsChange,
       aiEnabled: o.settings.ai.enabled,

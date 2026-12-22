@@ -12,6 +12,10 @@ export function icon(node: HTMLElement, name: string) {
   };
 }
 
+/** Whatever opens over a notebook and closes on Escape before the notebook itself is left. */
+export const NOTEBOOK_LAYERS =
+  ".decks-nb-scrim, .decks-nb-peek, .decks-nb-answers-layer, .decks-nb-cardview, .decks-nb-one, .decks-nb-reader";
+
 export type RenderMarkdown = (source: string, el: HTMLElement) => Promise<void>;
 
 /** An action that renders markdown into the element, then runs `after` on what it drew. */

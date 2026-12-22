@@ -128,6 +128,8 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => e.key === "Escape" && onClose()} />
+
 <div
   class="decks-nb-scrim"
   role="presentation"

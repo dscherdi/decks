@@ -78,6 +78,8 @@
   export let initialFilter: FilterDefinition | null = null;
   /** The custom deck whose cards the browser opens with. */
   export let initialCustomDeckId: string | null = null;
+  /** The card the browser opens with. */
+  export let initialCardId: string | null = null;
   export let leechThreshold = 8;
   export let denseCardCharThreshold = 500;
   // Obsidian App so the panel can open ConfirmModal directly for destructive
@@ -1130,6 +1132,8 @@
       await loadDecks();
       await reloadCards();
       if (initialCustomDeckId) await openCustomScope(initialCustomDeckId);
+      const first = initialCardId ? allFlashcards.find((card) => card.id === initialCardId) : undefined;
+      if (first) await openEditor(first);
       if (initialEditTarget?.kind === "manual") {
         const cardIds = await db.getFlashcardIdsForCustomDeck(initialEditTarget.id);
         originalDeckCards = new Set(cardIds);

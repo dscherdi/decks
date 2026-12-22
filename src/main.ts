@@ -97,8 +97,8 @@ import { BackupService } from "./services/BackupService";
 import { StatisticsService } from "@decks/core";
 import { FlashcardWriter, type EditResult, type FlashcardEdits } from "./services/FlashcardWriter";
 import type { CardEditorSetup } from "./components/cards/card-editor-types";
-import { ReadingIndex, vectorFileId } from "@decks/core";
-import { AiChatService, AiConceptService, AiOcclusionService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GenerationForm, buildConceptRows, generateDeckId, hubTotals, I18n, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
+import { ReadingIndex, rememberScope, vectorFileId } from "@decks/core";
+import { AiCardCheckService, AiChatService, AiConceptService, AiOcclusionService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GenerationForm, buildConceptRows, generateDeckId, hubTotals, I18n, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
 import { AiKeyStore } from "./services/AiKeyStore";
 import { DecksProAuth } from "./services/DecksProAuth";
 import { ObsidianHttpClient } from "./services/ObsidianHttpClient";
@@ -127,9 +127,12 @@ import { buildSectionContent, hashPdf, loadPdf, renderPageImage } from "./utils/
 import { buildAiConfig, isAiReady } from "./services/ai-config";
 import { FlashcardComposer } from "./services/FlashcardComposer";
 import { AiBatchRefactorModalWrapper } from "./components/AiBatchRefactorModalWrapper";
+import { ProCredits } from "./ai-notebook/credits.svelte";
+import { CreditHistoryModal } from "./components/CreditHistoryModal";
 import type { AiGeneratorOptions } from "./components/ai-generator-types";
 import type { NotebookSeed } from "./ai-notebook/seed";
 import type { NotebookScreenOptions } from "./ai-notebook/mount";
+import type { NotebookNav } from "./dashboard/types";
 import type { GeneratorSaveRequest } from "./components/generator-save";
 import type { Flashcard } from "./database/types";
 import { Logger, formatTime } from "./utils/logging";
@@ -228,10 +231,12 @@ export default class DecksPlugin extends Plugin {
   private flashcardComposer: FlashcardComposer;
   public aiKeyStore: AiKeyStore;
   public decksProAuth: DecksProAuth;
+  public proCredits: ProCredits;
   /** Kept so the Decks Pro sign-in hand-off can repaint the panel. */
   private settingTab: DecksSettingTab | null = null;
   public aiRefactorController: AiRefactorController;
   public aiGeneratorController: AiGeneratorController;
+  private readingIndex: ReadingIndex;
   public aiCritiqueController: AiCritiqueController;
   public aiGradingController: AiGradingController;
   public aiMatchController: AiMatchController;
@@ -519,6 +524,16 @@ export default class DecksPlugin extends Plugin {
         this.logger,
         () => this.saveSettings(),
       );
+      this.proCredits = new ProCredits({
+        fetchAccount: () => this.decksProAuth.fetchAccount(),
+        isSignedIn: () => this.decksProAuth.isSignedIn(),
+        openStore: () => window.open(this.decksProAuth.pricingUrl(), "_blank"),
+        openHistory: () =>
+          new CreditHistoryModal(this.app, this.proCredits, () => this.decksProAuth.fetchCreditHistory()).open(),
+        offerDismissed: () => this.app.loadLocalStorage(PACK_OFFER_KEY) === "1",
+        dismissOffer: () => this.app.saveLocalStorage(PACK_OFFER_KEY, "1"),
+      });
+      this.registerDomEvent(window, "focus", () => this.proCredits.returned());
       this.aiRefactorController = new AiRefactorController(
         new AiRefactoringService(new ObsidianHttpClient(), this.logger),
         this.settings,
@@ -572,11 +587,12 @@ export default class DecksPlugin extends Plugin {
       void this.dbPostInit
         .then(() => this.directoryService.pruneUnusedMedia())
         .catch((error: Error) => this.logger.debug("Directory media prune failed", error));
+      this.readingIndex = new ReadingIndex(new ObsidianHttpClient(), this.aiSourcePdfs.vectors, this.logger);
       this.aiChatController = new AiChatController(
         new AiChatService(new ObsidianHttpClient(), this.logger),
         this.settings,
         this.aiKeyStore,
-        new ReadingIndex(new ObsidianHttpClient(), this.aiSourcePdfs.vectors, this.logger),
+        this.readingIndex,
       );
       // PDF → OCR text cache for the generator's two-stage PDF pipeline. Folder
       // resolved on demand so a settings change takes effect without a restart.
@@ -678,6 +694,8 @@ export default class DecksPlugin extends Plugin {
                         ...(action === "ask" ? {} : { do: action }),
                       })
                   : null,
+              deckAi: () =>
+                this.settings.ai.enabled ? (scope) => this.openAiGeneratorModal(undefined, { deck: scope }) : null,
             },
             this.examMissHooks(),
             this.reviewRepairHooks(),
@@ -1892,13 +1910,7 @@ export default class DecksPlugin extends Plugin {
     });
   }
 
-  /**
-   * Remember the tier or model chosen in a modal.
-   *
-   * Decks Pro has no tier control in settings — the choice belongs where the
-   * work happens — so the modals are the only place it is set, and it has to
-   * stick between them.
-   */
+  /** Remember the model chosen next to the work. */
   private async setAiModel(id: string): Promise<void> {
     const provider = this.settings.ai.provider;
     if (!id || this.settings.ai.models[provider] === id) return;
@@ -1923,14 +1935,14 @@ export default class DecksPlugin extends Plugin {
   }
 
   /** What a notebook screen needs, built when the Decks tab draws it. */
-  private notebookOptions(key: string, nav: { back: () => void; stored: (id: string) => void }): NotebookScreenOptions {
+  private notebookOptions(key: string, nav: NotebookNav): NotebookScreenOptions {
     const sessionId = key.startsWith(NEW_NOTEBOOK_PREFIX) ? null : key;
     const seed = this.pendingNotebookSeed;
     this.pendingNotebookSeed = null;
     return {
       app: this.app,
       db: this.db,
-      svc: this.buildAiGeneratorOptions(),
+      svc: this.buildAiGeneratorOptions(nav.showCard),
       sessionId,
       seed,
       onBack: nav.back,
@@ -2000,17 +2012,29 @@ export default class DecksPlugin extends Plugin {
   }
 
   /** The AI services a notebook runs on. */
-  private buildAiGeneratorOptions(): AiGeneratorOptions {
+  private buildAiGeneratorOptions(showCard: NotebookNav["showCard"]): AiGeneratorOptions {
     return {
+      scopeTree: (options) => this.statisticsService.getScopeTree(options),
+      recentScopes: () => this.settings.ui.statisticsRecentScopes,
+      rememberScope: (scope) => {
+        const ui = this.settings.ui;
+        ui.statisticsRecentScopes = rememberScope(ui.statisticsRecentScopes, scope);
+        this.saveSettings().catch(console.error);
+      },
+      showCard,
       generate: ({ model, ...rest }, handlers, signal) =>
         this.aiGeneratorController.generateStream(
           { ...rest, modelOverride: model },
           handlers,
           signal,
         ),
-      generateChunked: ({ model, ...rest }, handlers, signal) =>
+      generateChunked: ({ model, sourceId, ...rest }, handlers, signal) =>
         this.aiGeneratorController.generateChunked(
-          { ...rest, modelOverride: model },
+          {
+            ...rest,
+            modelOverride: model,
+            whole: sourceId ? { index: this.readingIndex, id: sourceId } : undefined,
+          },
           handlers,
           signal,
         ),
@@ -2059,6 +2083,14 @@ export default class DecksPlugin extends Plugin {
         );
         return result?.verdicts ?? null;
       },
+      checkCards: async (batches) =>
+        (
+          await new AiCardCheckService(new ObsidianHttpClient(), this.logger).check(
+            await buildAiConfig(this.settings, this.aiKeyStore),
+            batches,
+          )
+        ).findings,
+      credits: this.proCredits,
       loadProfiles: async () =>
         (await this.db.getAllProfiles()).map((p) => ({
           id: p.id,
@@ -2070,7 +2102,6 @@ export default class DecksPlugin extends Plugin {
       aiProvider: this.settings.ai.provider,
       defaultModel: this.aiDefaultModel(),
       pdfReading: this.settings.ai.pdfReading,
-      onModelChange: (id: string) => void this.setAiModel(id),
       keepSourcePdf: (hash: string, bytes: ArrayBuffer) => this.aiSourcePdfs.keep(hash, bytes),
       readSourcePdf: (hash: string) => this.aiSourcePdfs.read(hash),
       keepSourceImage: (hash: string, bytes: ArrayBuffer) => this.aiSourcePdfs.keepImage(hash, bytes),
@@ -2934,6 +2965,7 @@ export default class DecksPlugin extends Plugin {
         }
         this.settings.ai.provider = "decks-pro";
         await this.saveSettings();
+        await this.proCredits.reload();
         // The settings panel rendered its signed-out state before the browser
         // round-trip; repaint so it reflects the account without a reopen.
         this.refreshSettingsTab();
@@ -3205,6 +3237,8 @@ export default class DecksPlugin extends Plugin {
 
 /** Route keys for a notebook not stored yet; anything else is a session id. */
 const NEW_NOTEBOOK_PREFIX = "new:";
+/** Set in this vault's local storage once the offer of a pack was put away. */
+const PACK_OFFER_KEY = "decks-pack-offer-dismissed";
 
 /** The notebook a generator tab from an earlier version showed, as a Decks tab route. */
 function notebookRouteOf(state: unknown): DashboardRoute {

@@ -43,14 +43,17 @@ async function generate(payload: string): Promise<GeneratedCard[]> {
 
 // A realistic streamed generation with one card carrying notes and one without.
 const PAYLOAD = [
-  "FRONT: What is photosynthesis?",
-  "BACK: Conversion of light into chemical energy.",
-  "NOTES: Occurs in chloroplasts.",
-  "===END===",
-  "FRONT: What is mitosis?",
-  "BACK: Cell division producing two identical cells.",
-  "NOTES:",
-  "===END===",
+  "## What is photosynthesis?",
+  "",
+  "Conversion of light into chemical energy.",
+  "",
+  "---",
+  "",
+  "Occurs in chloroplasts.",
+  "",
+  "## What is mitosis?",
+  "",
+  "Cell division producing two identical cells.",
   "",
 ].join("\n");
 

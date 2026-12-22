@@ -1,7 +1,9 @@
 import type {
+  AiCitedCard,
   AiNotebook,
   AiSessionTurn,
   AiTurnAction,
+  AskedDeck,
   ChatRead,
   ChatTurn,
   AiSourceKind,
@@ -20,6 +22,8 @@ import {
   generateDeckId,
   isChatOrigin,
   isQuestionShaped,
+  joinVerdicts,
+  mayBeWrong,
   withoutChat,
   turnAnswerText,
   generatedCardId,
@@ -31,10 +35,13 @@ import {
   notebookSources,
   primarySourceColumns,
   pruneBlocks,
+  renumberCards,
   sourceKeyFor,
+  studioSourcesOf,
   supersededIds,
   threadFromTurns,
   turnsFromThread,
+  withoutCardCitations,
 } from "@decks/core";
 
 /** A card's formatting faults, by object: cards are replaced, never edited in place. */
@@ -294,7 +301,7 @@ export class AiSession {
     gaps: Array<{ term: string; page: number | null }>,
     action?: AiTurnAction,
     read?: ChatRead | null,
-    extra?: { beyond?: string; check?: string }
+    extra?: { beyond?: string; check?: string; cards?: AiCitedCard[] }
   ): string {
     const id = `blk-${this.blockCounter++}`;
     this.saidAt.set(id, new Date().toISOString());
@@ -310,12 +317,19 @@ export class AiSession {
         ...(read ? { read } : {}),
         ...(extra?.beyond ? { beyond: extra.beyond } : {}),
         ...(extra?.check ? { check: extra.check } : {}),
+        ...(extra?.cards?.length ? { cards: extra.cards } : {}),
       },
     ];
     return id;
   }
 
   /** Open a question: its prompt goes in the thread, with no empty round under it. */
+  /** The last thing in the chat is this question, still without an answer. */
+  isAsking(question: string): boolean {
+    const last = this.blocks[this.blocks.length - 1];
+    return last?.kind === "prompt" && last.text === question;
+  }
+
   beginQuestion(question: string): void {
     this.beginRound(question, false);
     this.blocks = this.blocks.filter(
@@ -323,14 +337,15 @@ export class AiSession {
     );
   }
 
-  /** Earlier questions with their answers, for a follow-up to be read against. */
-  chatHistory(): ChatTurn[] {
+  /** Earlier questions with their answers, for a follow-up to be read against; cited cards carry the numbers `decks` send them under. */
+  chatHistory(decks: readonly AskedDeck[] = []): ChatTurn[] {
     const turns: ChatTurn[] = [];
     let question = "";
     for (const block of this.blocks) {
       if (block.kind === "prompt") question = block.text;
       else if (block.kind === "answer" && question) {
-        turns.push({ question, answer: turnAnswerText(block) });
+        const said = turnAnswerText(block);
+        turns.push({ question, answer: block.cards ? renumberCards(said, block.cards, decks) : said });
         question = "";
       }
     }
@@ -351,11 +366,12 @@ export class AiSession {
       .reverse()
       .find((b) => b.kind === "prompt");
     if (!asked || asked.kind !== "prompt") return null;
+    const back = withoutCardCitations(block.text);
     const existing = this.rows.find(
       (r) =>
         r.origin === "chat_capture" &&
         r.card.front === asked.text &&
-        r.card.back === block.text
+        r.card.back === back
     );
     // Its own round of one: the thread shows cards through the round that made them.
     const row =
@@ -363,14 +379,14 @@ export class AiSession {
       this.add(
         {
           front: asked.text,
-          back: block.text,
+          back,
           notes: "",
           page: block.pages[0],
         },
         "chat_capture",
         this.beginRound("", false),
         undefined,
-        { cardType: "basic", sourceKey: this.answerSource(block.pages) }
+        { cardType: "basic", sourceKey: this.answerSource(block.pages, block.cards) }
       );
     this.blocks = this.blocks.map((b) =>
       b.id === blockId && b.kind === "answer" ? { ...b, cardRowId: row.id } : b
@@ -388,7 +404,7 @@ export class AiSession {
     const at = this.blocks.findIndex((b) => b.id === blockId);
     const block = at === -1 ? undefined : this.blocks[at];
     if (!block || block.kind !== "answer" || !block.beyond) return null;
-    const outside = block.beyond;
+    const outside = withoutCardCitations(block.beyond);
     const asked = this.blocks
       .slice(0, at)
       .reverse()
@@ -415,12 +431,14 @@ export class AiSession {
     return row;
   }
 
-  /** A cited page belongs to the first ticked PDF that has it, else to the first ticked source. */
-  answerSource(pages: readonly number[]): string | null {
-    const ticked = this.notebook.sources.filter((s) => s.ticked);
+  /** A cited page belongs to the first ticked PDF, else to the first ticked source cards are made from; an answer from a deck's cards alone to that deck. */
+  answerSource(pages: readonly number[], cards?: readonly AiCitedCard[]): string | null {
+    if (pages.length === 0 && cards?.length) return cards[0].key;
+    const sources = studioSourcesOf(this.notebook.sources);
+    const ticked = sources.filter((s) => s.ticked);
     const pdf =
       pages.length > 0 ? ticked.find((s) => s.kind === "pdf") : undefined;
-    return (pdf ?? ticked[0] ?? this.notebook.sources[0])?.key ?? null;
+    return (pdf ?? ticked[0] ?? sources[0])?.key ?? null;
   }
 
   /**
@@ -487,14 +505,27 @@ export class AiSession {
 
   /** What Save writes: the pending rows less the unusable questions, which stay on the table. */
   get saveable(): StagedRow[] {
-    return this.pending.filter((r) => this.checkOf(r)?.valid !== false);
+    return this.pending.filter(
+      (r) => this.checkOf(r)?.valid !== false && !mayBeWrong(r.verdict)
+    );
   }
 
-  /** Attach a round's verdicts. Cards the pass did not judge stay unjudged. */
-  applyVerdicts(verdicts: readonly CardVerdict[]): void {
+  /** Attach a round's verdicts, beside what the other check found. Cards the pass did not judge stay unjudged. */
+  applyVerdicts(verdicts: readonly CardVerdict[], sent?: ReadonlyMap<string, GeneratedCard>): void {
     const byId = new Map(verdicts.map((v) => [v.id, v]));
+    this.rows = this.rows.map((r) => {
+      const next = byId.get(r.id);
+      // Changed since it was sent: the verdict is about its old text.
+      const was = sent?.get(r.id);
+      if (!next || (was && (was.front !== r.card.front || was.back !== r.card.back))) return r;
+      return { ...r, verdict: joinVerdicts(r.verdict, next) };
+    });
+  }
+
+  /** The person looked at a flagged card and keeps it as it is. */
+  keepAsIs(id: string): void {
     this.rows = this.rows.map((r) =>
-      byId.has(r.id) ? { ...r, verdict: byId.get(r.id) } : r
+      r.id === id ? { ...r, verdict: undefined, keep: true } : r
     );
   }
 
@@ -818,7 +849,7 @@ export class AiSession {
             (r) =>
               r.origin === "chat_capture" &&
               r.card.front === asked &&
-              r.card.back === b.text
+              r.card.back === withoutCardCitations(b.text)
           );
       const outside =
         b.beyondRowId || !b.beyond
@@ -827,7 +858,7 @@ export class AiSession {
               (r) =>
                 r.origin === "chat_beyond" &&
                 r.card.front === asked &&
-                r.card.back === b.beyond
+                r.card.back === withoutCardCitations(b.beyond ?? "")
             );
       return row || outside
         ? {
@@ -862,6 +893,12 @@ export class AiSession {
         return s.sourceKind === "note" && s.sourceRef === path;
       })?.id ?? null
     );
+  }
+
+  /** The newest notebook made over this deck alone, so "Ask about these cards" returns to it. */
+  static async newestForDeck(db: IDatabaseService, scope: string): Promise<string | null> {
+    const sessions = await db.getAiSessions(false);
+    return sessions.find((s) => s.notebook?.sources.length === 1 && s.notebook.sources[0].key === scope)?.id ?? null;
   }
 
   /** The newest session over this document, however it was named when attached. */

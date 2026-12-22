@@ -29,6 +29,7 @@ import DeckDetailPane from "../dashboard/DeckDetailPane.svelte";
 import { ExamScreen, ReviewScreen, type StudyHost, type StudySession } from "../dashboard/study-screens";
 import { ankiExportScreen, aiScreen, directoryScreen, importScreen, profilesScreen, type ToolScreen } from "../dashboard/tool-screens";
 import type { HostScreens } from "../dashboard/types";
+import { NOTEBOOK_LAYERS } from "../ai-notebook/ui";
 import {
   DASHBOARD_SCREENS,
   HOME_ROUTE,
@@ -108,6 +109,7 @@ export class DecksView extends ItemView {
   private aiKeyShown: string | null = null;
   private pendingCardsFilter: FilterDefinition | null = null;
   private pendingCardsCustomDeck: string | null = null;
+  private pendingCardsCard: string | null = null;
   private cards: FlashcardManagerComponent | null = null;
   private pendingCardsEdit: EditTarget | null = null;
   private pendingProfiles: { tab: "settings" | "assignments"; profileId?: string } | null = null;
@@ -393,7 +395,9 @@ export class DecksView extends ItemView {
     const filter = this.pendingCardsFilter;
     const editTarget = this.pendingCardsEdit;
     const customDeckId = this.pendingCardsCustomDeck;
+    const cardId = this.pendingCardsCard;
     this.pendingCardsCustomDeck = null;
+    this.pendingCardsCard = null;
     this.header?.clearCardSearch();
     this.pendingCardsFilter = null;
     this.pendingCardsEdit = null;
@@ -409,6 +413,7 @@ export class DecksView extends ItemView {
       editTarget,
       initialFilter: filter,
       initialCustomDeckId: customDeckId,
+      initialCardId: cardId,
       initialColumns: this.settings.ui.managerColumns ?? [],
       onColumnsChange: (columns) => {
         this.settings.ui.managerColumns = columns;
@@ -488,6 +493,7 @@ export class DecksView extends ItemView {
                 this.aiKeyShown = id;
                 this.setRouteKey(id);
               },
+              showCard: (card) => this.showDeckCards([card.deckId], card.id),
             })
           : null;
         return aiScreen(target, host.aiSetup(), host.aiHub, notebook);
@@ -789,6 +795,7 @@ export class DecksView extends ItemView {
     this.scope = new Scope(this.app.scope);
     this.scope.register([], "Escape", () => {
       if (this.route.screen === "decks" || STUDY_SCREENS.has(this.route.screen)) return true;
+      if (this.contentEl.querySelector(NOTEBOOK_LAYERS)) return true;
       this.navigate(this.home());
       return false;
     });
@@ -885,6 +892,7 @@ export class DecksView extends ItemView {
         onOpenSource: (deck: DeckWithProfile) =>
           openDeckSourceFile(this.app, deck.filepath).catch(console.error),
         noteAi: () => this.hostScreens?.noteAi?.() ?? null,
+        deckAi: () => this.hostScreens?.deckAi?.() ?? null,
         onExamDeck: (deck: DeckWithProfile) =>
           this.startExamForSelection({ ...deck, type: "file" }, deck.profile),
         onExamDeckGroup: (deckGroup: DeckGroup) =>
@@ -895,10 +903,7 @@ export class DecksView extends ItemView {
         customDeckService: this.customDeckService,
         onRefresh: () => this.refresh(),
         openStatisticsModal: (scope?: string) => this.navigate({ screen: "statistics", key: scope }),
-        onShowCards: (deckIds: readonly string[]) => {
-          const rule = valuesRule("deck", deckIds);
-          this.openFlashcardManager({ version: 1, logic: "AND", rules: rule ? [rule] : [] });
-        },
+        onShowCards: (deckIds: readonly string[]) => this.showDeckCards(deckIds),
         onShowCustomDeckCards: (customDeck: CustomDeckGroup) => this.openFlashcardManager(undefined, customDeck.id),
         openDeckConfigModal: (deck: DeckWithProfile) => this.openDeckConfigModal(deck),
         onExportAnki: (deck: Deck, deckIds: string[] | undefined, scope: DashboardScope) => {
@@ -1029,6 +1034,13 @@ export class DecksView extends ItemView {
     this.pendingCardsFilter = initialFilter ?? null;
     this.pendingCardsCustomDeck = customDeckId ?? null;
     this.showRoute({ screen: "cards" });
+  }
+
+  /** The card browser on some decks' cards, with one of them open when it is named. */
+  private showDeckCards(deckIds: readonly string[], cardId: string | null = null): void {
+    const rule = valuesRule("deck", deckIds);
+    this.pendingCardsCard = cardId;
+    this.openFlashcardManager({ version: 1, logic: "AND", rules: rule ? [rule] : [] });
   }
 
   openEditCustomDeck(customDeck: CustomDeckGroup): void {

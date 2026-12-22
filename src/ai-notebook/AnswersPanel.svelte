@@ -60,11 +60,12 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => e.key === "Escape" && close()} />
+
 <div
   class={popover ? "decks-nb-answers-layer" : "decks-nb-scrim"}
   role="presentation"
   onclick={(e) => e.target === e.currentTarget && close()}
-  onkeydown={(e) => e.key === "Escape" && close()}
 >
   <div
     class={popover ? "decks-nb-answers-pop" : "decks-nb-sheet"}

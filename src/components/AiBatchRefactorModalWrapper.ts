@@ -14,7 +14,7 @@ import type { Svelte5MountedComponent } from "../types/svelte-components";
 import { makeModalResponsive, type ResponsiveModalHandle } from "../utils/responsive-modal";
 
 export interface AiBatchRefactorOptions {
-  /** Persist a tier chosen here — settings no longer offers the control. */
+  /** Persist the model chosen here. */
   onModelChange?: (id: string) => void;
   cards: Flashcard[];
   /** Open with split on, for cards that each cram several facts. */

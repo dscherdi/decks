@@ -50,10 +50,10 @@
     <section class="decks-ai-setup-choice" aria-label={s.providerDecksPro}>
       <h3 class="decks-ai-setup-choice-title">{s.providerDecksPro}</h3>
       <p class="decks-ai-setup-text">{d.aiProDesc}</p>
-      <p class="decks-ai-setup-note">{s.trialActive}</p>
+      <p class="decks-ai-setup-note">{t.credits.startFree}</p>
       <div class="decks-ai-setup-buttons">
         <button type="button" class="mod-cta" onclick={() => options.startProSignIn()}>{s.signIn}</button>
-        <button type="button" onclick={() => activeWindow.open(options.pricingUrl(), "_blank")}>{s.subscribe}</button>
+        <button type="button" onclick={() => activeWindow.open(options.pricingUrl(), "_blank")}>{t.credits.seePacks}</button>
       </div>
     </section>
 

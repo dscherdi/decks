@@ -4,8 +4,10 @@ import type {
   AiSessionTurn,
   AiSourceKind,
   AiStagedCard,
+  CardFinding,
   CardOrigin,
   CardVerdict,
+  CheckBatch,
   ChatRequest,
   IndexedSource,
   ReadingVectorSet,
@@ -26,6 +28,7 @@ import type {
   PdfOcrCache,
   QuestionMix,
   RefactorImage,
+  ScopeNode,
   SourceConcept,
   SourceUnit,
   ConceptChunkHandlers,
@@ -33,6 +36,7 @@ import type {
   ChatTurn,
   TurnRanker,
 } from "@decks/core";
+import type { ProCredits } from "../ai-notebook/credits.svelte";
 import type { PdfReading } from "../settings";
 import type { ChapterNode, PdfDoc } from "../utils/pdf";
 import type { GeneratorSaveRequest, ProfileOpt } from "./generator-save";
@@ -45,9 +49,13 @@ export interface ChunkedGenerateOptions {
   extraContext?: string;
   images?: RefactorImage[];
   existingCards?: GeneratedCard[];
+  /** Cards that exist already and are not made again. */
+  knownCards?: GeneratedCard[];
   model?: string;
   cardType?: GenerationForm;
   debug?: boolean;
+  /** Names the source, so each part is written with the whole of it in view. */
+  sourceId?: string;
 }
 
 export interface GenRow {
@@ -142,8 +150,8 @@ export interface AiSessionRestore {
 export type { ThreadBlock } from "@decks/core";
 
 export interface AiGeneratorOptions {
-  /** Persist a tier chosen here — settings no longer offers the control. */
-  onModelChange?: (id: string) => void;
+  /** The signed-in account's credits; they count only while the hosted provider is chosen. */
+  credits?: ProCredits;
   /** Copies of PDFs attached from outside the vault, by hash, so Resume can reopen them. */
   keepSourcePdf?: (hash: string, bytes: ArrayBuffer) => Promise<void>;
   readSourcePdf?: (hash: string) => Promise<ArrayBuffer | null>;
@@ -160,6 +168,7 @@ export interface AiGeneratorOptions {
       images?: RefactorImage[];
       maxBatches?: number;
       existingCards?: GeneratedCard[];
+      knownCards?: GeneratedCard[];
       model?: string;
       cardType?: GenerationForm;
       debug?: boolean;
@@ -194,6 +203,8 @@ export interface AiGeneratorOptions {
     signal?: AbortSignal,
     cardType?: GenerationForm,
   ) => Promise<CardVerdict[] | null>;
+  /** Compare new cards with the text they came from: what does not match it. */
+  checkCards?: (batches: CheckBatch[]) => Promise<CardFinding[]>;
   /** Apply a rubric fix, returning the replacement(s). */
   refine: (
     card: GeneratedCard,
@@ -238,6 +249,13 @@ export interface AiGeneratorOptions {
   turnRanker?: (sessionId: string) => Promise<TurnRanker | undefined>;
   /** Embed a notebook's chat exchanges that have no vector yet. */
   indexChat?: (sessionId: string, turns: readonly ChatTurn[]) => Promise<void>;
+  /** Every deck, folder, tag and custom deck; card counts are left out unless asked for. */
+  scopeTree: (options: { counts: boolean }) => Promise<ScopeNode>;
+  /** The scopes picked last, newest first, and how a pick is remembered. */
+  recentScopes: () => readonly string[];
+  rememberScope: (scope: string) => void;
+  /** Opens the card browser on one card of its deck. */
+  showCard: (card: { id: string; deckId: string }) => void;
   /** Opens the session aimed at something already — see UC-44. */
   seed?: AiSessionSeed;
   /** Fronts of the cards a deck note holds, for asking what the pile misses. */

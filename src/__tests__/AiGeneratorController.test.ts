@@ -8,10 +8,10 @@ import { AiGeneratorController } from "@/services/AiGeneratorController";
 import { DEFAULT_SETTINGS, type DecksSettings } from "@/settings";
 import type { AiKeyStore } from "@/services/AiKeyStore";
 
-// OpenAI-style SSE carrying the delimited card format the parser expects.
+// OpenAI-style SSE carrying cards as the markdown the parser reads.
 function sseFor(cards: Array<[string, string]>): string {
   const content = cards
-    .map(([front, back]) => `FRONT: ${front}\nBACK: ${back}\n===END===\n`)
+    .map(([front, back]) => `## ${front}\n\n${back}\n\n`)
     .join("");
   return (
     `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n` +
@@ -153,8 +153,8 @@ describe("AiGeneratorController chunked run", () => {
       {
         prompt: "",
         chunks: [
-          { pages: [1, 2], label: "Intro", load: async () => "first part" },
-          { pages: [3, 4], label: "Variance", load: async () => "second part" },
+          { pages: [1, 2], label: "Intro", load: async () => [{ page: 1, text: "first part" }] },
+          { pages: [3, 4], label: "Variance", load: async () => [{ page: 3, text: "second part" }] },
         ],
         modelOverride: "picked-model",
       },

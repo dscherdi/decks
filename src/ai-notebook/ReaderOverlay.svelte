@@ -53,6 +53,8 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => e.key === "Escape" && onClose()} />
+
 <div class="decks-nb-reader">
   <header class="decks-nb-reader-head">
     <button

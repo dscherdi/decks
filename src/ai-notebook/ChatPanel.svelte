@@ -6,12 +6,19 @@
     I18n,
     fixInstructionFor,
     formatPageList,
+    fromCardsLabel,
     isDefaultChatAnswers,
     sourceTitle,
+    type AiCitedCard,
     type AiTurnAction,
     type ChatItem,
   } from "@decks/core";
-  import type { CardTalk, NotebookController } from "./notebook.svelte";
+  import type {
+    AboutCard,
+    AskOptions,
+    CardTalk,
+    NotebookController,
+  } from "./notebook.svelte";
   import AnswersPanel from "./AnswersPanel.svelte";
   import { icon, markdownAction, plainLine, type RenderMarkdown } from "./ui";
   import { linkCitations } from "./cite-links";
@@ -21,6 +28,7 @@
     renderMarkdown: RenderMarkdown;
     onOpenSet: (id: string) => void;
     onOpenPage: (page: number, anchor: HTMLElement) => void;
+    onOpenCited: (card: AiCitedCard, anchor: HTMLElement) => void;
     onOpenCard: (setId: string, rowId: string) => void;
     heading?: boolean;
   }
@@ -30,22 +38,45 @@
     renderMarkdown,
     onOpenSet,
     onOpenPage,
+    onOpenCited,
     onOpenCard,
     heading = false,
   }: Props = $props();
   const g = I18n.t.modals.aiGenerator;
   const t = g.notebook;
   const md = $derived(markdownAction(renderMarkdown));
-  const answerMd = $derived(
-    markdownAction(renderMarkdown, (el) =>
+  /** Renders an answer and links its page and card citations. */
+  function answerMd(
+    node: HTMLElement,
+    answer: { text: string; cards?: readonly AiCitedCard[] }
+  ) {
+    let cards = answer.cards ?? [];
+    const drawn = markdownAction(renderMarkdown, (el) =>
       linkCitations(
         el,
-        pageLabel,
-        (page) => I18n.format(t.openPageAt, { page }),
-        onOpenPage
+        {
+          label: pageLabel,
+          title: (page) => I18n.format(t.openPageAt, { page }),
+          onOpen: onOpenPage,
+        },
+        {
+          cards,
+          title: (n) => I18n.format(t.cardNamed, { n }),
+          onOpen: onOpenCited,
+        }
       )
-    )
-  );
+    )(node, answer.text);
+    let text = answer.text;
+    return {
+      update(next: { text: string; cards?: readonly AiCitedCard[] }) {
+        if (next.text === text && (next.cards ?? []).length === cards.length)
+          return;
+        text = next.text;
+        cards = next.cards ?? [];
+        drawn.update(text);
+      },
+    };
+  }
 
   let draft = $state("");
   let box = $state<HTMLTextAreaElement | null>(null);
@@ -58,6 +89,10 @@
   );
   const overview = $derived(nb.overview);
   const pdf = $derived(nb.ticked.find((s) => s.kind === "pdf"));
+  const missed = $derived(nb.missed);
+  const deckCards = $derived(
+    nb.ticked.some((s) => (nb.store.deck(s.key)?.cards.length ?? 0) > 0)
+  );
   const canAsk = $derived(Boolean(nb.svc.ask));
   const lastItem = $derived(items[items.length - 1]);
   const itemIds = $derived(new Set(items.map((i) => i.id)));
@@ -147,6 +182,37 @@
     if (changing) void tick().then(() => box?.focus());
   });
 
+  /** The card the question in the message box is about. */
+  let about = $state<AboutCard | null>(null);
+  const aboutPrefix = $derived(
+    about ? `${I18n.format(t.cardNamed, { n: about.n })}:` : ""
+  );
+
+  $effect(() => {
+    const card = nb.aboutCard;
+    if (!card) return;
+    nb.aboutCard = null;
+    about = card;
+    draft = `${I18n.format(t.cardNamed, { n: card.n })}: `;
+    void tick().then(() => {
+      box?.focus();
+      box?.setSelectionRange(draft.length, draft.length);
+    });
+  });
+
+  /** The question as typed, and what it asks once the card's name is taken off its start. */
+  function aboutOptions(question: string): AskOptions | null {
+    if (!about || !question.startsWith(aboutPrefix)) return null;
+    return {
+      cards: [about.id],
+      sent: question.slice(aboutPrefix.length).trim(),
+    };
+  }
+
+  const nothingAsked = $derived(
+    draft.trim().length === 0 || aboutOptions(draft.trim())?.sent === ""
+  );
+
   /** Card changes in the order they were asked, each after the chat entry it followed. */
   const talkAfter = $derived.by(() => {
     const out = new Map<string | null, CardTalk[]>();
@@ -158,17 +224,21 @@
     nb.cardTalk.filter((c) => c.afterId !== null && !itemIds.has(c.afterId))
   );
 
-  async function send(text = draft, whole = false): Promise<void> {
+  async function send(text = draft, options?: AskOptions): Promise<void> {
     const question = text.trim();
-    if (!question) return;
+    if (!question || (text === draft && !options && nothingAsked)) return;
     if (changing) {
       if (text === draft) draft = "";
       await nb.changeCard(question, question);
       return;
     }
     if (nb.asking) return;
-    if (text === draft) draft = "";
-    await nb.ask(question, { noTicked: t.noTicked, failed: g.chat.failed }, whole);
+    const asked = options ?? aboutOptions(question) ?? {};
+    if (text === draft) {
+      draft = "";
+      about = null;
+    }
+    await nb.ask(question, asked);
   }
 
   function quick(kind: "shorter" | "split" | "cloze" | "simpler"): void {
@@ -206,7 +276,7 @@
     if (item.gaps.length === 0) return null;
     return {
       id: "fill_gaps",
-      sourceKey: (pdf ?? nb.ticked[0])?.key ?? null,
+      sourceKey: (pdf ?? nb.studioTicked[0])?.key ?? null,
       ideas: item.gaps.map((gap) => ({ term: gap.term, page: gap.page })),
       pages: [],
     };
@@ -339,17 +409,49 @@
         >
           <div class="decks-nb-ov">{t.overview}</div>
           {#if overview}
-            <div class="decks-nb-answer" use:answerMd={overview.text}></div>
+            <div class="decks-nb-answer" use:answerMd={overview}></div>
           {:else if nb.overviewBusy}
             <p class="decks-nb-meta decks-nb-pulse">{t.overviewLoading}</p>
           {/if}
           <div class="decks-nb-chiprow">
-            <button
-              class="decks-nb-chip"
-              type="button"
-              disabled={nb.asking || !canAsk}
-              onclick={() => void send(t.suggestMiss, true)}>{t.suggestMiss}</button
-            >
+            {#if missed.length > 0}
+              <button
+                class="decks-nb-chip"
+                type="button"
+                disabled={nb.asking || !canAsk}
+                onclick={() =>
+                  void send(I18n.format(t.askMissed, { count: missed.length }), {
+                    cards: missed.map((c) => c.id),
+                  })}
+                >{I18n.format(t.suggestMissed, { count: missed.length })}</button
+              >
+            {/if}
+            {#if deckCards}
+              <button
+                class="decks-nb-chip"
+                type="button"
+                disabled={nb.asking || !canAsk}
+                onclick={() => void send(t.suggestFit, { whole: true })}
+                >{t.suggestFit}</button
+              >
+              <button
+                class="decks-nb-chip"
+                type="button"
+                disabled={nb.asking || !canAsk}
+                onclick={() => void send(t.suggestQuiz, { whole: true })}
+                >{t.suggestQuiz}</button
+              >
+            {/if}
+            {#if nb.studioTicked.length > 0}
+              <button
+                class="decks-nb-chip"
+                type="button"
+                disabled={nb.asking || !canAsk}
+                onclick={() =>
+                  void send(t.suggestMiss, { whole: true, plain: true })}
+                >{t.suggestMiss}</button
+              >
+            {/if}
             {#if explainTerm}
               {@const ask = I18n.format(t.suggestExplain, {
                 term: explainTerm,
@@ -358,7 +460,7 @@
                 class="decks-nb-chip"
                 type="button"
                 disabled={nb.asking || !canAsk}
-                onclick={() => void send(ask)}>{ask}</button
+                onclick={() => void send(ask, {})}>{ask}</button
               >
             {/if}
             {#if pdf}
@@ -386,7 +488,7 @@
         {:else}
           {@const action = gapsAction(item)}
           <div class="decks-nb-a">
-            <div class="decks-nb-answer" use:answerMd={item.text}></div>
+            <div class="decks-nb-answer" use:answerMd={item}></div>
             {#if item.beyond}
               <div class="decks-nb-beyond">
                 <div class="decks-nb-beyond-head">
@@ -394,7 +496,7 @@
                   <span>{t.beyondTitle}</span>
                 </div>
                 <p class="decks-nb-meta decks-nb-beyond-hint">{t.beyondHint}</p>
-                <div class="decks-nb-answer" use:md={item.beyond}></div>
+                <div class="decks-nb-answer" use:answerMd={{ text: item.beyond, cards: item.cards }}></div>
                 {#if item.beyondRowId}
                   <span class="decks-nb-tag decks-nb-tag-good">{t.cardMade}</span>
                 {:else}
@@ -417,7 +519,7 @@
                   <span use:icon={"circle-help"}></span>
                   <span>{t.yourTurn}</span>
                 </div>
-                <div class="decks-nb-answer" use:md={item.check}></div>
+                <div class="decks-nb-answer" use:answerMd={{ text: item.check, cards: item.cards }}></div>
               </div>
             {/if}
             {#if item.gaps.length > 0}
@@ -471,6 +573,9 @@
                   {/each}
                 </span>
               {/if}
+              {#if item.cards?.length}
+                <span class="decks-nb-meta">{fromCardsLabel(item.cards)}</span>
+              {/if}
             </div>
             {#if item.read}
               <p class="decks-nb-meta decks-nb-read">{readLabel(item.read)}</p>
@@ -512,7 +617,16 @@
         <p class="decks-nb-meta decks-nb-pulse">{g.chat.asking}</p>
       {/if}
       {#if nb.chatError}
-        <div class="decks-nb-error">{nb.chatError}</div>
+        <div class="decks-nb-error">
+          {nb.chatError}
+          {#if nb.chatNoCredits && nb.credits}
+            <button
+              class="decks-nb-btn decks-nb-btn-small decks-nb-chat-buy"
+              type="button"
+              onclick={() => nb.credits?.buy()}>{I18n.t.credits.buy}</button
+            >
+          {/if}
+        </div>
       {/if}
     </div>
   </div>
@@ -602,7 +716,7 @@
         aria-label={g.chat.ask}
         disabled={changing
           ? draft.trim().length === 0
-          : !canAsk || nb.asking || draft.trim().length === 0}
+          : !canAsk || nb.asking || nothingAsked}
       >
         <span use:icon={"arrow-up"}></span>
       </button>
@@ -1104,5 +1218,9 @@
 
   .decks-nb-prompt textarea:focus {
     box-shadow: none;
+  }
+
+  .decks-nb-chat-buy {
+    margin-top: 8px;
   }
 </style>

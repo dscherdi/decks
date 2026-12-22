@@ -12,10 +12,11 @@
 
   interface Props {
     nb: NotebookController;
+    onDeck: () => void;
     onClose: () => void;
   }
 
-  const { nb, onClose }: Props = $props();
+  const { nb, onDeck, onClose }: Props = $props();
   const g = I18n.t.modals.aiGenerator;
   const t = g.notebook;
 
@@ -88,6 +89,8 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => e.key === "Escape" && onClose()} />
+
 <div
   class="decks-nb-scrim"
   role="presentation"
@@ -152,6 +155,19 @@
             >{photoFiles.length > 0
               ? I18n.format(t.photoCount, { count: photoFiles.length })
               : t.kindPdfComputer}</span
+          ></span
+        >
+      </button>
+      <button
+        class="decks-nb-kind decks-nb-kind-wide"
+        type="button"
+        disabled={busy}
+        onclick={onDeck}
+      >
+        <span class="decks-nb-plate"><span use:icon={"layers"}></span></span>
+        <span
+          ><span class="decks-nb-kind-name">{t.kindDeck}</span><span
+            class="decks-nb-meta">{t.kindDeckSub}</span
           ></span
         >
       </button>
@@ -255,6 +271,14 @@
     cursor: pointer;
   }
 
+  .decks-nb-kind-wide {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+  }
+
   .decks-nb-kind-name {
     display: block;
     font-weight: 600;
@@ -275,6 +299,7 @@
   .decks-nb-note {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 10px;
     padding: 8px 6px;
     height: auto;

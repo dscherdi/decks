@@ -8,6 +8,7 @@ import {
   textSourceKey,
   type AiNotebookSource,
   type ChunkUnit,
+  type DeckSource,
   type OcrRunner,
   type PdfParseMode,
   type ReadingUnit,
@@ -49,6 +50,8 @@ const EMPTY: LoadedSource = {
 
 export interface SourceStoreDeps {
   app: App;
+  /** A scope's cards as they are now, or null once it is gone. */
+  readDeck: (scope: string) => Promise<DeckSource | null>;
   /** A copy of a PDF from outside the vault, by hash. */
   keepSourcePdf?: (hash: string, bytes: ArrayBuffer) => Promise<void>;
   readSourcePdf?: (hash: string) => Promise<ArrayBuffer | null>;
@@ -90,12 +93,32 @@ async function photoAsJpeg(file: File): Promise<ArrayBuffer> {
 /** The sources of the open notebook as this vault has them; parsed PDFs and photo bytes stay outside the reactive state. */
 export class SourceStore {
   loaded = $state<Record<string, LoadedSource>>({});
+  /** Decks by source key. Raw: a deck is replaced whole and may hold thousands of cards. */
+  private decks = $state.raw<Record<string, DeckSource>>({});
   private docs = new Map<string, PdfDoc>();
   private images = new Map<string, RefactorImage[]>();
   /** Page texts read for chat, by source, reading mode and the pages in use. */
   private pageTexts = new Map<string, Array<{ page: number; text: string }>>();
 
   constructor(private readonly deps: SourceStoreDeps) {}
+
+  /** A deck source's cards as last read. */
+  deck(key: string): DeckSource | null {
+    return this.decks[key] ?? null;
+  }
+
+  /** Read a deck's cards again; null when its scope no longer exists. */
+  async loadDeck(key: string): Promise<DeckSource | null> {
+    const deck = await this.deps.readDeck(key);
+    if (deck) this.decks = { ...this.decks, [key]: deck };
+    else this.dropDeck(key);
+    this.set(key, { status: deck ? "ready" : "missing" });
+    return deck;
+  }
+
+  private dropDeck(key: string): void {
+    if (this.decks[key]) this.decks = Object.fromEntries(Object.entries(this.decks).filter(([k]) => k !== key));
+  }
 
   get(key: string): LoadedSource {
     return this.loaded[key] ?? EMPTY;
@@ -214,6 +237,8 @@ export class SourceStore {
           status: found.length > 0 ? "ready" : "missing",
           images: found.length,
         });
+      } else if (source.kind === "deck") {
+        await this.loadDeck(source.key);
       } else {
         const file = app.vault.getAbstractFileByPath(source.ref);
         if (!(file instanceof TFile)) {
@@ -257,6 +282,7 @@ export class SourceStore {
   forget(key: string): void {
     this.docs.delete(key);
     this.images.delete(key);
+    this.dropDeck(key);
     const next = { ...this.loaded };
     delete next[key];
     this.loaded = next;
@@ -265,6 +291,7 @@ export class SourceStore {
   release(): void {
     this.docs.clear();
     this.images.clear();
+    this.decks = {};
     this.loaded = {};
   }
 

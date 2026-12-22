@@ -109,6 +109,8 @@
   export let noteAi:
     | (() => ((path: string, action: "cards" | "gaps" | "ask") => void) | null)
     | undefined = undefined;
+  /** Asks about the cards of a scope; read when a menu opens, like the note's actions. */
+  export let deckAi: (() => ((scope: string) => void) | null) | undefined = undefined;
 
   // Exam entry points: shown only where exam questions are enabled, per row via
   // item.profile for file decks and groups, via the vault-level flag for custom decks.
@@ -894,6 +896,7 @@
     dropdown.appendChild(browseOption);
     dropdown.appendChild(buildDropdownOption(t.cardBrowser.showInBrowser, () => onShowCards(group.deckIds)));
     dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`tag:${group.tag}`)));
+    appendAskOption(dropdown, `tag:${group.tag}`);
     if (onStudyWithOptions && !groupExamEnabled) {
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.(group)));
     }
@@ -1068,6 +1071,8 @@
       dropdown.appendChild(buildDropdownOption(nb.entryMakeCards, () => openNoteAi(path, "cards")));
       dropdown.appendChild(buildDropdownOption(nb.entryFillGaps, () => openNoteAi(path, "gaps")));
       dropdown.appendChild(buildDropdownOption(nb.entryAsk, () => openNoteAi(path, "ask")));
+    } else {
+      appendAskOption(dropdown, `deck:${deck.id}`);
     }
     if (!fromDirectory) dropdown.appendChild(exportOption);
     dropdown.appendChild(configOption);
@@ -1243,6 +1248,7 @@
     dropdown.appendChild(browseOption);
     dropdown.appendChild(buildDropdownOption(t.cardBrowser.showInBrowser, () => onShowCustomDeckCards(customDeck)));
     dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`custom:${customDeck.id}`)));
+    appendAskOption(dropdown, `custom:${customDeck.id}`);
     if (onCramCustomDeck) dropdown.appendChild(cramOption);
     dropdown.appendChild(editOption);
     dropdown.appendChild(exportOption);
@@ -1512,6 +1518,12 @@
     return option;
   }
 
+  /** "Ask about these cards", for whatever has no note of its own to ask about. */
+  function appendAskOption(dropdown: HTMLElement, scope: string): void {
+    const ask = deckAi?.();
+    if (ask) dropdown.appendChild(buildDropdownOption(t.modals.aiGenerator.notebook.entryAskCards, () => ask(scope)));
+  }
+
   // Options menu for a folder / tag-folder node: subtree actions over a real
   // (backed tag) or synthetic (folder) deck group.
   function handleFolderConfigClick(node: TreeNode, event: Event) {
@@ -1537,6 +1549,7 @@
     const statsScope = scopeOfTreeNode(node);
     if (statsScope) {
       dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(statsScope)));
+      if (node.kind !== "section") appendAskOption(dropdown, statsScope);
     }
     if (onStudyWithOptions && !onlyExamDecks(node.deckIds)) {
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.(group)));
