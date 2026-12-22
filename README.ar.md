@@ -73,7 +73,7 @@
 - **[رزم الأقسام](https://decksmd.app/docs/organizing/section-decks/)**: أضف العلامة إلى عنوان واحد بدلًا من الملاحظة كلها، فيصبح ذلك القسم وحده بطاقات.
 - **[الامتحانات](https://decksmd.app/docs/exams/overview/)**: امتحانات تدريبية من الملاحظات نفسها، بأسئلة الاختيار من متعدد والإجابات المكتوبة وملء الفراغات، مع حد زمني ودرجة نجاح اختياريين.
 - **[جدولة FSRS-7](https://decksmd.app/docs/reviewing/scheduling/)**، مع [مُحسِّن](https://decksmd.app/docs/reviewing/optimizer/) يتدرّب على مراجعاتك أنت، على جهازك.
-- **[الملفات الشخصية](https://decksmd.app/docs/organizing/profiles/)** و**[الرزم المخصصة](https://decksmd.app/docs/organizing/custom-decks/)**: إعدادات لكل علامة، ورزم مبنية من عوامل تصفية عبر خزنتك.
+- **[ملفات التعريف](https://decksmd.app/docs/organizing/profiles/)** و**[الرزم المخصصة](https://decksmd.app/docs/organizing/custom-decks/)**: إعدادات لكل علامة، ورزم مبنية من عوامل تصفية عبر خزنتك.
 - **[القوالب](https://decksmd.app/docs/cards/templates/)**: تصميم بطاقة واحد لكل صف في الجدول.
 - **[الإحصائيات](https://decksmd.app/docs/organizing/statistics/)**: خريطة حرارية، ونسبة الاحتفاظ، والتوقعات، ومحاكاة الدراسة، والمزيد.
 - **[المزامنة](https://decksmd.app/docs/sync/)**: راجع على عدة أجهزة عبر iCloud أو Obsidian Sync أو Dropbox أو Syncthing، ويندمج السجل.

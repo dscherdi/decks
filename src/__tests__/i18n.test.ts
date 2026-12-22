@@ -38,8 +38,10 @@ describe("I18n", () => {
       expect(I18n.code).toBe("fr");
     });
 
-    it("strips region codes (zh-TW → zh)", () => {
+    it("tells Traditional Chinese from Simplified", () => {
       I18n.init(settingsWith("auto"), "zh-TW");
+      expect(I18n.code).toBe("zh-TW");
+      I18n.init(settingsWith("auto"), "zh");
       expect(I18n.code).toBe("zh");
     });
 
