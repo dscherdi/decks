@@ -7,16 +7,19 @@
     onNavigate: (tab: DashboardTab) => void;
     onOpenFullWidth: () => void;
     onFilter: (text: string) => void;
+    /** The Cards tab's search. */
+    onSearchCards: (text: string) => void;
     onRefresh: () => Promise<void>;
     onMenu: (event: MouseEvent) => void;
   }
 
-  const { onNavigate, onOpenFullWidth, onFilter, onRefresh, onMenu }: Props = $props();
+  const { onNavigate, onOpenFullWidth, onFilter, onSearchCards, onRefresh, onMenu }: Props = $props();
 
   const t = I18n.t;
   let current = $state<DashboardTab | null>("decks");
   let inSidebar = $state(false);
   let filter = $state("");
+  let cardSearch = $state("");
   let syncing = $state(false);
   let refreshing = $state(false);
 
@@ -47,10 +50,20 @@
     onFilter(text);
   }
 
-  function onFilterKey(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || !filter) return;
+  /** The card browser opens afresh, with nothing searched. */
+  export function clearCardSearch(): void {
+    cardSearch = "";
+  }
+
+  function setCardSearch(text: string): void {
+    cardSearch = text;
+    onSearchCards(text);
+  }
+
+  function onFilterKey(event: KeyboardEvent, text: string, set: (text: string) => void): void {
+    if (event.key !== "Escape" || !text) return;
     event.preventDefault();
-    setFilter("");
+    set("");
   }
 
   function icon(el: HTMLElement, name: string): void {
@@ -66,6 +79,26 @@
     }
   }
 </script>
+
+{#snippet search(placeholder: string, clearLabel: string, text: string, set: (text: string) => void)}
+  <label class="decks-dash-filter">
+    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+    <input
+      type="text"
+      class="decks-dash-filter-input"
+      placeholder={placeholder}
+      aria-label={placeholder}
+      value={text}
+      oninput={(event) => set(event.currentTarget.value)}
+      onkeydown={(event) => onFilterKey(event, text, set)}
+    />
+    {#if text}
+      <button type="button" class="clickable-icon decks-dash-filter-clear" aria-label={clearLabel} onclick={() => set("")}>
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+      </button>
+    {/if}
+  </label>
+{/snippet}
 
 <div class="decks-dash-header" class:decks-dash-header-sidebar={inSidebar}>
   {#if inSidebar}
@@ -88,25 +121,12 @@
       {/each}
     </nav>
   {/if}
+  {#if current === "cards"}
+    <div class="decks-dash-tools">{@render search(t.cardBrowser.search, t.manager.clearSearch, cardSearch, setCardSearch)}</div>
+  {/if}
   {#if current === "decks"}
     <div class="decks-dash-tools">
-      <label class="decks-dash-filter">
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-        <input
-          type="text"
-          class="decks-dash-filter-input"
-          placeholder={t.deckList.filterPlaceholder}
-          aria-label={t.deckList.filterPlaceholder}
-          value={filter}
-          oninput={(event) => setFilter(event.currentTarget.value)}
-          onkeydown={onFilterKey}
-        />
-        {#if filter}
-          <button type="button" class="clickable-icon decks-dash-filter-clear" aria-label={t.deckList.clearFilter} onclick={() => setFilter("")}>
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
-          </button>
-        {/if}
-      </label>
+      {@render search(t.deckList.filterPlaceholder, t.deckList.clearFilter, filter, setFilter)}
       <button
         type="button"
         class="clickable-icon decks-dash-tool"

@@ -12,6 +12,9 @@ import {
   CURRENT_SCHEMA_VERSION,
   ensureDirectoryTables,
   ensureAddedColumns,
+  mergeCardTags,
+  mergeDeckArchives,
+  restoreLostProfileSwitches,
   ensureKeptReviewSums,
   FlashcardSynchronizer,
   foldDeckSpellings,
@@ -577,6 +580,28 @@ export class MainDatabaseService extends BaseDatabaseService {
               WHERE id IN (SELECT flashcard_id FROM card_state_overlays)
             `);
 
+            try {
+              this.db.exec(`
+                INSERT INTO deck_archives (deck_id, archived_at, modified)
+                SELECT r.deck_id, r.archived_at, r.modified FROM remote.deck_archives r WHERE true
+                ON CONFLICT(deck_id) DO UPDATE SET archived_at = excluded.archived_at, modified = excluded.modified
+                WHERE excluded.modified > deck_archives.modified
+              `);
+            } catch {
+              this.debugLog("Remote DB has no deck_archives table, skipping");
+            }
+
+            try {
+              this.db.exec(`
+                INSERT INTO card_tags (flashcard_id, tag, present, modified)
+                SELECT r.flashcard_id, r.tag, r.present, r.modified FROM remote.card_tags r WHERE true
+                ON CONFLICT(flashcard_id, tag) DO UPDATE SET present = excluded.present, modified = excluded.modified
+                WHERE excluded.modified > card_tags.modified
+              `);
+            } catch {
+              this.debugLog("Remote DB has no card_tags table, skipping");
+            }
+
             // Merge Profiles by effective timestamp COALESCE(deleted_at, modified)
             // so a soft-delete on one device propagates to the other.
             try {
@@ -609,6 +634,21 @@ export class MainDatabaseService extends BaseDatabaseService {
                 `);
               } catch {
                 this.debugLog("Remote DB has no deckprofiles table, skipping");
+              }
+            }
+
+            // The same rule as restoreLostProfileSwitches, against the attached copy.
+            for (const column of ["group_daily_limits", "bury_related_cards"]) {
+              try {
+                this.db.exec(`
+                  UPDATE deckprofiles SET ${column} = 1
+                  WHERE ${column} = 0 AND deleted_at IS NULL AND id NOT LIKE 'profile_dir_%' AND EXISTS (
+                    SELECT 1 FROM remote.deckprofiles r
+                    WHERE r.id = deckprofiles.id AND r.modified = deckprofiles.modified
+                      AND r.deleted_at IS NULL AND r.${column} = 1)
+                `);
+              } catch {
+                this.debugLog(`Remote DB has no ${column} column, skipping`);
               }
             }
 
@@ -932,6 +972,9 @@ export class MainDatabaseService extends BaseDatabaseService {
               WHERE id IN (SELECT flashcard_id FROM card_state_overlays)
             `);
 
+            mergeDeckArchives(this.db, remoteDb);
+            mergeCardTags(this.db, remoteDb);
+
             // Merge profiles by effective timestamp COALESCE(deleted_at, modified).
             try {
               const remoteProfiles = remoteDb.exec("SELECT * FROM deckprofiles");
@@ -968,6 +1011,8 @@ export class MainDatabaseService extends BaseDatabaseService {
             } catch {
               this.debugLog("Remote DB has no deckprofiles table, skipping");
             }
+
+            restoreLostProfileSwitches(this.db, remoteDb);
 
             // Merge profile tag mappings (INSERT OR IGNORE)
             try {

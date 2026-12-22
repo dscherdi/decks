@@ -3678,3 +3678,219 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
 .decks-so-off .decks-so-step {
   opacity: 0.5;
 }
+
+/* Card browser: tags kept with the cards are filled, a note's own are outlined. */
+.decks-ctag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 8px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.decks-ctag-own {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+  color: var(--text-accent);
+}
+
+.decks-ctag-own button,
+button.decks-ctag-add {
+  height: auto;
+  box-shadow: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.decks-ctag.decks-ctag-own button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  --icon-size: 12px;
+}
+
+button.decks-ctag-add {
+  border: 1px dashed var(--background-modifier-border-hover);
+  padding: 1px 8px;
+}
+
+.decks-fm-due-late {
+  color: var(--text-error);
+}
+
+.decks-fm-due-today {
+  color: var(--text-success);
+}
+
+/* Filter chips and the lists that open from them. */
+.decks-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 260px;
+  height: var(--input-height);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-small);
+}
+
+.decks-chip-on {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+  color: var(--text-accent);
+  font-weight: var(--font-medium);
+}
+
+.decks-chip .decks-chip-text {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-2-2);
+  height: 100%;
+  padding: 0 var(--size-4-3);
+  overflow: hidden;
+  white-space: nowrap;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+}
+
+.decks-chip-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.decks-chip .decks-chip-x {
+  flex: none;
+  height: 100%;
+  padding: 0 var(--size-4-2) 0 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  --icon-size: 13px;
+}
+
+.decks-chip-icon {
+  display: inline-flex;
+  --icon-size: 14px;
+}
+
+.decks-pop-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.decks-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  width: 280px;
+  padding: var(--size-4-2);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-l);
+  color: var(--text-normal);
+  font-weight: var(--font-normal);
+}
+
+.decks-pop-anchor-end .decks-pop {
+  inset-inline: auto 0;
+}
+
+.decks-pop-wide {
+  display: block;
+  width: min(640px, 80vw);
+  max-height: 65vh;
+  overflow-y: auto;
+  padding: var(--size-4-3);
+}
+
+.decks-pop input.decks-pop-search {
+  width: 100%;
+}
+
+.decks-pop-list {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.decks-pop-group {
+  padding: var(--size-4-2) var(--size-4-2) var(--size-2-1);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+}
+
+.decks-pop .decks-pop-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  width: 100%;
+  padding: var(--size-2-3) var(--size-4-2);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.decks-pop .decks-pop-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.decks-pop .decks-pop-row input {
+  flex: none;
+  margin: 0;
+}
+
+.decks-pop .decks-pop-create {
+  justify-content: flex-start;
+  background: none;
+  box-shadow: none;
+  color: var(--text-accent);
+}
+
+.decks-pop .decks-pop-locked {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.decks-pop-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.decks-pop-note {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.decks-pop-hint {
+  margin: 0;
+  padding: 0 var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.decks-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* In the editor the tag list opens under the whole row, so a narrow pane never cuts it off. */
+.decks-edit-tag-add.decks-pop-anchor {
+  position: static;
+}

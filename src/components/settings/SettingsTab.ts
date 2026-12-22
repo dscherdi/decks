@@ -42,7 +42,9 @@ import {
   SUPPORTED_LANGUAGES,
   parseIgnoredTags,
   INLINE_DELIMITER_CHARS,
+  DEFAULT_REVERSE_TAG,
   inlineDelimitersFrom,
+  isValidReverseTag,
   validateInlineDelimiters,
   type InlineDelimiterReason,
   type InlineDelimiters,
@@ -1097,7 +1099,41 @@ export class DecksSettingTab extends PluginSettingTab {
           });
       });
 
+    this.addReverseTagSetting(containerEl);
     this.addInlineDelimiterSettings(containerEl);
+  }
+
+  // Applied when the field is left, not while typing: each change reads the tagged notes again.
+  private addReverseTagSetting(containerEl: HTMLElement): void {
+    const t = I18n.t.reverseTag;
+    const { parsing } = this.settings;
+    const setting = new Setting(containerEl).setName(t.name);
+    setCodeText(setting.descEl, t.desc, { example: `## Vocabulary ${parsing.reverseTag || DEFAULT_REVERSE_TAG}` });
+    const error = containerEl.createDiv({ cls: "decks-inline-delimiter-error", attr: { role: "alert" }, text: t.invalid });
+    error.hide();
+    setting.addText((text) => {
+      const typed = (): string => {
+        const bare = text.getValue().trim().replace(/^#+/, "");
+        return bare === "" ? "" : `#${bare}`;
+      };
+      const usable = (): boolean => typed() === "" || isValidReverseTag(typed(), parsing.deckTag);
+      text.setPlaceholder(DEFAULT_REVERSE_TAG).setValue(parsing.reverseTag).onChange(() => {
+        text.inputEl.toggleClass("decks-is-invalid", !usable());
+        error.toggle(!usable());
+      });
+      text.inputEl.setAttr("spellcheck", "false");
+      const apply = async (): Promise<void> => {
+        const before = parsing.reverseTag;
+        const after = typed();
+        if (!usable() || after === before) return;
+        parsing.reverseTag = after;
+        text.setValue(after);
+        await this.saveSettings();
+        const result = await this.plugin.rereadReverseTagDecks(before, after);
+        if (result.added + result.removed > 0) new Notice(I18n.format(t.rereadNotice, result));
+      };
+      text.inputEl.addEventListener("change", () => void apply().catch(console.error));
+    });
   }
 
   // Nothing changes while typing: only "Change delimiter" applies a new pair, after counts.

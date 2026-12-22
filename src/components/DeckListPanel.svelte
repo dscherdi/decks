@@ -121,6 +121,9 @@
 
   export let onRefresh: () => Promise<void>;
   export let openStatisticsModal: (scope?: string) => void;
+  /** Opens the card browser on these decks' cards, or on a custom deck's. */
+  export let onShowCards: (deckIds: readonly string[]) => void;
+  export let onShowCustomDeckCards: (customDeck: CustomDeckGroup) => void;
   export let openDeckConfigModal: (deck: DeckWithProfile) => void;
   export let onExportAnki: (deck: Deck, deckIds: string[] | undefined, scope: { kind: string; id: string }) => void = () => {};
   export let customDeckService: CustomDeckService;
@@ -183,6 +186,9 @@
     () => {};
 
   const EVERYTHING_TAG = "sec:all";
+  const ARCHIVE_NOTICE_MS = 8000;
+  /** The archived section, folded away until asked for; a search opens it. */
+  let archivedOpen = false;
 
   // In the wide dashboard a click selects a row for the detail pane; a double click studies it.
   export let selectable = false;
@@ -263,7 +269,7 @@
   }
 
   function everythingGroup(name: string): DeckGroup | null {
-    const deckIds = allDecks.filter((deck) => deck.profile.examEnabled !== true).map((deck) => deck.id);
+    const deckIds = allDecks.filter((deck) => deck.profile.examEnabled !== true && !deck.archivedAt).map((deck) => deck.id);
     if (deckIds.length === 0) return null;
     const everything: TreeNode = {
       id: EVERYTHING_TAG,
@@ -540,6 +546,7 @@
   // user can fold branches into searchCollapsed; otherwise use the persisted set.
   $: activeCollapsed = filtering ? searchCollapsed : collapsedIds;
   $: sortedFilteredTree = sortDeckTree(filterDeckTree(tree, filterText, countDecks), deckListSort);
+  $: archivedNodes = sortedFilteredTree.archived.children;
   $: flattenedRows = flattenDeckTree(sortedFilteredTree, activeCollapsed);
   // Count matches from a fully-expanded flatten so folding all results during a
   // search doesn't falsely trigger the "no matches" empty state.
@@ -629,7 +636,7 @@
   function sectionMeta(node: TreeNode): string {
     const count =
       node.section === "files"
-        ? allDecks.filter((deck) => !isDirectoryDeckPath(deck.filepath)).length
+        ? allDecks.filter((deck) => !deck.archivedAt && !isDirectoryDeckPath(deck.filepath)).length
         : node.section === "tags"
           ? deckGroups.length
           : node.section === "custom"
@@ -885,6 +892,7 @@
     dropdown.appendChild(pinOption);
     if (groupExamEnabled && onExamDeckGroup) dropdown.appendChild(examOption);
     dropdown.appendChild(browseOption);
+    dropdown.appendChild(buildDropdownOption(t.cardBrowser.showInBrowser, () => onShowCards(group.deckIds)));
     dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`tag:${group.tag}`)));
     if (onStudyWithOptions && !groupExamEnabled) {
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.(group)));
@@ -1044,6 +1052,7 @@
     dropdown.appendChild(pinOption);
     if (deckExamEnabled && onExamDeck) dropdown.appendChild(examOption);
     dropdown.appendChild(browseOption);
+    dropdown.appendChild(buildDropdownOption(t.cardBrowser.showInBrowser, () => onShowCards([deck.id])));
     dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`deck:${deck.id}`)));
     if (onStudyWithOptions && !deckExamEnabled) {
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.({ ...deck, type: "file" })));
@@ -1062,6 +1071,7 @@
     }
     if (!fromDirectory) dropdown.appendChild(exportOption);
     dropdown.appendChild(configOption);
+    dropdown.appendChild(buildDropdownOption(t.archive.archiveDeck, () => void setArchived(deck, true)));
     dropdown.appendChild(resetOption);
     // A deck of a larger package is removed with its package, from the package's folder.
     if (fromDirectory && directoryDeckKeyFromPath(deck.filepath) === "") {
@@ -1231,6 +1241,7 @@
     dropdown.appendChild(pinOption);
     if (examCapable && onExamCustomDeck) dropdown.appendChild(examOption);
     dropdown.appendChild(browseOption);
+    dropdown.appendChild(buildDropdownOption(t.cardBrowser.showInBrowser, () => onShowCustomDeckCards(customDeck)));
     dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(`custom:${customDeck.id}`)));
     if (onCramCustomDeck) dropdown.appendChild(cramOption);
     dropdown.appendChild(editOption);
@@ -1434,6 +1445,57 @@
     }, 0);
   }
 
+  /** Archives a deck or brings it back, with a notice that can undo it. */
+  async function setArchived(deck: DeckWithProfile, archived: boolean, undoing = false): Promise<void> {
+    try {
+      await db.setDeckArchived(deck.id, archived);
+      await db.save();
+      if (!undoing) noticeArchived(deck, archived);
+      await onRefresh();
+    } catch (error) {
+      console.error("Could not change the archive:", error);
+      new Notice(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  function noticeArchived(deck: DeckWithProfile, archived: boolean): void {
+    const text = I18n.format(archived ? t.archive.archivedToast : t.archive.unarchivedToast, { name: deck.name });
+    const content = activeDocument.createDocumentFragment();
+    content.createSpan({ text });
+    const undo = content.createEl("button", { cls: "decks-notice-undo", text: t.archive.undo });
+    undo.addEventListener("click", () => {
+      notice.hide();
+      void setArchived(deck, !archived, true);
+    });
+    const notice = new Notice(content, ARCHIVE_NOTICE_MS);
+  }
+
+  function openArchivedMenu(node: TreeNode, event: Event): void {
+    event.stopPropagation();
+    const deck = node.fileDeck;
+    if (!deck) return;
+    const reopened = activeDropdown && activeDropdownDeckId === node.id;
+    closeActiveDropdown();
+    if (reopened) return;
+    const dropdown = activeDocument.createElement("div");
+    dropdown.className = "decks-deck-config-dropdown";
+    dropdown.appendChild(buildDropdownOption(t.archive.unarchiveDeck, () => void setArchived(deck, false)));
+    dropdown.appendChild(buildDropdownOption(t.deckList.browse, () => onBrowseDeck(deck)));
+    dropdown.appendChild(buildDropdownOption(t.cardBrowser.showInBrowser, () => onShowCards([deck.id])));
+    dropdown.appendChild(buildDropdownOption(t.archive.openStatistics, () => openStatisticsModal(`deck:${deck.id}`)));
+    positionAndActivateDropdown(dropdown, event.target as HTMLElement, node.id);
+  }
+
+  function archivedOn(node: TreeNode): string {
+    const at = node.fileDeck?.archivedAt;
+    if (!at) return "";
+    const date = new Date(at);
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+    return I18n.format(t.archive.archivedOn, {
+      date: date.toLocaleDateString(I18n.code, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }),
+    });
+  }
+
   /** True when every deck listed is an exam deck, which has nothing to cram. */
   function onlyExamDecks(deckIds: readonly string[]): boolean {
     return deckIds.length > 0 && deckIds.every((id) => examDeckIds.has(id));
@@ -1471,6 +1533,7 @@
     dropdown.appendChild(
       buildDropdownOption(t.deckList.browseAllCards, () => onBrowseDeckGroup(group)),
     );
+    dropdown.appendChild(buildDropdownOption(t.cardBrowser.showInBrowser, () => onShowCards(node.deckIds)));
     const statsScope = scopeOfTreeNode(node);
     if (statsScope) {
       dropdown.appendChild(buildDropdownOption(t.deckList.statistics, () => openStatisticsModal(statsScope)));
@@ -1627,7 +1690,7 @@
           {I18n.format(t.deckList.tagYourNotes, { tag: deckTag })}
         </p>
       </div>
-    {:else if filtering && matchingLeafCount === 0}
+    {:else if filtering && matchingLeafCount === 0 && archivedNodes.length === 0}
       <div class="decks-empty-state">
         <p>{t.deckList.emptyNoFilterMatch}</p>
         <p class="decks-help-text">{t.deckList.emptyFilterHint}</p>
@@ -1766,6 +1829,43 @@
             {/if}
           </div>
         {/each}
+      </div>
+    {/if}
+    {#if archivedNodes.length > 0}
+      <div class="decks-archived">
+        <button
+          type="button"
+          class="decks-archived-head"
+          aria-expanded={archivedOpen || filtering}
+          on:click={() => (archivedOpen = !archivedOpen)}
+        >
+          <span class="decks-archived-chevron" class:decks-archived-chevron-open={archivedOpen || filtering}>
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </span>
+          <span class="decks-tree-folder-icon" use:pinIconAction={"archive"}></span>
+          <span>{t.archive.section}</span>
+          <span class="decks-archived-count">{archivedNodes.length}</span>
+        </button>
+        {#if archivedOpen || filtering}
+          <div class="decks-archived-rows">
+            {#each archivedNodes as node (node.id)}
+              <div class="decks-archived-row">
+                <span class="decks-tree-folder-icon" use:pinIconAction={rowIcon(node)}></span>
+                <span class="decks-deck-name-text">{node.name}</span>
+                <span class="decks-row-meta decks-archived-date">{archivedOn(node)}</span>
+                <button
+                  type="button"
+                  class="clickable-icon decks-row-action"
+                  on:click={(e) => openArchivedMenu(node, e)}
+                  title={t.deckList.optionsDeck}
+                  aria-label={I18n.format(t.deckList.optionsForItem, { name: node.name })}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg>
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
       </div>
     {/if}
 
@@ -2030,6 +2130,78 @@
 
   .decks-deck-row:hover .decks-row-action {
     opacity: 1;
+  }
+
+  /* ── Archived section ── */
+  .decks-archived {
+    padding: var(--size-4-3) var(--size-4-3) 0;
+  }
+
+  .decks-archived-head {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--size-2-3);
+    width: 100%;
+    height: auto;
+    min-height: 30px;
+    padding: 0 var(--size-4-1);
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text-faint);
+    font-size: var(--font-ui-smaller);
+    font-weight: var(--font-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  .decks-archived-head:hover {
+    background: none;
+    color: var(--text-muted);
+  }
+
+  .decks-archived-count {
+    font-weight: var(--font-normal);
+  }
+
+  .decks-archived-chevron {
+    display: inline-flex;
+    color: var(--text-muted);
+    transition: transform 0.12s ease;
+  }
+
+  .decks-archived-chevron-open {
+    transform: rotate(90deg);
+  }
+
+  .decks-archived-rows {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-l);
+    background: var(--background-secondary);
+  }
+
+  .decks-archived-row {
+    display: flex;
+    align-items: center;
+    gap: var(--size-2-3);
+    min-height: 34px;
+    padding: 0 var(--size-4-1) 0 var(--size-4-3);
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+  }
+
+  .decks-archived-row:hover .decks-row-action {
+    opacity: 1;
+  }
+
+  .decks-archived-date {
+    margin-inline-start: auto;
+  }
+
+  :global(.decks-notice-undo) {
+    margin-inline-start: var(--size-4-2);
   }
 
   /* ── Empty state ── */

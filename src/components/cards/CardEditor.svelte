@@ -1,65 +1,67 @@
 <script lang="ts">
-  import { tick } from "svelte";
-  import { setIcon, Setting } from "obsidian";
-  import { setCodeText } from "../utils/rich-text";
+  import { onDestroy, tick } from "svelte";
+  import { Component, MarkdownRenderer, setIcon, Setting } from "obsidian";
+  import { setCodeText } from "../../utils/rich-text";
   import type { App } from "obsidian";
-  import type { Flashcard } from "../database/types";
-  import type { FlashcardEdits, EditResult } from "../services/FlashcardWriter";
-  import { I18n, type AiProviderId, type RefactorDebugInfo, type RefactorFieldSet, type RefactorImage, type RefactorResult } from "@decks/core";
-  import FieldStack from "./FieldStack.svelte";
-  import AiPromptComposer from "./AiPromptComposer.svelte";
-  import { buildModelOptions } from "../utils/ai-model-options";
+  import type { Flashcard } from "../../database/types";
+  import type { FlashcardEdits, EditResult } from "../../services/FlashcardWriter";
+  import { I18n, type CardTagChange, type RefactorDebugInfo, type RefactorFieldSet } from "@decks/core";
+  import { applyMarkdownFormat, insertImage, insertText, type MarkdownFormat, type TextEdit } from "../../utils/markdown-format";
+  import CardTagPicker from "./CardTagPicker.svelte";
+  import type { CardEditorSetup } from "./card-editor-types";
+  import FieldStack from "../FieldStack.svelte";
+  import AiPromptComposer from "../AiPromptComposer.svelte";
+  import { buildModelOptions } from "../../utils/ai-model-options";
   import {
     type ContextItem,
     buildComposerRequest,
     savePastedImage,
     IMAGE_EXTENSIONS,
-  } from "../utils/attachments";
-  import { FilePickerModal } from "../utils/file-picker";
-  import { isReverseCard, reverseFieldDefs } from "../utils/reverse-card";
+  } from "../../utils/attachments";
+  import { FilePickerModal } from "../../utils/file-picker";
+  import { isReverseCard, reverseFieldDefs } from "../../utils/reverse-card";
   import { buildInlineLine, validateInlineEdit, type InlineCardEdit } from "@decks/core";
-  import { inlineRefusalSegments, type InlineEditSource } from "../utils/inline-edit";
+  import { inlineRefusalSegments, type InlineEditSource } from "../../utils/inline-edit";
 
   export let card: Flashcard;
   export let app: App;
-  export let onSave: (edits: FlashcardEdits) => Promise<EditResult>;
+  export let setup: CardEditorSetup;
+  /** The card was written to its note; `front` finds it again when its front changed. */
+  export let onSaved: (front: string) => Promise<void>;
+  /** Every tag in the collection, for the tag picker. */
+  export let tags: string[] = [];
+  export let onTag: (change: CardTagChange) => Promise<void>;
+  /** The card's place in the list: 1-based, 0 when the list no longer shows it. */
+  export let position = 0;
+  export let total = 0;
+  export let onPrevious: () => void;
+  export let onNext: () => void;
+  export let onOpenNote: () => void;
+  export let onMenu: (event: MouseEvent) => void;
   export let onClose: () => void;
-  export let renderMarkdown: (source: string, el: HTMLElement) => void;
-  export let aiEnabled = false;
-  export let onRefactor:
-    | ((
-        current: RefactorFieldSet,
-        options: {
-          instructions?: string;
-          targetKeys?: string[];
-          sourceContext?: string;
-          images?: RefactorImage[];
-          split?: boolean;
-          model?: string;
-        },
-        signal?: AbortSignal,
-      ) => Promise<RefactorResult>)
-    | undefined = undefined;
-  export let onSplit:
-    | ((cards: RefactorFieldSet[]) => Promise<EditResult>)
-    | undefined = undefined;
-  export let aiProvider: AiProviderId = "openai";
-  export let defaultModel = "";
-  /** Remember the tier chosen here; there is no settings control for it. */
-  export let onModelChange: (id: string) => void = () => {};
+  export let deckName = "";
+  export let due = "";
+  export let dueTone = "";
 
-  // Set only for template-bound table cards: the row's headers + cell values.
-  // When present, the editor shows one input per column instead of Front/Back/Notes.
-  export let templateColumns: { headers: string[]; cells: string[] } | null = null;
-  // Set for inline cards: the note line the edit rewrites.
-  export let inlineSource: InlineEditSource | null = null;
+  const { aiEnabled, aiProvider, defaultModel, onModelChange, onRefactor, onSplit, templateColumns, inlineSource } = setup;
+  const s = I18n.t.cardBrowser;
+  const m = I18n.t.manager;
+
+  const markdown = new Component();
+  markdown.load();
+  onDestroy(() => markdown.unload());
+
+  function renderMarkdown(source: string, el: HTMLElement): void {
+    MarkdownRenderer.render(app, source, el, card.sourceFile, markdown).catch((error: Error) => {
+      console.error("Error rendering markdown:", error);
+      el.textContent = source;
+    });
+  }
 
   // Per-prompt model picker: defaults to the global model, overrides this run only.
   const modelOptions = buildModelOptions(aiProvider, defaultModel);
   let selectedModel = defaultModel;
   $: if (selectedModel && selectedModel !== defaultModel) onModelChange(selectedModel);
-
-  type Mode = "edit" | "preview";
 
   // Card types whose source format can be split into multiple cards. A reverse
   // card is its note's card read backwards, so it is never split.
@@ -80,13 +82,10 @@
 
   // --- AI input state ---
   // The AI input block is fixed above the footer and hidden until the user
-  // toggles it with the wand button.
+  // opens it.
   let aiOpen = false;
   let prompt = "";
 
-  function wand(node: HTMLElement) {
-    setIcon(node, "wand-2");
-  }
   // Captured prompt + raw response from the last Generate (only when debug
   // logging is enabled — core attaches it). Shown in a collapsible panel.
   let lastDebug: RefactorDebugInfo | null = null;
@@ -183,10 +182,116 @@
     ? templateColumns.headers
     : [];
 
-  // One global mode for the whole modal: editable text vs rendered markdown.
-  let mode: Mode = "edit";
-  function toggleMode() {
-    mode = mode === "edit" ? "preview" : "edit";
+  /** The field being typed in; the others are shown rendered. */
+  let typing: string | null = null;
+  let notesOpen = false;
+  let tagging = false;
+  /** A picker took the focus from the field, which stays open for what it brings back. */
+  let picking = false;
+  let input: HTMLTextAreaElement | null = null;
+
+  function startTyping(key: string): void {
+    if (saveState === "saving") return;
+    if (key === "tableNotes") notesOpen = true;
+    typing = key;
+  }
+
+  function focusInput(node: HTMLTextAreaElement) {
+    input = node;
+    node.focus();
+    return {
+      destroy() {
+        if (input === node) input = null;
+      },
+    };
+  }
+
+  function onFieldFocusOut(event: FocusEvent): void {
+    const zone = event.currentTarget;
+    if (picking || (zone instanceof HTMLElement && event.relatedTarget instanceof Node && zone.contains(event.relatedTarget))) return;
+    // A window that lost focus keeps its field open.
+    if (!activeDocument.hasFocus()) return;
+    typing = null;
+  }
+
+  async function apply(edit: TextEdit): Promise<void> {
+    if (!typing) return;
+    setFieldValue(typing, edit.text);
+    await tick();
+    input?.focus();
+    input?.setSelectionRange(edit.from, edit.to);
+  }
+
+  /** A front and a table cell are one line in the note. */
+  function multilineField(key: string): boolean {
+    return key === "headerBody" || (key === "clozeSentence" && !inlineSource) || key === "spatialBack" || key === "spatialFront";
+  }
+
+  function format(kind: MarkdownFormat): void {
+    if (!input || !typing) return;
+    void apply(applyMarkdownFormat(input.value, input.selectionStart, input.selectionEnd, kind, multilineField(typing)));
+  }
+
+  /** Puts a file chosen in the picker into the field, as an embed or a link around the selection. */
+  function insertFile(kind: "image" | "note"): void {
+    const field = input;
+    if (!field || !typing) return;
+    const multiline = multilineField(typing);
+    const { value, selectionStart: from, selectionEnd: to } = field;
+    const files =
+      kind === "image"
+        ? app.vault.getFiles().filter((file) => IMAGE_EXTENSIONS.includes(file.extension.toLowerCase()))
+        : app.vault.getMarkdownFiles();
+    const ef = I18n.t.modals.editFlashcard;
+    picking = true;
+    const picker = new FilePickerModal(
+      app,
+      files,
+      (file) => {
+        const path = app.metadataCache.fileToLinktext(file, card.sourceFile);
+        const selected = value.slice(from, to);
+        const edit =
+          kind === "image"
+            ? insertImage(value, from, to, `![[${path}]]`, multiline)
+            : insertText(value, from, to, selected ? `[[${path}|${selected}]]` : `[[${path}]]`);
+        void apply(edit);
+      },
+      kind === "image" ? ef.aiAddImage : s.link,
+    );
+    const closed = picker.onClose.bind(picker);
+    picker.onClose = () => {
+      closed();
+      picking = false;
+      window.setTimeout(() => input?.focus(), 0);
+    };
+    picker.open();
+  }
+
+  async function onPaste(event: ClipboardEvent): Promise<void> {
+    const file = Array.from(event.clipboardData?.files ?? []).find((item) => item.type.startsWith("image/"));
+    const field = input;
+    if (!file || !field || !typing) return;
+    event.preventDefault();
+    const multiline = multilineField(typing);
+    const { value, selectionStart: from, selectionEnd: to } = field;
+    const saved = await savePastedImage(app, card.sourceFile, file);
+    if (saved) await apply(insertImage(value, from, to, `![[${saved.name}]]`, multiline));
+  }
+
+  const TOOLS: { icon: string; label: string; block?: boolean; run: () => void }[] = [
+    { icon: "bold", label: s.bold, run: () => format("bold") },
+    { icon: "highlighter", label: s.highlight, run: () => format("highlight") },
+    { icon: "code", label: s.inlineCode, run: () => format("code") },
+    { icon: "square-code", label: s.codeBlock, block: true, run: () => format("codeBlock") },
+    { icon: "sigma", label: s.formula, run: () => format("formula") },
+    { icon: "image", label: s.image, run: () => insertFile("image") },
+    { icon: "list", label: s.list, block: true, run: () => format("list") },
+    { icon: "link", label: s.link, run: () => insertFile("note") },
+  ];
+
+  function icon(node: HTMLElement, name: string) {
+    setIcon(node, name);
+    return { update: (next: string) => setIcon(node, next) };
   }
 
   // Auto-grow a textarea to fit its content. `value` is passed so the action's
@@ -205,25 +310,6 @@
       },
       destroy() {
         node.removeEventListener("input", resize);
-      },
-    };
-  }
-
-  // Preview DOM nodes
-  const previewEls: Record<string, HTMLElement | null> = {};
-
-  function bindPreviewEl(node: HTMLElement, key: string) {
-    previewEls[key] = node;
-    void tick().then(() => {
-      const content = currentValueFor(key);
-      if (content !== null) {
-        node.empty();
-        renderMarkdown(content, node);
-      }
-    });
-    return {
-      destroy() {
-        previewEls[key] = null;
       },
     };
   }
@@ -319,6 +405,7 @@
   }
 
   $: canSave =
+    changed &&
     !inlineRefusal &&
     saveState !== "saving" &&
     clozeValid &&
@@ -328,27 +415,7 @@
     columnValid &&
     tableValid;
 
-  function currentValueFor(key: string): string | null {
-    switch (key) {
-      case "headerFront": return headerFront;
-      case "headerBody": return headerBody;
-      case "tableFront": return tableFront;
-      case "tableBack": return tableBack;
-      case "tableNotes": return tableNotes;
-      case "clozeFront": return clozeFront;
-      case "clozeSentence": return clozeSentence;
-      case "inlineNotes": return inlineNotes;
-      case "itemText": return itemText;
-      case "spatialFront": return spatialFront;
-      case "spatialBack": return spatialBack;
-      case "spatialHint": return spatialHint;
-      default: return null;
-    }
-  }
-
-  // Reactive value map so the editor textareas re-render when a field var is
-  // written programmatically (e.g. accepting an AI suggestion). A plain
-  // currentValueFor() call in the template is not tracked by Svelte.
+  // A map Svelte tracks, so a field written by an AI suggestion shows at once.
   $: fieldValues = {
     headerFront,
     headerBody,
@@ -364,34 +431,18 @@
     spatialHint,
   } as Record<string, string>;
 
-  // Reactive preview refresh: when in preview mode, re-render every zone's
-  // markdown whenever any field value changes. Referencing `mode` makes Svelte
-  // track it as a dependency.
-  $: void tick().then(() => {
-    if (mode !== "preview") return;
-    for (const key of Object.keys(previewEls)) {
-      const el = previewEls[key];
-      if (!el) continue;
-      const content = currentValueFor(key);
-      if (content === null) continue;
-      el.empty();
-      renderMarkdown(content, el);
-    }
-  });
-  // Reactive dependency wiring so the block above re-runs on content edits.
-  $: void headerFront;
-  $: void headerBody;
-  $: void tableFront;
-  $: void tableBack;
-  $: void tableNotes;
-  $: void clozeFront;
-  $: void clozeSentence;
-  $: void inlineNotes;
-  $: void itemText;
-  $: void spatialFront;
-  $: void spatialBack;
-  $: void spatialHint;
+  /** What a save would write, to know whether anything was typed. */
+  $: written = JSON.stringify([fieldValues, columns, bothDirections]);
+  const initial = JSON.stringify([
+    { headerFront, headerBody, tableFront, tableBack, tableNotes, clozeFront, clozeSentence, inlineNotes, itemText, spatialFront, spatialBack, spatialHint },
+    columns,
+    bothDirections,
+  ]);
+  $: changed = written !== initial;
 
+  export function hasChanges(): boolean {
+    return changed;
+  }
 
   async function handleSave() {
     if (!canSave) return;
@@ -399,9 +450,10 @@
     errorMessage = "";
     try {
       const edits = buildEdits();
-      const result = await onSave(edits);
+      const result = await setup.onSave(edits);
       if (result.ok) {
-        onClose();
+        await onSaved("front" in edits ? edits.front : card.front);
+        saveState = "idle";
         return;
       }
       saveState = "error";
@@ -511,7 +563,7 @@
   }
 
   async function handleRefactor() {
-    if (!onRefactor || refactorState === "running") return;
+    if (refactorState === "running") return;
     refactorState = "running";
     refactorError = "";
     try {
@@ -586,14 +638,14 @@
   async function acceptSplit(
     suggestion: Extract<Suggestion, { kind: "split" }>,
   ) {
-    if (!onSplit || refactorState === "running") return;
+    if (refactorState === "running") return;
     refactorState = "running";
     refactorError = "";
     try {
       const result = await onSplit(suggestion.cards);
       refactorState = "idle";
       if (result.ok) {
-        onClose();
+        await onSaved(card.front);
       } else {
         refactorState = "error";
         refactorError = result.failure.message;
@@ -674,8 +726,11 @@
     ...(card.type === "image-occlusion"
       ? [{ key: "image", label: I18n.t.modals.editFlashcard.fieldImage }]
       : []),
-    ...fields.map((f) => ({ key: f.key, label: f.label, isFront: f.isFront })),
+    ...fields
+      .filter((f) => f.key !== "tableNotes" || notesOpen || tableNotes.trim() !== "")
+      .map((f) => ({ key: f.key, label: f.label, isFront: f.isFront })),
   ];
+  $: canAddNotes = card.type === "table" && !isTemplateMode && !notesOpen && tableNotes.trim() === "";
   // Zones for one proposed card: its non-empty fields, keyed by refKey.
   function cardZones(p: RefactorFieldSet) {
     return fields
@@ -684,35 +739,23 @@
   }
 </script>
 
-<div class="decks-edit-modal">
-  <div class="decks-edit-header">
-    <div class="decks-edit-header-text">
-      <h3>{I18n.t.modals.editFlashcard.title}</h3>
-      <div class="decks-edit-breadcrumb">
-        {typeLabel}{card.breadcrumb ? ` · ${card.breadcrumb}` : ""}
-      </div>
-    </div>
+<section class="decks-edit" aria-label={I18n.t.manager.cardDetail}>
+  <header class="decks-edit-head">
+    <button type="button" class="clickable-icon decks-edit-back" aria-label={m.backToCards} on:click={onClose} use:icon={"arrow-left"}></button>
+    <span class="decks-edit-position">{position > 0 ? I18n.format(s.position, { at: position, total }) : ""}</span>
+    <button type="button" class="clickable-icon" aria-label={s.previousCard} disabled={position <= 1} on:click={onPrevious} use:icon={"chevron-up"}></button>
     <button
-      class="decks-edit-mode-toggle clickable-icon"
       type="button"
-      aria-label={mode === "edit" ? "Show rendered markdown" : "Edit text"}
-      title={mode === "edit" ? "Show rendered markdown" : "Edit text"}
-      on:click={toggleMode}
-    >
-      {#if mode === "edit"}
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
-          <circle cx="12" cy="12" r="3"></circle>
-        </svg>
-      {:else}
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 20h9"></path>
-          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
-        </svg>
-      {/if}
-    </button>
-  </div>
-
+      class="clickable-icon"
+      aria-label={s.nextCard}
+      disabled={position === 0 || position >= total}
+      on:click={onNext}
+      use:icon={"chevron-down"}
+    ></button>
+    <button type="button" class="clickable-icon" aria-label={s.openNote} on:click={onOpenNote} use:icon={"external-link"}></button>
+    <button type="button" class="clickable-icon" aria-label={m.cardActions} aria-haspopup="menu" on:click={onMenu} use:icon={"more-vertical"}></button>
+    <button type="button" class="clickable-icon decks-edit-close" aria-label={I18n.t.review.close} on:click={onClose} use:icon={"x"}></button>
+  </header>
   <div class="decks-edit-content">
     {#if isTemplateMode}
       <div class="decks-edit-template-hint">
@@ -736,26 +779,55 @@
     {:else}
     <FieldStack zones={editorZones} let:z>
       {#if z.key === "image"}
-        <div class="decks-edit-image-preview" use:bindImagePreview={card.front}></div>
-      {:else if mode === "edit"}
-        <textarea
-          class="decks-edit-zone-input"
-          class:decks-edit-front-card={z.isFront}
-          wrap="soft"
-          value={fieldValues[z.key] ?? ""}
-          use:autoResize={fieldValues[z.key] ?? ""}
-          on:input={(e) => onTextareaInput(e, z.key, z.isFront)}
-          on:keydown={(e) => onTextareaKeydown(e, z.isFront)}
-          disabled={saveState === "saving"}
-        ></textarea>
+        <div class="decks-edit-image-preview" use:renderMd={card.front}></div>
+      {:else if typing === z.key}
+        <div class="decks-edit-typing" on:focusout={onFieldFocusOut}>
+          <div class="decks-edit-bar" role="toolbar" aria-label={z.label}>
+            {#each TOOLS.filter((tool) => !tool.block || multilineField(z.key)) as tool (tool.icon)}
+              <button
+                type="button"
+                class="clickable-icon"
+                aria-label={tool.label}
+                on:mousedown|preventDefault
+                on:click={tool.run}
+                use:icon={tool.icon}
+              ></button>
+            {/each}
+          </div>
+          <textarea
+            class="decks-edit-zone-input"
+            aria-label={z.label}
+            wrap="soft"
+            value={fieldValues[z.key] ?? ""}
+            use:autoResize={fieldValues[z.key] ?? ""}
+            use:focusInput
+            on:input={(e) => onTextareaInput(e, z.key, z.isFront)}
+            on:keydown={(e) => onTextareaKeydown(e, z.isFront)}
+            on:paste={onPaste}
+          ></textarea>
+        </div>
       {:else}
         <div
-          class="decks-edit-zone-preview"
+          class="decks-edit-zone-preview markdown-rendered"
           class:decks-edit-front-card={z.isFront}
-          use:bindPreviewEl={z.key}
+          role="textbox"
+          tabindex="0"
+          aria-label={z.label}
+          on:click={() => startTyping(z.key)}
+          on:keydown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            startTyping(z.key);
+          }}
+          use:renderMd={fieldValues[z.key] ?? ""}
         ></div>
       {/if}
     </FieldStack>
+    {#if canAddNotes}
+      <button type="button" class="decks-edit-add-notes" on:click={() => startTyping("tableNotes")}>
+        <span use:icon={"plus"}></span>{s.addNotes}
+      </button>
+    {/if}
 
     {#each suggestions as s (s.id)}
       {#if s.kind === "split"}
@@ -839,12 +911,55 @@
     {/if}
     {/if}
 
-    {#if saveState === "error"}
-      <div class="decks-edit-error">{errorMessage}</div>
-    {/if}
+    <div class="decks-edit-tags">
+      <h4 class="decks-edit-label">{s.tags}</h4>
+      <div class="decks-edit-tag-row">
+        {#each card.tags as tag (tag)}
+          <span class="decks-ctag" dir="auto">#{tag}</span>
+        {/each}
+        {#each card.ownTags ?? [] as tag (tag)}
+          <span class="decks-ctag decks-ctag-own" dir="auto">
+            #{tag}
+            <button type="button" aria-label={I18n.format(s.removeTag, { tag: `#${tag}` })} on:click={() => void onTag({ remove: [tag] })} use:icon={"x"}></button>
+          </span>
+        {/each}
+        <span class="decks-edit-tag-add decks-pop-anchor">
+          <button type="button" class="decks-ctag decks-ctag-add" aria-expanded={tagging} on:click={() => (tagging = !tagging)}>+ {s.tag}</button>
+          {#if tagging}
+            <CardTagPicker
+              cards={[card]}
+              {tags}
+              onSave={async (change) => {
+                tagging = false;
+                await onTag(change);
+              }}
+              onClose={() => (tagging = false)}
+            />
+          {/if}
+        </span>
+      </div>
+      <p class="decks-edit-hint">{s.tagSources}</p>
+    </div>
+
+    <dl class="decks-edit-facts">
+      <dt>{m.columnDeck}</dt>
+      <dd dir="auto">{deckName}</dd>
+      <dt>{m.colFile}</dt>
+      <dd dir="auto">{card.sourceFile}</dd>
+      {#if card.breadcrumb}
+        <dt>{m.colBreadcrumb}</dt>
+        <dd dir="auto">{card.breadcrumb}</dd>
+      {/if}
+      <dt>{m.colDue}</dt>
+      <dd class="decks-fm-due-{dueTone || 'later'}">{due}</dd>
+      <dt>{I18n.t.statistics.reviewsLabel}</dt>
+      <dd>{card.repetitions}</dd>
+      <dt>{m.columnLapses}</dt>
+      <dd>{card.lapses}</dd>
+    </dl>
   </div>
 
-  {#if aiEnabled && onRefactor && aiOpen && !isTemplateMode}
+  {#if aiEnabled && aiOpen && !isTemplateMode}
     <div class="decks-ai-input">
       <AiPromptComposer
         bind:prompt
@@ -883,75 +998,113 @@
     </div>
   {/if}
 
-  <div class="decks-edit-footer">
-    {#if aiEnabled && onRefactor && !isTemplateMode}
-      <button
-        type="button"
-        class="clickable-icon decks-ai-wand-button"
-        class:is-active={aiOpen}
-        aria-label={aiOpen
-          ? I18n.t.modals.editFlashcard.aiHide
-          : I18n.t.modals.editFlashcard.aiShow}
-        title={aiOpen
-          ? I18n.t.modals.editFlashcard.aiHide
-          : I18n.t.modals.editFlashcard.aiShow}
-        use:wand
-        on:click={() => (aiOpen = !aiOpen)}
-        disabled={saveState === "saving"}
-      ></button>
-      <span class="decks-edit-footer-spacer"></span>
+  {#if saveState === "error"}
+    <div class="decks-edit-error">{errorMessage}</div>
+  {/if}
+  <footer class="decks-edit-footer">
+    {#if aiEnabled && !isTemplateMode}
+      <button type="button" aria-expanded={aiOpen} disabled={saveState === "saving"} on:click={() => (aiOpen = !aiOpen)}>
+        {I18n.t.modals.editFlashcard.aiRefactor}
+      </button>
     {/if}
-    <button
-      type="button"
-      on:click={onClose}
-      disabled={saveState === "saving"}>{I18n.t.modals.editFlashcard.cancel}</button
-    >
-    <button
-      type="button"
-      class="mod-cta"
-      on:click={handleSave}
-      disabled={!canSave}
-    >
+    <span class="decks-edit-footer-spacer"></span>
+    <button type="button" class="mod-cta" disabled={!canSave} on:click={handleSave}>
       {saveState === "saving" ? I18n.t.modals.editFlashcard.saving : I18n.t.modals.editFlashcard.save}
     </button>
-  </div>
-</div>
+  </footer>
+</section>
 
 <style>
-  /* All edit-modal styles are self-contained under .decks-edit-modal. We
-   * deliberately do NOT depend on .decks-card-side / .decks-review-modal
-   * from the review modal — duplicated so the two components evolve
-   * independently. */
-  .decks-edit-modal {
+  .decks-edit {
     display: flex;
     flex-direction: column;
     height: 100%;
     width: 100%;
     min-height: 0;
     min-width: 0;
-    padding: 16px 20px;
     box-sizing: border-box;
-    background: var(--background-primary);
-    overflow: hidden;
+    background: var(--background-secondary);
   }
-  .decks-edit-header {
+  .decks-edit-head {
     flex: 0 0 auto;
-    padding-bottom: 12px;
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
+    align-items: center;
+    gap: var(--size-2-1);
+    padding: var(--size-4-2) var(--size-4-4);
   }
-  .decks-edit-header h3 {
-    margin: 0 0 4px 0;
+  .decks-edit-back {
+    display: none;
   }
-  .decks-edit-mode-toggle {
-    flex: 0 0 auto;
-    cursor: pointer;
-  }
-  .decks-edit-breadcrumb {
-    font-size: 12px;
+  .decks-edit-position {
+    flex: 1;
+    font-size: var(--font-ui-small);
+    font-variant-numeric: tabular-nums;
     color: var(--text-muted);
+  }
+  .decks-edit-head button:disabled {
+    opacity: 0.35;
+  }
+  .decks-edit :global(.decks-field-stack) {
+    flex: none;
+    border: 1px solid var(--background-modifier-border);
+    box-shadow: none;
+  }
+  .decks-edit :global(.decks-field-zone) {
+    padding: var(--size-4-3);
+    gap: var(--size-2-2);
+  }
+  .decks-edit-typing {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-2);
+  }
+  .decks-edit-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--size-2-1);
+    margin-top: calc(-1 * var(--size-4-5));
+  }
+  .decks-edit-label {
+    margin: 0;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .decks-edit .decks-edit-add-notes {
+    align-self: flex-start;
+    gap: var(--size-2-2);
+    background: none;
+    box-shadow: none;
+    color: var(--text-muted);
+  }
+  .decks-edit-tags {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-2);
+  }
+  .decks-edit-tag-row {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--size-2-3);
+  }
+  .decks-edit-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--size-2-2) var(--size-4-4);
+    margin: 0;
+    font-size: var(--font-ui-small);
+  }
+  .decks-edit-facts dt {
+    color: var(--text-muted);
+  }
+  .decks-edit-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
   .decks-edit-inline-toggle :global(.setting-item) {
     border-top: none;
@@ -994,7 +1147,7 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding: 4px 0;
+    padding: var(--size-2-1) var(--size-4-4) var(--size-4-4);
     min-height: 0;
     min-width: 0;
     width: 100%;
@@ -1015,9 +1168,9 @@
     resize: none;
     overflow: hidden;
     min-height: 1.65em;
-    font-family: var(--font-text);
-    font-size: 16px;
-    line-height: 1.65;
+    font-family: var(--font-monospace);
+    font-size: var(--font-ui-small);
+    line-height: 1.55;
     color: var(--text-normal);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -1028,14 +1181,22 @@
     box-shadow: none;
   }
   .decks-edit-zone-preview {
-    font-size: 16px;
-    line-height: 1.65;
-    min-height: 1.65em;
+    font-size: var(--font-text-size);
+    line-height: 1.55;
+    min-height: 1.55em;
+    overflow-wrap: anywhere;
+    cursor: text;
+  }
+  .decks-edit-zone-preview :global(p:first-child) {
+    margin-top: 0;
+  }
+  .decks-edit-zone-preview :global(p:last-child) {
+    margin-bottom: 0;
   }
   /* Front fields (Header / table Front): emphasized but left-aligned so they
    * sit naturally at the top of the single activeDocument. */
   .decks-edit-front-card {
-    font-size: 22px;
+    font-size: 1.15em;
     font-weight: 600;
     line-height: 1.3;
   }
@@ -1063,20 +1224,14 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding-top: 12px;
+    padding: var(--size-4-3) var(--size-4-4);
     border-top: 1px solid var(--background-modifier-border);
   }
   .decks-edit-footer-spacer {
     flex: 1 1 auto;
   }
-  .decks-ai-wand-button {
-    cursor: pointer;
-  }
-  .decks-ai-wand-button.is-active {
-    color: var(--text-accent);
-  }
   /* AI input block: a fixed band above the footer (not part of the scroll
-   * area), shown only when toggled on via the wand. */
+   * area), shown only when opened. */
   .decks-ai-input {
     flex: 0 0 auto;
     display: flex;
@@ -1085,7 +1240,7 @@
     /* No overflow clip here: the textarea is height-capped instead, so the
      * @-mention dropdown can float above the box without being clipped. */
     overflow: visible;
-    padding: 12px 0;
+    padding: 12px 16px;
     border-top: 1px solid var(--background-modifier-border);
   }
   /* AI suggestion: a self-contained card. The header and action footer live

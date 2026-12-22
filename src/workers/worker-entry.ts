@@ -27,6 +27,9 @@ import {
   buildMigrationSQL,
   ensureDirectoryTables,
   ensureAddedColumns,
+  mergeCardTags,
+  mergeDeckArchives,
+  restoreLostProfileSwitches,
   ensureKeptReviewSums,
   foldDeckSpellings,
   importDpkgContent,
@@ -530,7 +533,10 @@ class SimpleDatabaseWorker {
       // Must follow mergeFlashcards: the overlay mirror rewrites the
       // suspend/bury cache columns on the final merged rows.
       this.mergeCardStateOverlays(remoteDb);
+      mergeDeckArchives(this.db, remoteDb);
+      mergeCardTags(this.db, remoteDb);
       this.mergeProfiles(remoteDb);
+      restoreLostProfileSwitches(this.db, remoteDb);
       // profile_tag_mappings: bulk merge stays additive (first writer wins per tag);
       // the sync log path (HLC-ordered tag_mapping_upsert/_delete) handles cross-
       // device conflicts and tombstones precisely.

@@ -272,6 +272,7 @@ export class DirectoryExporter {
       examEnabled: deck.profile.examEnabled === true,
       inline: options.inline,
       baseTag: options.baseTag,
+      reverseTag: options.reverseTag,
     });
   }
 

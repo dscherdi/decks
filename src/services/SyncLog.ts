@@ -53,6 +53,8 @@ const PROMPT_FLUSH_OPS: ReadonlySet<SyncOpV1["o"]> = new Set([
   "custom_deck_card_remove",
   "exam_session_complete",
   "directory_deck_remove",
+  "deck_archive",
+  "card_tags",
   "directory_profile_settings",
 ]);
 // Own ops stay two months, so a device away that long still finds them even if a database write was lost in a conflict.

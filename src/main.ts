@@ -55,7 +55,7 @@ import { AnchorStamper } from "./services/AnchorStamper";
 import { ObsidianNoteAccess } from "./services/ObsidianNoteAccess";
 import { AnchorMigrator } from "./services/AnchorMigrator";
 import { CanvasFileEventHandlers } from "./services/CanvasFileEventHandlers";
-import { Scheduler } from "@decks/core";
+import { backForRenamedCard, Scheduler } from "@decks/core";
 import {
   directoryRecordRef,
   isPublishedDirectoryArchive,
@@ -66,7 +66,7 @@ import {
 } from "@decks/core";
 import { EXAMS_PROFILE_ID, getExamDeckTag } from "@decks/core";
 import { AnchorUpgrader, occlusionFromEmbed, parseHeaderLevels, schedulesFsrs7 } from "@decks/core";
-import { locateCardHost, parseOptionsFor, type ParseOptions } from "@decks/core";
+import { hasReverseTag, locateCardHost, parseOptionsFor, reverseTagFrom, type ParseOptions } from "@decks/core";
 import { canvasNodeText, type InlineEditSource } from "./utils/inline-edit";
 import { forwardCard } from "./utils/reverse-card";
 import { DeviceLocalState } from "./services/DeviceLocalState";
@@ -95,8 +95,8 @@ import { DatabaseChangeWatcher } from "./utils/database-change-watcher";
 import { canMergePeerDirectory } from "./database/peer-directory";
 import { BackupService } from "./services/BackupService";
 import { StatisticsService } from "@decks/core";
-import { FlashcardWriter, type FlashcardEdits } from "./services/FlashcardWriter";
-import { FlashcardEditModalWrapper } from "./components/FlashcardEditModalWrapper";
+import { FlashcardWriter, type EditResult, type FlashcardEdits } from "./services/FlashcardWriter";
+import type { CardEditorSetup } from "./components/cards/card-editor-types";
 import { ReadingIndex, vectorFileId } from "@decks/core";
 import { AiChatService, AiConceptService, AiOcclusionService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GenerationForm, buildConceptRows, generateDeckId, hubTotals, I18n, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
 import { AiKeyStore } from "./services/AiKeyStore";
@@ -643,7 +643,7 @@ export default class DecksPlugin extends Plugin {
             this.progressTracker,
             this.logger,
             () => this.saveSettings(),
-            (card) => this.openEditFlashcardModal(card),
+            (card) => this.cardEditorSetup(card),
             (cards) => this.openBatchRefactorModal(cards),
             {
               ankiImport: () => this.ankiImportController(),
@@ -1533,10 +1533,30 @@ export default class DecksPlugin extends Plugin {
 
   /** Re-parses every deck whose profile reads inline cards, after a delimiter change; counts the cards that went and came. */
   async rereadInlineCardDecks(): Promise<{ removed: number; added: number }> {
+    return this.rereadDecks((deck) => Promise.resolve(deck.profile.inlineCardsEnabled === true));
+  }
+
+  /** Reads the notes carrying either reverse tag again, after the setting changed from one to the other. */
+  async rereadReverseTagDecks(before: string, after: string): Promise<{ removed: number; added: number }> {
+    const { deckTag } = this.settings.parsing;
+    const tags = [before, after].map((reverseTag) => reverseTagFrom({ reverseTag, deckTag }));
+    return this.rereadDecks(async (deck) => {
+      const file = this.app.vault.getAbstractFileByPath(deck.filepath);
+      if (!(file instanceof TFile)) return false;
+      const text = await this.app.vault.cachedRead(file);
+      // A canvas holds its notes as JSON strings, where a line break is written out.
+      const readable = file.extension === "canvas" ? text.replace(/\\n|"/g, "\n") : text;
+      return tags.some((tag) => hasReverseTag(readable, tag));
+    });
+  }
+
+  private async rereadDecks(
+    pick: (deck: DeckWithProfile) => Promise<boolean>
+  ): Promise<{ removed: number; added: number }> {
     let removed = 0;
     let added = 0;
     for (const deck of await this.db.getAllDecksWithProfiles()) {
-      if (!deck.profile.inlineCardsEnabled || isDirectoryDeckPath(deck.filepath)) continue;
+      if (isDirectoryDeckPath(deck.filepath) || !(await pick(deck))) continue;
       const before = new Set((await this.db.getFlashcardsByDeck(deck.id)).map((card) => card.id));
       await this.deckSynchronizer.syncDeck(deck.id, { force: true });
       const after = new Set((await this.db.getFlashcardsByDeck(deck.id)).map((card) => card.id));
@@ -1702,97 +1722,64 @@ export default class DecksPlugin extends Plugin {
     }
   }
 
-  /**
-   * Open the edit modal for a single flashcard. Resolves after the user
-   * cancels or saves; on save, writes to the markdown file and re-syncs
-   * the affected deck before resolving.
-   */
-  async openEditFlashcardModal(card: Flashcard): Promise<void> {
+  /** What the card browser needs to edit a card; null when it is edited elsewhere. */
+  async cardEditorSetup(card: Flashcard): Promise<CardEditorSetup | null> {
     if (isDirectoryDeckPath(card.sourceFile)) {
       new Notice(I18n.t.directory.readOnly);
-      return;
+      return null;
     }
     // V2 occlusion cards are edited visually in the studio, not as text fields.
     if (isOcclusionV2(card)) {
       const doc = parseOcclusionBack(card.back);
       if (doc) {
         this.openOcclusionStudio(card.sourceFile, doc, undefined, undefined, doc.image);
-        return;
+        return null;
       }
     }
-    const templateColumns = await this.resolveTemplateColumns(card);
-    const inlineSource = await this.inlineEditSource(card);
-    return new Promise((resolve) => {
-      let resolved = false;
-      const settle = () => {
-        if (resolved) return;
-        resolved = true;
-        resolve();
-      };
-      const wrapper = new FlashcardEditModalWrapper(
-        this.app,
-        card,
-        async (edits: FlashcardEdits) => {
-          const result = await this.flashcardWriter.editFlashcard(card, edits);
-          if (result.ok) {
-            const file = this.app.vault.getAbstractFileByPath(card.sourceFile);
-            if (file instanceof TFile) {
-              await this.handleFileChange(file);
-              // handleFileChange only schedules a debounced sync for markdown
-              // decks; run it now so the manager sees the edit immediately when
-              // it reloads after this modal closes. (Canvas is synced inline by
-              // handleFileChange.)
-              if (file.extension !== "canvas") {
-                await this.flushDeckSync(card.deckId);
-              }
-            }
-            new Notice("Card updated");
-          }
-          return result;
-        },
-        settle,
-        {
-          aiEnabled: this.aiRefactorController.isEnabled(),
-          aiProvider: this.settings.ai.provider,
-          defaultModel: this.aiDefaultModel(),
-          onModelChange: (id: string) => void this.setAiModel(id),
-          // A reverse card is rewritten as its note's card, the way round the note holds it.
-          onRefactor: (current, options, signal) =>
-            refactorAsNote(card, current, options.targetKeys, (noteFields, targetKeys) =>
-              this.aiRefactorController.refactorCard(
-                noteFields,
-                {
-                  instructions: options.instructions,
-                  targetKeys,
-                  sourceContext: options.sourceContext,
-                  images: options.images,
-                  split: options.split,
-                  model: options.model,
-                },
-                signal,
-              ),
-            ),
-          onSplit: async (cards) => {
-            const edits = cards.map((c) => fieldSetToEdits(c));
-            const result = await this.flashcardWriter.splitFlashcard(card, edits);
-            if (result.ok) {
-              const file = this.app.vault.getAbstractFileByPath(card.sourceFile);
-              if (file instanceof TFile) {
-                await this.handleFileChange(file);
-                if (file.extension !== "canvas") {
-                  await this.flushDeckSync(card.deckId);
-                }
-              }
-              new Notice(`Split into ${cards.length} cards`);
-            }
-            return result;
-          },
-        },
-        templateColumns,
-        inlineSource,
-      );
-      wrapper.open();
-    });
+    return {
+      onSave: async (edits) => {
+        const result = await this.saveCardEdit(card, edits);
+        if (result.ok) new Notice("Card updated");
+        return result;
+      },
+      aiEnabled: this.aiRefactorController.isEnabled(),
+      aiProvider: this.settings.ai.provider,
+      defaultModel: this.aiDefaultModel(),
+      onModelChange: (id) => void this.setAiModel(id),
+      // A reverse card is rewritten as its note's card, the way round the note holds it.
+      onRefactor: (current, options, signal) =>
+        refactorAsNote(card, current, options.targetKeys, (noteFields, targetKeys) =>
+          this.aiRefactorController.refactorCard(noteFields, { ...options, targetKeys }, signal),
+        ),
+      onSplit: async (cards) => {
+        const result = await this.flashcardWriter.splitFlashcard(card, cards.map(fieldSetToEdits));
+        if (result.ok) {
+          await this.resyncCardNote(card);
+          new Notice(`Split into ${cards.length} cards`);
+        }
+        return result;
+      },
+      templateColumns: await this.resolveTemplateColumns(card),
+      inlineSource: await this.inlineEditSource(card),
+    };
+  }
+
+  /** Writes an edit to the card's note and reads the note again, keeping the card's progress. */
+  private async saveCardEdit(card: Flashcard, edits: FlashcardEdits): Promise<EditResult> {
+    const result = await this.flashcardWriter.editFlashcard(card, edits);
+    if (!result.ok) return result;
+    const back = backForRenamedCard(card, edits);
+    if (back !== null) await this.db.updateFlashcard(card.id, { back });
+    await this.resyncCardNote(card);
+    return result;
+  }
+
+  /** A changed markdown note is only synced after a pause, so its deck is synced here at once. */
+  private async resyncCardNote(card: Flashcard): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(card.sourceFile);
+    if (!(file instanceof TFile)) return;
+    await this.handleFileChange(file);
+    if (file.extension !== "canvas") await this.flushDeckSync(card.deckId);
   }
 
   /** How a card's note parses when its profile reads inline cards; null otherwise. */
@@ -1886,30 +1873,14 @@ export default class DecksPlugin extends Plugin {
             };
             for (const p of accepted) merged[p.key] = p.after;
             const edits = fieldSetToEdits(merged as unknown as RefactorFieldSet);
-            const result = await this.flashcardWriter.editFlashcard(card, edits);
-            if (result.ok) {
-              const file = this.app.vault.getAbstractFileByPath(card.sourceFile);
-              if (file instanceof TFile) {
-                await this.handleFileChange(file);
-                if (file.extension !== "canvas") {
-                  await this.flushDeckSync(card.deckId);
-                }
-              }
-              return { ok: true };
-            }
-            return { ok: false, error: result.failure.message };
+            const result = await this.saveCardEdit(card, edits);
+            return result.ok ? { ok: true } : { ok: false, error: result.failure.message };
           },
           applySplit: async (card, fieldSets) => {
             const edits = fieldSets.map((c) => fieldSetToEdits(c));
             const result = await this.flashcardWriter.splitFlashcard(card, edits);
             if (result.ok) {
-              const file = this.app.vault.getAbstractFileByPath(card.sourceFile);
-              if (file instanceof TFile) {
-                await this.handleFileChange(file);
-                if (file.extension !== "canvas") {
-                  await this.flushDeckSync(card.deckId);
-                }
-              }
+              await this.resyncCardNote(card);
               return { ok: true };
             }
             return { ok: false, error: result.failure.message };

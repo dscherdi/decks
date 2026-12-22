@@ -4,7 +4,7 @@ import { VIEW_TYPE_DECKS } from "@/main";
 import { DeckSynchronizer } from "@/services/DeckSynchronizer";
 import { DeckManager } from "@/services/DeckManager";
 import type { DecksSettings } from "@/settings";
-import { I18n, yieldToUI } from "@decks/core";
+import { I18n, valuesRule, yieldToUI } from "@decks/core";
 import { Logger } from "@/utils/logging";
 import { ItemView, Menu, WorkspaceLeaf, Notice, Scope, type App, type ViewStateResult } from "obsidian";
 import { Scheduler } from "@decks/core";
@@ -17,7 +17,8 @@ import { SrMigrationController } from "@/services/SrMigrationController";
 import { StatisticsService } from "@decks/core";
 import { TagGroupService, tagScopeFromSettings } from "@decks/core";
 import { CustomDeckService } from "@decks/core";
-import { mountManagerPanel } from "./manager-panel";
+import { mountManagerPanel, type FlashcardManagerComponent } from "./manager-panel";
+import type { OpenCardEditor } from "./cards/card-editor-types";
 import type { EditTarget } from "./FlashcardManagerEditTypes";
 import StatisticsUI from "./statistics/StatisticsUI.svelte";
 import { StatisticsDatesModal } from "./statistics/StatisticsDatesModal";
@@ -90,7 +91,7 @@ export class DecksView extends ItemView {
   private progressTracker: ProgressTracker;
   private logger: Logger;
   private saveSettings: () => Promise<void>;
-  private openEditModal?: (card: Flashcard) => Promise<void>;
+  private openCardEditor?: OpenCardEditor;
   private openBatchRefactor?: (cards: Flashcard[]) => Promise<void>;
 
   private route: DashboardRoute = HOME_ROUTE;
@@ -106,6 +107,8 @@ export class DecksView extends ItemView {
   /** The notebook the AI screen shows, or null for its home. */
   private aiKeyShown: string | null = null;
   private pendingCardsFilter: FilterDefinition | null = null;
+  private pendingCardsCustomDeck: string | null = null;
+  private cards: FlashcardManagerComponent | null = null;
   private pendingCardsEdit: EditTarget | null = null;
   private pendingProfiles: { tab: "settings" | "assignments"; profileId?: string } | null = null;
   private selected: { node: TreeNode; exam: ExamNumbers | null } | null = null;
@@ -143,7 +146,7 @@ export class DecksView extends ItemView {
     progressTracker: ProgressTracker,
     logger: Logger,
     saveSettings: () => Promise<void>,
-    openEditModal?: (card: Flashcard) => Promise<void>,
+    openCardEditor?: OpenCardEditor,
     openBatchRefactor?: (cards: Flashcard[]) => Promise<void>,
     private hostScreens?: HostScreens,
     private examMissHooks?: ExamMissHooks,
@@ -162,7 +165,7 @@ export class DecksView extends ItemView {
     this.settings = settings;
     this.logger = logger;
     this.saveSettings = saveSettings;
-    this.openEditModal = openEditModal;
+    this.openCardEditor = openCardEditor;
     this.openBatchRefactor = openBatchRefactor;
 
     this.progressTracker = progressTracker;
@@ -389,9 +392,12 @@ export class DecksView extends ItemView {
     }
     const filter = this.pendingCardsFilter;
     const editTarget = this.pendingCardsEdit;
+    const customDeckId = this.pendingCardsCustomDeck;
+    this.pendingCardsCustomDeck = null;
+    this.header?.clearCardSearch();
     this.pendingCardsFilter = null;
     this.pendingCardsEdit = null;
-    this.screenComponent = mountManagerPanel(target, {
+    this.cards = mountManagerPanel(target, {
       app: this.app,
       db: this.db,
       customDeckService: this.customDeckService,
@@ -402,6 +408,12 @@ export class DecksView extends ItemView {
       },
       editTarget,
       initialFilter: filter,
+      initialCustomDeckId: customDeckId,
+      initialColumns: this.settings.ui.managerColumns ?? [],
+      onColumnsChange: (columns) => {
+        this.settings.ui.managerColumns = columns;
+        this.saveSettings().catch(console.error);
+      },
       initialColumnWidths: this.settings.ui.managerColumnWidths ?? {},
       onDeckListChanged: () => this.refresh(),
       onCleanupOrphans: async () => {
@@ -411,15 +423,17 @@ export class DecksView extends ItemView {
         this.settings.ui.managerColumnWidths = widths;
         void this.saveSettings();
       },
-      onEditCard: this.openEditModal,
+      onOpenEditor: this.openCardEditor,
       onBatchRefactor: this.openBatchRefactor,
       onEditSaved: () => this.navigate(this.home()),
     });
+    this.screenComponent = this.cards;
   }
 
   private unmountScreen(): void {
     if (this.screenComponent) void unmount(this.screenComponent);
     this.screenComponent = null;
+    this.cards = null;
     this.study?.close();
     this.study = null;
     this.tool?.close();
@@ -669,7 +683,7 @@ export class DecksView extends ItemView {
   private async refreshWhatsNext(): Promise<void> {
     if (!this.whatsNext) return;
     const token = ++this.nextToken;
-    const study = this.latestDecks.filter((deck) => deck.profile.examEnabled !== true);
+    const study = this.latestDecks.filter((deck) => deck.profile.examEnabled !== true && !deck.archivedAt);
     let due = 0;
     let fresh = 0;
     let decks = 0;
@@ -794,6 +808,7 @@ export class DecksView extends ItemView {
         onNavigate: (tab: DashboardTab) => this.navigate(tab === "decks" ? this.home() : { screen: tab }),
         onOpenFullWidth: () => void openDashboard(this.app, this.route),
         onFilter: (text: string) => this.deckListPanelComponent?.setFilterText?.(text),
+        onSearchCards: (text: string) => this.cards?.setSearch(text),
         onRefresh: async () => await this.deckListPanelComponent?.refreshList?.(),
         onMenu: (event: MouseEvent) => this.showListMenu(event),
       },
@@ -880,6 +895,11 @@ export class DecksView extends ItemView {
         customDeckService: this.customDeckService,
         onRefresh: () => this.refresh(),
         openStatisticsModal: (scope?: string) => this.navigate({ screen: "statistics", key: scope }),
+        onShowCards: (deckIds: readonly string[]) => {
+          const rule = valuesRule("deck", deckIds);
+          this.openFlashcardManager({ version: 1, logic: "AND", rules: rule ? [rule] : [] });
+        },
+        onShowCustomDeckCards: (customDeck: CustomDeckGroup) => this.openFlashcardManager(undefined, customDeck.id),
         openDeckConfigModal: (deck: DeckWithProfile) => this.openDeckConfigModal(deck),
         onExportAnki: (deck: Deck, deckIds: string[] | undefined, scope: DashboardScope) => {
           this.pendingExport = { deck, deckIds };
@@ -955,6 +975,7 @@ export class DecksView extends ItemView {
     this.refreshMastery().catch((error) => this.logger.debug("Could not read deck mastery", error));
     // A screen restored at startup read the database before the sync log replayed into it.
     this.tool?.refresh?.();
+    this.refreshCards();
     this.markPainted();
   }
 
@@ -1003,8 +1024,10 @@ export class DecksView extends ItemView {
     this.navigate({ screen: "statistics", key: deckFilter });
   }
 
-  openFlashcardManager(initialFilter?: FilterDefinition): void {
+  /** The card browser on some cards only, as a filter that can be taken off there. */
+  openFlashcardManager(initialFilter?: FilterDefinition, customDeckId?: string): void {
     this.pendingCardsFilter = initialFilter ?? null;
+    this.pendingCardsCustomDeck = customDeckId ?? null;
     this.showRoute({ screen: "cards" });
   }
 
@@ -1112,6 +1135,11 @@ export class DecksView extends ItemView {
     await this.refreshDecksAndStats();
   }
 
+  /** The card browser reads the cards again after a sync, when it is the open screen. */
+  private refreshCards(): void {
+    this.cards?.refresh().catch((error) => this.logger.debug("Could not refresh the card browser", error));
+  }
+
   async refreshStatsById(deckId: string) {
     this.logger.debug(
       `DecksView.refreshStatsById() executing for deck: ${deckId}`
@@ -1124,6 +1152,7 @@ export class DecksView extends ItemView {
         return;
       }
 
+      this.refreshCards();
       const deckStats = await this.deckManager.getDeckStats(deckId);
       this.logger.debug("Updated deck stats for:", deckId);
 

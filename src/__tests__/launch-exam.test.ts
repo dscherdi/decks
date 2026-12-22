@@ -73,8 +73,9 @@ const selection: FileDeck = {
   profile: profileWith(DEFAULT_EXAM_SETTINGS),
 };
 
-const db: Pick<IDatabaseService, "getExamEnabledDeckIds"> = {
+const db: Pick<IDatabaseService, "getExamEnabledDeckIds" | "getAllDecks"> = {
   getExamEnabledDeckIds: () => Promise.resolve(["deck_exam"]),
+  getAllDecks: async () => [],
 };
 const ctx = {
   app: {} as App,

@@ -70,6 +70,7 @@ export function minutesFor(cards: number, paceSeconds: number): number {
 }
 
 export interface DashboardHeaderExports {
+  clearCardSearch: () => void;
   setTab(tab: DashboardTab | null): void;
   setPlacement(sidebar: boolean): void;
   setSyncing(busy: boolean): void;

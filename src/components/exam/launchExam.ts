@@ -38,7 +38,8 @@ export async function launchExamForSelection(
   ) => void
 ): Promise<void> {
   try {
-    const examDeckIds = new Set(await ctx.db.getExamEnabledDeckIds());
+    const archived = new Set((await ctx.db.getAllDecks()).filter((deck) => deck.archivedAt).map((deck) => deck.id));
+    const examDeckIds = new Set((await ctx.db.getExamEnabledDeckIds()).filter((id) => !archived.has(id)));
     // Only exam decks hold questions, so the rest of a selection is neither drawn nor counted as skipped.
     const cards = (await gatherCards(selection)).filter((card) => examDeckIds.has(card.deckId));
     const examEnabledByDeckId = new Map<string, boolean>();

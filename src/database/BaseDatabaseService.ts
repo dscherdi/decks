@@ -29,7 +29,7 @@ import type {
 import type { ConceptCard, RubricCode, SessionCounts } from "@decks/core";
 import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
-import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, NOT_EXAM_DECK_CARD, SQL_QUERIES, type SyncOpV1 } from "@decks/core";
+import { assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, moveDeckArchive, CUSTOM_DECK_SERVES, NOT_ARCHIVED, SQL_QUERIES, UPSERT_CARD_TAG_SQL, UPSERT_DECK_ARCHIVE_SQL, writeCardTags, writeDeckArchive, type CardTagChange, type SyncOpV1 } from "@decks/core";
 import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed, parseNotebook } from "@decks/core";
 import { FSRS6_WEIGHTS_VERSION, liveSetDeletedAt, normalizeProfile, profileParsingChanged } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
@@ -194,6 +194,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       created: row[6] as string,
       modified: row[7] as string,
       fileTags: this.parseDeckFileTags(row[9]),
+      archivedAt: (row[10] as string | null | undefined) ?? null,
     };
   }
 
@@ -729,6 +730,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     if (oldDeckId !== newDeckId) {
       await this.executeSql(`DELETE FROM decks WHERE id = ?`, [oldDeckId]);
     }
+    for (const op of await moveDeckArchive(this, oldDeckId, newDeckId, now)) this.emitSyncOp(op);
   }
 
   // Deck deletion removes the deck's cards + their custom-deck memberships
@@ -1292,7 +1294,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   async getDueFlashcards(deckId: string): Promise<Flashcard[]> {
     const now = this.getCurrentTimestamp();
     const sql = `SELECT * FROM flashcards WHERE deck_id = ? AND due_date <= ?
-      AND suspended_at IS NULL
+      AND suspended_at IS NULL AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)
       ORDER BY due_date`;
     const results = (await this.querySql(sql, [deckId, now, now])) as (
@@ -1308,7 +1310,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   async getReviewableFlashcards(deckId: string): Promise<Flashcard[]> {
     const now = this.getCurrentTimestamp();
     const sql = `SELECT * FROM flashcards WHERE deck_id = ? AND (state = 'new' OR due_date <= ?)
-      AND suspended_at IS NULL
+      AND suspended_at IS NULL AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)
       ORDER BY due_date`;
     const results = (await this.querySql(sql, [deckId, now, now])) as (
@@ -1324,7 +1326,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   async getNewCardsForReview(deckId: string): Promise<Flashcard[]> {
     const now = this.getCurrentTimestamp();
     const sql = `SELECT * FROM flashcards WHERE deck_id = ? AND state = 'new'
-      AND suspended_at IS NULL
+      AND suspended_at IS NULL AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)
       ORDER BY created LIMIT 100`;
     const results = (await this.querySql(sql, [deckId, now])) as (
@@ -1340,7 +1342,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   async getReviewCardsForReview(deckId: string): Promise<Flashcard[]> {
     const now = this.getCurrentTimestamp();
     const sql = `SELECT * FROM flashcards WHERE deck_id = ? AND state = 'review' AND due_date <= ?
-      AND suspended_at IS NULL
+      AND suspended_at IS NULL AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)
       ORDER BY due_date LIMIT 100`;
     const results = (await this.querySql(sql, [deckId, now, now])) as (
@@ -1465,6 +1467,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       `DELETE FROM card_state_overlays WHERE flashcard_id = ?`,
       [oldId]
     );
+    await this.executeSql(`UPDATE OR IGNORE card_tags SET flashcard_id = ? WHERE flashcard_id = ?`, [newCard.id, oldId]);
   }
 
   async deleteFlashcard(id: string): Promise<void> {
@@ -1571,7 +1574,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     const now = this.getCurrentTimestamp();
     const sql =
       `SELECT COUNT(*) as count FROM flashcards WHERE deck_id = ? AND state = 'new'
-       AND suspended_at IS NULL
+       AND suspended_at IS NULL AND ${NOT_ARCHIVED}
        AND (buried_until IS NULL OR buried_until <= ?)`;
     const results = await this.querySql<CountResult>(sql, [deckId, now], {
       asObject: true,
@@ -1582,7 +1585,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   async countDueCards(deckId: string): Promise<number> {
     const now = this.getCurrentTimestamp();
     const sql = `SELECT COUNT(*) as count FROM flashcards WHERE deck_id = ? AND state = 'review' AND due_date <= ?
-      AND suspended_at IS NULL
+      AND suspended_at IS NULL AND ${NOT_ARCHIVED}
       AND (buried_until IS NULL OR buried_until <= ?)`;
     const results = await this.querySql<CountResult>(sql, [deckId, now, now], {
       asObject: true,
@@ -1628,9 +1631,9 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     const sql = `
       SELECT deck_id,
         COUNT(*) AS total,
-        SUM(CASE WHEN state = 'new' AND suspended_at IS NULL
+        SUM(CASE WHEN state = 'new' AND suspended_at IS NULL AND ${NOT_ARCHIVED}
                  AND (buried_until IS NULL OR buried_until <= ?) THEN 1 ELSE 0 END) AS new_count,
-        SUM(CASE WHEN state = 'review' AND due_date <= ? AND suspended_at IS NULL
+        SUM(CASE WHEN state = 'review' AND due_date <= ? AND suspended_at IS NULL AND ${NOT_ARCHIVED}
                  AND (buried_until IS NULL OR buried_until <= ?) THEN 1 ELSE 0 END) AS due_count,
         SUM(CASE WHEN state = 'review' AND stability >= ${MATURE_STABILITY_DAYS} THEN 1 ELSE 0 END) AS mature_count
       FROM flashcards
@@ -2653,6 +2656,16 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     }
   }
 
+  async setDeckArchived(deckId: string, archived: boolean): Promise<void> {
+    const now = this.getCurrentTimestamp();
+    this.emitSyncOp(await writeDeckArchive(this, deckId, archived ? now : null, now));
+  }
+
+  async changeCardTags(cardIds: string[], change: CardTagChange): Promise<void> {
+    const op = await writeCardTags(this, cardIds, change, this.getCurrentTimestamp());
+    if (op) this.emitSyncOp(op);
+  }
+
   async suspendCard(cardId: string): Promise<void> {
     const now = this.getCurrentTimestamp();
     await this.executeSql(
@@ -3073,7 +3086,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       const { sql, params } = this.buildFilterQuery(
         deck.filterDefinition,
         "COUNT(*)",
-        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${NOT_EXAM_DECK_CARD}`,
+        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${CUSTOM_DECK_SERVES}`,
         ["new", now, now]
       );
       const results = (await this.querySql(sql, params)) as (string | number | null)[][];
@@ -3095,7 +3108,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       const { sql, params } = this.buildFilterQuery(
         deck.filterDefinition,
         "COUNT(*)",
-        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${NOT_EXAM_DECK_CARD}`,
+        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${CUSTOM_DECK_SERVES}`,
         ["review", now, now]
       );
       const results = (await this.querySql(sql, params)) as (string | number | null)[][];
@@ -3133,7 +3146,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       const { sql, params } = this.buildFilterQuery(
         deck.filterDefinition,
         "f.*",
-        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${NOT_EXAM_DECK_CARD}`,
+        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${CUSTOM_DECK_SERVES}`,
         ["review", now, now]
       );
       const results = (await this.querySql(`${sql} ORDER BY f.due_date ASC`, params)) as (string | number | null)[][];
@@ -3155,7 +3168,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
       const { sql, params } = this.buildFilterQuery(
         deck.filterDefinition,
         "f.*",
-        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${NOT_EXAM_DECK_CARD}`,
+        `f.state = ? AND f.due_date <= ? AND f.suspended_at IS NULL AND (f.buried_until IS NULL OR f.buried_until <= ?) AND ${CUSTOM_DECK_SERVES}`,
         ["new", now, now]
       );
       const results = (await this.querySql(`${sql} ORDER BY f.due_date ASC`, params)) as (string | number | null)[][];
@@ -3533,6 +3546,20 @@ export abstract class BaseDatabaseService implements IDatabaseService {
         }
       } catch {
         this.debugLog("Backup does not contain card_state_overlays table, skipping");
+      }
+
+      try {
+        const archives = await this.queryBackupDatabase(backupDb, "SELECT deck_id, archived_at, modified FROM deck_archives");
+        for (const row of archives) await this.executeSql(UPSERT_DECK_ARCHIVE_SQL, row);
+      } catch {
+        this.debugLog("Backup does not contain deck_archives table, skipping");
+      }
+
+      try {
+        const tags = await this.queryBackupDatabase(backupDb, "SELECT flashcard_id, tag, present, modified FROM card_tags");
+        for (const row of tags) await this.executeSql(UPSERT_CARD_TAG_SQL, row);
+      } catch {
+        this.debugLog("Backup does not contain card_tags table, skipping");
       }
 
       // Restore anchor bindings (append-only, first writer wins) so anchored

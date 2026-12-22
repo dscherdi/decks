@@ -6,9 +6,13 @@ import type { FilterDefinition, Flashcard } from "../database/types";
 import type { DecksSettings } from "../settings";
 import type { Svelte5MountedComponent } from "../types/svelte-components";
 import FlashcardManagerPanel from "./FlashcardManagerPanel.svelte";
+import type { OpenCardEditor } from "./cards/card-editor-types";
 import type { EditCommitPayload, EditTarget } from "./FlashcardManagerEditTypes";
 
-export type FlashcardManagerComponent = Svelte5MountedComponent;
+export type FlashcardManagerComponent = Svelte5MountedComponent & {
+  setSearch: (text: string) => void;
+  refresh: () => Promise<void>;
+};
 
 export interface FlashcardManagerThresholds {
   leechThreshold: number;
@@ -23,11 +27,15 @@ export interface ManagerPanelOptions {
   thresholds: FlashcardManagerThresholds;
   editTarget: EditTarget | null;
   initialFilter: FilterDefinition | null;
+  /** The custom deck whose cards the browser opens with. */
+  initialCustomDeckId: string | null;
+  initialColumns: string[];
+  onColumnsChange: (columns: string[]) => void;
   initialColumnWidths: Record<string, number>;
   onDeckListChanged?: () => void | Promise<void>;
   onCleanupOrphans?: () => Promise<void>;
   onColumnWidthsChange?: (widths: Record<string, number>) => void;
-  onEditCard?: (card: Flashcard) => Promise<void>;
+  onOpenEditor?: OpenCardEditor;
   onBatchRefactor?: (cards: Flashcard[]) => Promise<void>;
   /** Runs once a custom deck's edit is saved. */
   onEditSaved: () => void;
@@ -51,7 +59,10 @@ export function mountManagerPanel(target: HTMLElement, o: ManagerPanelOptions): 
       onCleanupOrphans: o.onCleanupOrphans ?? null,
       initialColumnWidths: o.initialColumnWidths,
       onColumnWidthsChange: o.onColumnWidthsChange ?? null,
-      onEditCard: o.onEditCard ?? null,
+      onOpenEditor: o.onOpenEditor ?? null,
+      initialCustomDeckId: o.initialCustomDeckId,
+      initialColumns: o.initialColumns,
+      onColumnsChange: o.onColumnsChange,
       aiEnabled: o.settings.ai.enabled,
       onBatchRefactor: o.onBatchRefactor ?? null,
       onCommitEdit: async (

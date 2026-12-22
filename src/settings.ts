@@ -65,6 +65,8 @@ export interface DecksSettings {
     // Inline card delimiters for every profile; a change stops cards written with the old ones.
     inlineDelimiter: string;
     inlineReverseDelimiter: string;
+    // Heading tag whose section's cards also get a reverse; empty turns it off.
+    reverseTag: string;
   };
 
   // Canvas decks: any Obsidian .canvas file inside `folderPath` becomes a
@@ -102,6 +104,8 @@ export interface DecksSettings {
     // Per-column widths (in pixels) for the flashcard manager table.
     // Empty object means use defaults from the grid template.
     managerColumnWidths: Record<string, number>;
+    // Optional card browser columns that are shown.
+    managerColumns: string[];
     // Width (px) of the AI generator's PDF pane; unset uses the default.
     aiPdfPaneWidth?: number;
     // Plugin version whose release notes have been shown. Empty means they
@@ -231,6 +235,7 @@ export const DEFAULT_SETTINGS: DecksSettings = {
     ignoredTags: [],
     inlineDelimiter: "::",
     inlineReverseDelimiter: ":::",
+    reverseTag: "#reverse",
   },
 
   canvasDecks: {
@@ -251,6 +256,7 @@ export const DEFAULT_SETTINGS: DecksSettings = {
     collapsedDeckNodeIds: [],
     statisticsRecentScopes: [],
     managerColumnWidths: {},
+    managerColumns: [],
     lastSeenVersion: "",
     showReleaseNotesOnUpdate: true,
   },
