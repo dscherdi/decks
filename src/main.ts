@@ -17,6 +17,7 @@ import type { Extension } from "@codemirror/state";
 import { decksHideAnchorTokens } from "./editor/hide-anchor-tokens";
 import { openVaultPdf } from "./utils/pdf-open";
 import { clozeMarkRole } from "./utils/cloze-marks";
+import { keepInCode, markCodeClozes } from "./utils/code-clozes";
 import { AiSourcePdfStore } from "./services/AiSourcePdfStore";
 import { DirectoryService, directoryErrorMessage } from "./services/DirectoryService";
 import { isFreshInstall } from "./utils/first-install";
@@ -438,6 +439,9 @@ export default class DecksPlugin extends Plugin {
         }
         if (!this.settings.sectionDecksRereadV1Done) {
           this.app.workspace.onLayoutReady(() => void this.rereadSectionDecksOnce());
+        }
+        if (this.app.loadLocalStorage(CODE_CLOZES_READ_KEY) !== "1") {
+          this.app.workspace.onLayoutReady(() => void this.rereadCodeBlockClozesOnce());
         }
         void this.eachDecksView((view) => view.refresh());
       });
@@ -1234,7 +1238,9 @@ export default class DecksPlugin extends Plugin {
         const revealed = container.getAttribute("data-decks-cloze-revealed") === "true";
 
         let markCount = parseInt(container.getAttribute("data-decks-cloze-counter") || "0", 10);
+        markCodeClozes(el);
         const marks = el.querySelectorAll("mark");
+        const spans: HTMLElement[] = [];
 
         marks.forEach((mark) => {
           const text = mark.textContent || "";
@@ -1261,7 +1267,9 @@ export default class DecksPlugin extends Plugin {
           }
 
           mark.replaceWith(span);
+          spans.push(span);
         });
+        spans.forEach((span) => keepInCode(span));
 
         container.setAttribute("data-decks-cloze-counter", String(markCount));
       });
@@ -1432,6 +1440,17 @@ export default class DecksPlugin extends Plugin {
       await this.eachDecksView((view) => view.refreshDecksAndStats());
     } catch (error) {
       this.logger.debug("section deck re-read failed", error);
+    }
+  }
+
+  // Each device keeps its own database, so each reads these notes once more for itself.
+  private async rereadCodeBlockClozesOnce(): Promise<void> {
+    try {
+      const reread = await this.deckManager.rereadCodeBlockClozes();
+      this.app.saveLocalStorage(CODE_CLOZES_READ_KEY, "1");
+      if (reread > 0) await this.eachDecksView((view) => view.refreshDecksAndStats());
+    } catch (error) {
+      this.logger.debug("code block cloze re-read failed", error);
     }
   }
 
@@ -3239,6 +3258,8 @@ export default class DecksPlugin extends Plugin {
 const NEW_NOTEBOOK_PREFIX = "new:";
 /** Set in this vault's local storage once the offer of a pack was put away. */
 const PACK_OFFER_KEY = "decks-pack-offer-dismissed";
+/** Set in this vault's local storage once notes with highlights in code blocks were read again. */
+const CODE_CLOZES_READ_KEY = "decks-code-block-clozes-read";
 
 /** The notebook a generator tab from an earlier version showed, as a Decks tab route. */
 function notebookRouteOf(state: unknown): DashboardRoute {

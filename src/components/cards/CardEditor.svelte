@@ -20,7 +20,7 @@
   } from "../../utils/attachments";
   import { FilePickerModal } from "../../utils/file-picker";
   import { isReverseCard, reverseFieldDefs } from "../../utils/reverse-card";
-  import { buildInlineLine, validateInlineEdit, type InlineCardEdit } from "@decks/core";
+  import { buildInlineLine, hasClozeDeletion, validateInlineEdit, type InlineCardEdit } from "@decks/core";
   import { inlineRefusalSegments, type InlineEditSource } from "../../utils/inline-edit";
 
   export let card: Flashcard;
@@ -366,7 +366,7 @@
   }
 
   $: clozeValid =
-    card.type !== "cloze" || /==((?:(?!==).)+)==/.test(clozeSentence);
+    card.type !== "cloze" || hasClozeDeletion(clozeSentence);
   // A reverse card's back is its note's heading.
   $: headerValid =
     card.type !== "header-paragraph" ||

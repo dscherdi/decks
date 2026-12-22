@@ -14,6 +14,7 @@ import {
   NOTE_ORDER_PENDING_DECK_SQL,
   NOTE_ORDER_PENDING_DECKS_SQL,
   applyDeckDailyLimits,
+  decksWithCodeBlockClozes,
   generateDeckGroupId,
   groupDayCounts,
   generateDeckId,
@@ -424,6 +425,19 @@ export class DeckManager {
       const before = await this.db.countTotalCards(deck.id);
       await this.syncFlashcardsForDeck(deck.id, undefined, { force: true, refuseEmptyResult: true });
       reread.push({ name: deck.name, lost: Math.max(0, before - (await this.db.countTotalCards(deck.id))) });
+    }
+    return reread;
+  }
+
+  /** Reads the notes again whose cloze cards may come from a highlight in a code block; returns how many. */
+  async rereadCodeBlockClozes(): Promise<number> {
+    let reread = 0;
+    const deckIds = await decksWithCodeBlockClozes(this.db);
+    for (const { id, filepath } of await this.db.getAllDeckSyncMeta()) {
+      if (!deckIds.has(id) || isDirectoryDeckPath(filepath)) continue;
+      if (!(this.vault.getAbstractFileByPath(filepath) instanceof TFile)) continue;
+      await this.syncFlashcardsForDeck(id, undefined, { force: true, refuseEmptyResult: true });
+      reread++;
     }
     return reread;
   }

@@ -21,6 +21,7 @@
   import { computeCardHealth } from "@decks/core";
   import {
     blankClozeDeletions,
+    replaceClozeDeletions,
     classifyExamBody,
     indexSetsEqual,
     shuffleInPlace,
@@ -186,7 +187,7 @@
   function handleCopyBack() {
     if (currentCard) {
       const text = isClozeType(currentCard.type)
-        ? clozeContent(currentCard).replace(/==((?:(?!==).)+)==/g, "$1")
+        ? replaceClozeDeletions(clozeContent(currentCard), (deletion) => deletion.text)
         : currentCard.back;
       navigator.clipboard.writeText(text).catch(console.error);
     }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
   import {
+    editProse,
     EXAM_TARGET_BLANK,
     examQuestionText,
     groupExamExercises,
@@ -22,6 +23,7 @@
   import type { Flashcard } from "../../database/types";
   import { listenOnHostWindow } from "../../utils/host-window";
   import { enlargeFigures } from "../../utils/zoomable-figures";
+  import { replaceMarker } from "../../utils/code-clozes";
   import DocInfoButton from "../DocInfoButton.svelte";
   import BackButton from "../../dashboard/BackButton.svelte";
 
@@ -469,16 +471,26 @@
     return { destroy() {} };
   }
 
-  // Blank markers are text: "[...]" is no link and a "____" line no rule.
+  // Blank markers are text: "[...]" is no link and a "____" line no rule. In code they are text already.
   function blanksAsText(text: string): string {
-    return text.split("[...]").join("\\[...\\]").split("____").join("\\_\\_\\_\\_");
+    return editProse(text, (line) =>
+      line.split("[...]").join("\\[...\\]").split("____").join("\\_\\_\\_\\_")
+    );
+  }
+
+  interface AnswerText {
+    text: string;
+    source: string;
+    /** An answer in code, shown as written. */
+    code?: boolean;
   }
 
   /** Markdown for an answer or result line, so its math renders as in the question. */
-  function md(el: HTMLElement, p: { text: string; source: string }): { update(next: { text: string; source: string }): void } {
-    const draw = (next: { text: string; source: string }) => {
+  function md(el: HTMLElement, p: AnswerText): { update(next: AnswerText): void } {
+    const draw = (next: AnswerText) => {
       el.empty();
-      void renderMarkdown(next.text, el, next.source);
+      if (next.code) el.createEl("code", { text: next.text });
+      else void renderMarkdown(next.text, el, next.source);
     };
     draw(p);
     return { update: draw };
@@ -511,29 +523,18 @@
   }
 
   function swapSentinel(root: HTMLElement, index: number): void {
-    const walker = activeDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let node: Node | null = walker.nextNode();
-    while (node) {
-      const text = node.nodeValue ?? "";
-      const at = text.indexOf(EXAM_TARGET_BLANK);
-      if (at >= 0 && node instanceof Text && node.parentElement) {
-        const input = activeDocument.createElement("input");
-        input.type = "text";
-        input.className = "decks-exam-blank-input";
-        input.placeholder = t.typeAnswerPlaceholder;
-        input.value = index === currentIndex ? typedText : typedAnswerAt(index);
-        input.disabled = attempt.isLocked(index);
-        input.addEventListener("focus", () => focusQuestion(index));
-        input.addEventListener("input", () => typeAt(index, input.value));
-        const after = node.splitText(at);
-        after.nodeValue = (after.nodeValue ?? "").slice(EXAM_TARGET_BLANK.length);
-        node.parentElement.insertBefore(input, after);
-        clozeInputs.set(index, input);
-        if (index === currentIndex) input.focus();
-        return;
-      }
-      node = walker.nextNode();
-    }
+    const input = activeDocument.createElement("input");
+    input.type = "text";
+    input.className = "decks-exam-blank-input";
+    input.placeholder = t.typeAnswerPlaceholder;
+    input.value = index === currentIndex ? typedText : typedAnswerAt(index);
+    input.disabled = attempt.isLocked(index);
+    input.addEventListener("focus", () => focusQuestion(index));
+    input.addEventListener("input", () => typeAt(index, input.value));
+    replaceMarker(root, EXAM_TARGET_BLANK, input, () => {
+      clozeInputs.set(index, input);
+      if (index === currentIndex) input.focus();
+    });
   }
 
   // Selection and reveal state are passed in so the template expression
@@ -753,7 +754,7 @@
                         {/if}
                         <div class="decks-exam-correct-answer">
                           <span class="decks-exam-label">{t.correctAnswer}:</span>
-                          <span class="decks-exam-md" use:md={{ text: q.expectedAnswer ?? "", source: q.card.sourceFile }}></span>
+                          <span class="decks-exam-md" use:md={{ text: q.expectedAnswer ?? "", source: q.card.sourceFile, code: q.answerInCode }}></span>
                         </div>
                         <div class="decks-exam-self-question">{t.selfPromptQuestion}</div>
                         <div class="decks-exam-self-buttons">
@@ -778,7 +779,7 @@
                         {#if q.kind === "type-in"}
                           <div class="decks-exam-correct-answer">
                             <span class="decks-exam-label">{t.correctAnswer}:</span>
-                            <span class="decks-exam-md" use:md={{ text: qOutcome.correctAnswerText, source: q.card.sourceFile }}></span>
+                            <span class="decks-exam-md" use:md={{ text: qOutcome.correctAnswerText, source: q.card.sourceFile, code: q.answerInCode }}></span>
                           </div>
                         {/if}
                       </div>
@@ -838,11 +839,11 @@
         <div class="decks-exam-self-prompt">
           <div>
             <span class="decks-exam-label">{t.yourAnswer}:</span>
-            <span class="decks-exam-md" use:md={{ text: typedAnswerAt(reviewIndex), source: reviewQuestion.card.sourceFile }}></span>
+            <span class="decks-exam-md" use:md={{ text: typedAnswerAt(reviewIndex), source: reviewQuestion.card.sourceFile, code: reviewQuestion.answerInCode }}></span>
           </div>
           <div class="decks-exam-correct-answer">
             <span class="decks-exam-label">{t.correctAnswer}:</span>
-            <span class="decks-exam-md" use:md={{ text: reviewQuestion.expectedAnswer ?? "", source: reviewQuestion.card.sourceFile }}></span>
+            <span class="decks-exam-md" use:md={{ text: reviewQuestion.expectedAnswer ?? "", source: reviewQuestion.card.sourceFile, code: reviewQuestion.answerInCode }}></span>
           </div>
           <div class="decks-exam-self-question">{t.selfPromptQuestion}</div>
           <div class="decks-exam-self-buttons">
@@ -902,14 +903,14 @@
               <div>
                 <span class="decks-exam-label">{t.yourAnswer}:</span>
                 {#if row.outcome.givenAnswerText}
-                  <span class="decks-exam-md" use:md={{ text: row.outcome.givenAnswerText, source: row.question.card.sourceFile }}></span>
+                  <span class="decks-exam-md" use:md={{ text: row.outcome.givenAnswerText, source: row.question.card.sourceFile, code: row.question.answerInCode }}></span>
                 {:else}
                   —
                 {/if}
               </div>
               <div>
                 <span class="decks-exam-label">{t.correctAnswer}:</span>
-                <span class="decks-exam-md" use:md={{ text: row.outcome.correctAnswerText, source: row.question.card.sourceFile }}></span>
+                <span class="decks-exam-md" use:md={{ text: row.outcome.correctAnswerText, source: row.question.card.sourceFile, code: row.question.answerInCode }}></span>
               </div>
               {#if missPageByCard.get(row.question.card.id)}
                 <span class="decks-exam-result-page"

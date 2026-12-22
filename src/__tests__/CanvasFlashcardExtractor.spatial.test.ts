@@ -179,6 +179,22 @@ describe("CanvasFlashcardExtractor spatial extraction", () => {
     expect(cards.map((c) => c.clozeOrder).sort()).toEqual([0, 1]);
   });
 
+  it("skips highlights in a code block, and keeps the key of the ones after it", () => {
+    const code = "```js\nif (a === b && c === d) {}\n```";
+    const extract = (text: string) =>
+      CanvasFlashcardExtractor.extract(
+        buildCanvas([{ id: "A", text: "Branch" }, { id: "B", text }], [{ id: "e1", fromNode: "A", toNode: "B" }]),
+        2,
+        undefined,
+        true,
+      );
+
+    expect(extract(code).map((c) => [c.type, c.back])).toEqual([["spatial", code]]);
+    expect(extract(`${code}\nIt is ==true==.`).map((c) => [c.type, c.clozeText, c.clozeOrder, c.anchorKey])).toEqual([
+      ["cloze", "true", 0, "e:e1#1"],
+    ]);
+  });
+
   it("keeps cloze markup literal when clozeEnabled=false", () => {
     const json = buildCanvas(
       [

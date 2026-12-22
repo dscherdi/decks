@@ -839,7 +839,7 @@ function validateEdits(edits: FlashcardEdits): InternalApply | null {
       return fail("invalid_edit", e().frontEmpty);
     }
     // An inline cloze may hold its deletions in the question.
-    if (!/==((?:(?!==).)+)==/.test(edits.sentence) && !/==((?:(?!==).)+)==/.test(edits.front)) {
+    if (!hasClozeDeletion(edits.sentence) && !hasClozeDeletion(edits.front)) {
       return fail("invalid_edit", e().clozeNeedsSpan);
     }
   }
