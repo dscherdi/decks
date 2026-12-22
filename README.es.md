@@ -88,8 +88,8 @@ Importa un `.apkg` de Anki con su multimedia y su historial de repasos, o migra 
 
 Decks funciona sin conexión y no envía telemetría. Solo usa la red para estas funciones:
 
-- **Biblioteca de mazos.** Para descargar un mazo necesitas una cuenta gratuita de DecksMD, con la sesión iniciada en el sitio web. El plugin obtiene los detalles y el archivo del mazo de `decksmd.app`, y una imagen de mazo que falte mediante el hash de su contenido. No se envía nada de tu vault. [Términos de la biblioteca de mazos](https://decksmd.app/legal/deck-directory).
-- **Funciones de IA.** Desactivadas hasta que añadas una clave de API o vincules DecksMD Pro, una suscripción de pago con prueba gratuita. Con tu propia clave, las peticiones van directamente al proveedor que elijas; con Pro, al backend de DecksMD, que carga tu plan y tu cuota cuando abres los ajustes. Una petición lleva solo aquello con lo que trabaja esa función, nunca todo tu vault ni tu historial de repasos.
+- **Biblioteca de mazos.** Para descargar un mazo no necesitas ninguna cuenta. El plugin obtiene los detalles y el archivo del mazo de `decksmd.app`, y una imagen de mazo que falte mediante el hash de su contenido. No se envía nada de tu vault. [Términos de la biblioteca de mazos](https://decksmd.app/legal/deck-directory).
+- **Funciones de IA.** Desactivadas hasta que añadas una clave de API o vincules DecksMD Pro, que se paga con créditos de prepago; las cuentas nuevas empiezan con créditos gratis. Con tu propia clave, las peticiones van directamente al proveedor que elijas; con Pro, al backend de DecksMD, que carga tu saldo de créditos cuando abres los ajustes. Una petición lleva solo aquello con lo que trabaja esa función, nunca todo tu vault ni tu historial de repasos.
 - **Las claves de API** se guardan en `ai-keys.json` en la carpeta del plugin, no en `data.json`. Un servicio que sincroniza toda la carpeta del vault, como iCloud Drive o Dropbox, también copia ese archivo; exclúyelo allí si no quieres que lo haga.
 - **Enlace a la app del móvil.** El pie de la pestaña Decks enlaza a la página de la app DecksMD. Es texto incluido en el plugin: no se descarga nada para mostrarlo.
 

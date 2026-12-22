@@ -88,8 +88,8 @@ Importe um `.apkg` do Anki com a mídia e o histórico de revisão, ou migre car
 
 O Decks funciona offline e não envia telemetria. Ele usa a rede apenas para estes recursos:
 
-- **Biblioteca de baralhos.** Baixar um baralho exige uma conta DecksMD gratuita, com login feito no site. O plugin busca os dados e o arquivo do baralho em `decksmd.app`, e uma imagem de baralho que esteja faltando, pelo hash do conteúdo. Nada do seu cofre é enviado. [Termos da biblioteca de baralhos](https://decksmd.app/legal/deck-directory).
-- **Recursos de IA.** Desativados até você adicionar uma chave de API ou vincular o DecksMD Pro, uma assinatura paga com teste gratuito. Com sua própria chave, as solicitações vão direto para o provedor que você escolher; com o Pro, para o backend do DecksMD, que carrega seu plano e sua cota quando você abre as configurações. Uma solicitação leva apenas aquilo com que o recurso trabalha, nunca o seu cofre inteiro nem o seu histórico de revisão.
+- **Biblioteca de baralhos.** Baixar um baralho não exige conta. O plugin busca os dados e o arquivo do baralho em `decksmd.app`, e uma imagem de baralho que esteja faltando, pelo hash do conteúdo. Nada do seu cofre é enviado. [Termos da biblioteca de baralhos](https://decksmd.app/legal/deck-directory).
+- **Recursos de IA.** Desativados até você adicionar uma chave de API ou vincular o DecksMD Pro, que é pago com créditos pré-pagos; contas novas começam com créditos grátis. Com sua própria chave, as solicitações vão direto para o provedor que você escolher; com o Pro, para o backend do DecksMD, que carrega seu saldo de créditos quando você abre as configurações. Uma solicitação leva apenas aquilo com que o recurso trabalha, nunca o seu cofre inteiro nem o seu histórico de revisão.
 - **Chaves de API** ficam em `ai-keys.json` na pasta do plugin, não em `data.json`. Um serviço que sincroniza a pasta inteira do cofre, como iCloud Drive ou Dropbox, também copia esse arquivo; exclua-o nesse serviço se não quiser isso.
 - **Link para o app de celular.** O rodapé da aba Decks leva à página do app DecksMD. É um texto incluído no plugin: nada é buscado para exibi-lo.
 
