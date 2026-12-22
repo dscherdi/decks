@@ -67,7 +67,7 @@ import {
 } from "@decks/core";
 import { EXAMS_PROFILE_ID, getExamDeckTag } from "@decks/core";
 import { AnchorUpgrader, occlusionFromEmbed, parseHeaderLevels, schedulesFsrs7 } from "@decks/core";
-import { hasReverseTag, isUntagged, locateCardHost, parseOptionsFor, reverseTagFrom, type ParseOptions } from "@decks/core";
+import { hasReverseTag, isUntagged, loadStudyGoals, locateCardHost, parseOptionsFor, reverseTagFrom, type ParseOptions } from "@decks/core";
 import { canvasNodeText, type InlineEditSource } from "./utils/inline-edit";
 import { forwardCard } from "./utils/reverse-card";
 import { DeviceLocalState } from "./services/DeviceLocalState";
@@ -1192,6 +1192,7 @@ export default class DecksPlugin extends Plugin {
             }
             await this.handleFileRename(file, oldPath);
           }
+          if (file instanceof TFolder) await this.handleFolderRename(file, oldPath);
         })
       );
 
@@ -3069,6 +3070,16 @@ export default class DecksPlugin extends Plugin {
     if (!deckTag) return !this.deckManager.taggedNotes.has(path);
     const deck = await this.db.getDeckByFilepath(path);
     return deck !== null && deck.tag === deckTag;
+  }
+
+  /** A folder's decks follow through their notes; its goals are kept by path. */
+  private async handleFolderRename(folder: TFolder, oldPath: string): Promise<void> {
+    const from = `folder:${oldPath}`;
+    const goals = await loadStudyGoals(this.db);
+    if (!goals.some(({ scope }) => scope === from || scope.startsWith(`${from}/`))) return;
+    await this.db.moveStudyGoal(from, `folder:${folder.path}`);
+    await this.db.save();
+    await this.eachDecksView((view) => view.refreshStats());
   }
 
   async handleFileRename(file: TAbstractFile, oldPath: string): Promise<void> {

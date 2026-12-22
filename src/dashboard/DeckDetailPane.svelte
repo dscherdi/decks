@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { I18n, readinessPercent, type TreeNode } from "@decks/core";
+  import { goalText, I18n, readinessPercent, type TreeNode } from "@decks/core";
   import { setIcon } from "obsidian";
   import type { DeckDetail } from "./types";
   import MasteryRing from "./MasteryRing.svelte";
@@ -12,12 +12,17 @@
     onOpenNote: (node: TreeNode) => void;
     /** Opens one review session's own options for the deck or group. */
     onOptions: (node: TreeNode) => void;
+    /** Sets the row's goal, or changes the one it has. */
+    onGoal: (node: TreeNode) => void;
   }
 
-  const { onStudy, onCram, onBrowse, onStatistics, onOpenNote, onOptions }: Props = $props();
+  const { onStudy, onCram, onBrowse, onStatistics, onOpenNote, onOptions, onGoal }: Props = $props();
 
   const t = I18n.t;
   const d = t.dashboard;
+  const g = t.goals;
+  const number = new Intl.NumberFormat(I18n.code);
+  const percent = new Intl.NumberFormat(I18n.code, { style: "percent" });
   const RING = 2 * Math.PI * 23;
 
   let detail = $state.raw<DeckDetail | null>(null);
@@ -156,6 +161,39 @@
             ></span>
           {/each}
         </div>
+      </div>
+    {/if}
+
+    {#if detail.goal || detail.canGoal}
+      {@const entry = detail.goal}
+      <div class="decks-dash-detail-goal">
+        <div class="decks-dash-goal-line">
+          <span class="decks-dash-overline">{g.overline}</span>
+          <button type="button" class="decks-dash-link" onclick={() => onGoal(node)}>
+            {!entry ? g.row : entry.day === "passed" ? g.newDate : g.edit}
+          </button>
+        </div>
+        {#if entry}
+          {@const text = goalText(entry, detail.today, g, I18n.code)}
+          {@const total = number.format(entry.cards)}
+          <span>
+            {entry.day === "passed"
+              ? text.date
+              : I18n.format(g.dateNote, { weekday: text.date, when: text.when })}
+          </span>
+          <span class="decks-dash-goal-bar" aria-hidden="true"><i style:--decks-bar={entry.cards > 0 ? entry.seen / entry.cards : 0}></i></span>
+          {#if entry.day === "passed"}
+            <span class="decks-dash-muted">
+              {entry.seen >= entry.cards ? I18n.format(g.overAll, { total }) : I18n.format(g.overSeen, { seen: number.format(entry.seen), total })}
+            </span>
+          {:else}
+            <span class="decks-dash-muted">{text.news ? text.seen : `${g.onTrack} · ${text.seen}`}</span>
+            {#if text.news}<span class="decks-dash-muted">{text.news}</span>{/if}
+            {#if entry.remembered !== null}
+              <span class="decks-dash-muted">{I18n.format(g.recall, { percent: percent.format(entry.remembered), date: text.date })}</span>
+            {/if}
+          {/if}
+        {/if}
       </div>
     {/if}
 

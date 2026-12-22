@@ -2781,6 +2781,342 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   font-size: var(--font-ui-small);
 }
 
+/* --- Study goals: the cards under What's next, the deck details and the dialog --- */
+
+.decks-dash .decks-dash-goal-title {
+  align-self: flex-start;
+  max-width: 100%;
+  height: auto;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  text-align: start;
+  white-space: normal;
+}
+
+/* On a phone a plain button has the card's own colour in the light theme. */
+.is-mobile .decks-dash-goal button:not(.decks-dash-goal-title) {
+  background: var(--interactive-hover);
+}
+
+.decks-dash-goal-title > span {
+  font-weight: var(--font-semibold);
+  overflow-wrap: anywhere;
+}
+
+.decks-dash-goal-title:hover > span {
+  text-decoration: underline;
+}
+
+.decks-dash-goal-progress {
+  flex: 0 1 210px;
+  min-width: 10em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+}
+
+.decks-dash-goal-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.decks-dash-goal-line > .decks-dash-muted:last-child {
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+.decks-dash-goal-state {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.decks-dash-goal-icon {
+  display: inline-flex;
+  align-self: center;
+  color: var(--color-green);
+  --icon-size: 14px;
+  --icon-stroke: 2.6px;
+}
+
+.decks-dash-goal-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--background-modifier-border);
+}
+
+.decks-dash-goal-bar > i {
+  display: block;
+  width: calc(var(--decks-bar) * 100%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--interactive-accent);
+}
+
+.decks-dash-goal-news {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding-top: var(--size-4-2);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.decks-dash-goal-news > p {
+  flex: 1;
+  min-width: 14em;
+  margin: 0;
+  font-size: var(--font-ui-small);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+@container (max-width: 559px) {
+  .decks-dash-goal-progress,
+  .decks-dash-goal .decks-dash-goal-study {
+    flex: 1 1 100%;
+  }
+}
+
+.decks-dash-detail-goal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  padding: var(--size-4-3) 0;
+  border-block: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+}
+
+.decks-dash-detail-goal .decks-dash-goal-bar {
+  margin-block: 2px;
+}
+
+.modal.decks-modal.decks-goal-modal {
+  width: 640px;
+  min-width: 0;
+  max-width: 90vw;
+  height: auto;
+  max-height: 85vh;
+}
+
+/* The body reaches the window's edges, so its scrollbar keeps clear of the controls. */
+.decks-modal.decks-goal-modal > .modal-content {
+  height: auto;
+  min-height: 0;
+  margin-inline: calc(-1 * var(--size-4-4));
+}
+
+.decks-goal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-inline: var(--size-4-4);
+  overflow-y: auto;
+}
+
+.decks-goal-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: var(--size-4-3);
+}
+
+.decks-goal-small {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.45;
+}
+
+.decks-goal-row,
+.decks-goal-way {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2) var(--size-4-5);
+  padding: var(--size-4-3) 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.decks-goal-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.decks-goal-name {
+  color: var(--text-normal);
+}
+
+.decks-goal-days {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+
+.decks-goal-days .decks-goal-day {
+  width: 42px;
+  height: 30px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-s);
+}
+
+.decks-goal-day > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.decks-goal-day-on > span {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.decks-goal-plan {
+  padding: var(--size-4-4) 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.decks-goal-plan p {
+  margin: var(--size-4-1) 0 0;
+  line-height: 1.45;
+}
+
+.decks-goal-headline {
+  font-size: var(--font-ui-large);
+  font-weight: var(--font-semibold);
+}
+
+.decks-goal-ways {
+  margin-top: var(--size-4-3);
+}
+
+.decks-goal-use {
+  flex: none;
+}
+
+.decks-goal-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-4) var(--size-4-6);
+}
+
+.decks-goal-facts {
+  flex: 1;
+  min-width: 15em;
+}
+
+.decks-goal-weeks {
+  flex: 0 0 220px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.decks-goal-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 44px;
+}
+
+.decks-goal-chart-dense {
+  gap: 1px;
+}
+
+.decks-goal-week {
+  flex: 1;
+  min-width: 1px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.decks-goal-week > i {
+  flex: none;
+  height: calc(var(--decks-bar) * 100%);
+}
+
+.decks-goal-week-new {
+  background: var(--color-blue);
+}
+
+.decks-goal-week-review {
+  background: var(--color-green);
+}
+
+.decks-goal-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.decks-goal-ends > :last-child {
+  text-align: end;
+}
+
+.decks-goal-footer {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--size-4-2);
+  margin-inline: var(--size-4-4);
+  padding-top: var(--size-4-3);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.decks-goal-footer .decks-goal-remove {
+  margin-inline-end: auto;
+  color: var(--text-error);
+}
+
+.modal.decks-modal-mobile.decks-goal-modal > .modal-content {
+  flex: 1;
+  margin-inline: 0;
+  padding-bottom: var(--size-4-4);
+}
+
+.modal.decks-modal-mobile.decks-goal-modal .modal-title {
+  padding-inline-end: calc(var(--decks-modal-close-room) + var(--size-4-2));
+}
+
+.decks-modal-mobile .decks-goal-days-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.decks-modal-mobile .decks-goal-days .decks-goal-day {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: 40px;
+}
+
+.decks-modal-mobile .decks-goal-weeks {
+  flex: 1 1 100%;
+}
+
 /* ===== Image lightbox ===== */
 .decks-figures-enlarge :is(img, .mermaid, .decks-occlusion-stage):not(:is(a, button, label) *) {
   cursor: zoom-in;

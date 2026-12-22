@@ -14,6 +14,7 @@ import {
   ensureAddedColumns,
   mergeCardTags,
   mergeDeckArchives,
+  mergeStudyGoals,
   restoreLostProfileSwitches,
   ensureKeptReviewSums,
   FlashcardSynchronizer,
@@ -593,6 +594,18 @@ export class MainDatabaseService extends BaseDatabaseService {
 
             try {
               this.db.exec(`
+                INSERT INTO study_goals (scope, target_date, study_days, minutes, cards, modified)
+                SELECT r.scope, r.target_date, r.study_days, r.minutes, r.cards, r.modified FROM remote.study_goals r WHERE true
+                ON CONFLICT(scope) DO UPDATE SET target_date = excluded.target_date, study_days = excluded.study_days,
+                  minutes = excluded.minutes, cards = excluded.cards, modified = excluded.modified
+                WHERE excluded.modified > study_goals.modified
+              `);
+            } catch {
+              this.debugLog("Remote DB has no study_goals table, skipping");
+            }
+
+            try {
+              this.db.exec(`
                 INSERT INTO card_tags (flashcard_id, tag, present, modified)
                 SELECT r.flashcard_id, r.tag, r.present, r.modified FROM remote.card_tags r WHERE true
                 ON CONFLICT(flashcard_id, tag) DO UPDATE SET present = excluded.present, modified = excluded.modified
@@ -973,6 +986,7 @@ export class MainDatabaseService extends BaseDatabaseService {
             `);
 
             mergeDeckArchives(this.db, remoteDb);
+            mergeStudyGoals(this.db, remoteDb);
             mergeCardTags(this.db, remoteDb);
 
             // Merge profiles by effective timestamp COALESCE(deleted_at, modified).

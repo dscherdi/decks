@@ -14,6 +14,7 @@
     flattenDeckTree,
     allBranchIds,
     generateDeckGroupId,
+    goalScopeOf,
     I18n,
     DEFAULT_DECK_PROFILE,
     isDirectoryDeckPath,
@@ -41,6 +42,7 @@
 
   import DocInfoButton from "./DocInfoButton.svelte";
   import MasteryRing from "../dashboard/MasteryRing.svelte";
+  import type { GoalScope } from "../dashboard/goals";
   import { DeckResetModal } from "./DeckResetModal";
   import type { DeckSynchronizer } from "@/services/DeckSynchronizer";
   import type { IDatabaseService } from "@/database/DatabaseFactory";
@@ -90,6 +92,10 @@
   export let onCramDeckGroup: ((deckGroup: DeckGroup) => void) | undefined = undefined;
   /** Opens one review session's own options for a deck or group. */
   export let onStudyWithOptions: ((selection: DeckOrGroup) => void) | undefined = undefined;
+  /** Sets or changes the goal of a deck, folder, tag or package. */
+  export let onGoal: ((target: GoalScope) => void) | undefined = undefined;
+  /** Whether a scope has a goal, read when its menu opens. */
+  export let hasGoal: (scope: string) => boolean = () => false;
   export let isCramResumable:
     | ((deck: DeckWithProfile) => Promise<boolean>)
     | undefined = undefined;
@@ -230,6 +236,18 @@
     if (node.fileDeck) return { ...node.fileDeck, type: "file" };
     if (node.customDeck || node.kind === "section") return null;
     return node.group ?? groupForNode(node);
+  }
+
+  /** The row a goal is set on, as the group it studies; null when the list has no such row. */
+  export function groupOfGoal(scope: string): DeckGroup | null {
+    const stack = [...tree.sections];
+    while (stack.length > 0) {
+      const node = stack.shift();
+      if (!node) break;
+      if (!node.fileDeck && goalScopeOf(node) === scope) return groupForNode(node);
+      stack.push(...node.children);
+    }
+    return null;
   }
 
   /** Every deck on the list but exam decks, as one group. */
@@ -900,6 +918,10 @@
     if (onStudyWithOptions && !groupExamEnabled) {
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.(group)));
     }
+    if (!groupExamEnabled) {
+      const name = group.tag.replace(/^#/, "").split("/").pop() ?? group.name;
+      appendGoalOption(dropdown, { scope: `tag:${group.tag}`, name, deckIds: group.deckIds });
+    }
     if (onCramDeckGroup && !groupExamEnabled) dropdown.appendChild(cramOption);
     dropdown.appendChild(exportOption);
     dropdown.appendChild(configOption);
@@ -1060,6 +1082,7 @@
     if (onStudyWithOptions && !deckExamEnabled) {
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.({ ...deck, type: "file" })));
     }
+    if (!deckExamEnabled) appendGoalOption(dropdown, { scope: `deck:${deck.id}`, name: deck.name, deckIds: [deck.id] });
     if (onCramDeck && !deckExamEnabled) dropdown.appendChild(cramOption);
     // A directory deck has no note to open and is not the user's to re-export.
     const fromDirectory = isDirectoryDeckPath(deck.filepath);
@@ -1524,6 +1547,11 @@
     if (ask) dropdown.appendChild(buildDropdownOption(t.modals.aiGenerator.notebook.entryAskCards, () => ask(scope)));
   }
 
+  function appendGoalOption(dropdown: HTMLElement, target: GoalScope): void {
+    if (!onGoal) return;
+    dropdown.appendChild(buildDropdownOption(hasGoal(target.scope) ? t.goals.edit : t.goals.row, () => onGoal?.(target)));
+  }
+
   // Options menu for a folder / tag-folder node: subtree actions over a real
   // (backed tag) or synthetic (folder) deck group.
   function handleFolderConfigClick(node: TreeNode, event: Event) {
@@ -1554,6 +1582,8 @@
     if (onStudyWithOptions && !onlyExamDecks(node.deckIds)) {
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.(group)));
     }
+    const goalScope = goalScopeOf(node);
+    if (goalScope && !onlyExamDecks(node.deckIds)) appendGoalOption(dropdown, { scope: goalScope, name: node.name, deckIds: node.deckIds });
     if (onCramDeckGroup && !onlyExamDecks(node.deckIds)) {
       const cramOption = buildDropdownOption(t.deckList.cram, () =>
         onCramDeckGroup?.(group),

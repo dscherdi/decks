@@ -1,6 +1,6 @@
 import type { DeckLevels, TreeNode } from "@decks/core";
 // Simplified Svelte component types that work with TypeScript
-import type { Deck, DeckOrGroup, DeckStats } from "../database/types";
+import type { Deck, DeckGroup, DeckOrGroup, DeckStats } from "../database/types";
 import type { IDatabaseService } from "../database/DatabaseFactory";
 import type { DeckSynchronizer } from "../services/DeckSynchronizer";
 import type { DeckListSortColumn, DeckListSortMode, DeckListView } from "../settings";
@@ -89,6 +89,7 @@ export type DeckListPanelComponent = (
   selectionOf?(scope: { kind: string; id: string }): DeckOrGroup | null;
   selectionOfNode?(node: TreeNode): DeckOrGroup | null;
   everythingSelection?(name: string): DeckOrGroup | null;
+  groupOfGoal?(scope: string): DeckGroup | null;
   setLateCounts?(late: ReadonlyMap<string, number>): void;
   nodeIdOf?(scope: { kind: string; id: string }): string | null;
 };

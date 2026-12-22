@@ -29,6 +29,7 @@ import {
   ensureAddedColumns,
   mergeCardTags,
   mergeDeckArchives,
+  mergeStudyGoals,
   restoreLostProfileSwitches,
   ensureKeptReviewSums,
   foldDeckSpellings,
@@ -534,6 +535,7 @@ class SimpleDatabaseWorker {
       // suspend/bury cache columns on the final merged rows.
       this.mergeCardStateOverlays(remoteDb);
       mergeDeckArchives(this.db, remoteDb);
+      mergeStudyGoals(this.db, remoteDb);
       mergeCardTags(this.db, remoteDb);
       this.mergeProfiles(remoteDb);
       restoreLostProfileSwitches(this.db, remoteDb);

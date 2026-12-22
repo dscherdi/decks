@@ -1,4 +1,4 @@
-import type { DeckLevels, ExamNumbers, TreeNode } from "@decks/core";
+import type { DeckLevels, ExamNumbers, GoalEntry, TreeNode } from "@decks/core";
 import type { AnkiImportController } from "../services/AnkiImportController";
 import type { LibraryCopyService } from "../services/LibraryCopyService";
 import type { AiWorkbenchOptions } from "../components/ai-workbench-types";
@@ -68,6 +68,10 @@ export interface DeckDetail {
   mastery: { levels: DeckLevels; percent: number; mature: number; strong: number; mastered: number } | null;
   forecast: number[] | null;
   exam: ExamNumbers | null;
+  goal: GoalEntry | null;
+  canGoal: boolean;
+  /** The study day shown, as `YYYY-MM-DD`. */
+  today: string;
   canCram: boolean;
   canOpenNote: boolean;
 }
@@ -88,6 +92,11 @@ export interface DashboardHeaderExports {
 
 export interface WhatsNextExports {
   setNumbers(next: NextNumbers | null): void;
+}
+
+export interface GoalCardsExports {
+  /** The goals as they stand on a study day, given as `YYYY-MM-DD`. */
+  setGoals(entries: readonly GoalEntry[], today: string): void;
 }
 
 export interface DeckDetailExports {

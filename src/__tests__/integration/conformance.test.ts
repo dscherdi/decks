@@ -18,6 +18,7 @@ import { describeReverseTag } from "@decks/conformance/reverse-tag";
 import { describeUntaggedDecks } from "@decks/conformance/untagged-decks";
 import { describeSectionDecks } from "@decks/conformance/section-decks";
 import { describeStatisticsPeriod } from "@decks/conformance/statistics-period";
+import { describeStudyGoals } from "@decks/conformance/study-goal";
 import type { ConformanceHost } from "@decks/conformance/harness";
 import { setupTestDatabase, teardownTestDatabase } from "./database-test-utils";
 
@@ -48,3 +49,4 @@ describeReverseTag(host);
 describeUntaggedDecks(host);
 describeSectionDecks(host);
 describeStatisticsPeriod(host);
+describeStudyGoals(host);

@@ -54,6 +54,7 @@ const PROMPT_FLUSH_OPS: ReadonlySet<SyncOpV1["o"]> = new Set([
   "exam_session_complete",
   "directory_deck_remove",
   "deck_archive",
+  "study_goal",
   "card_tags",
   "directory_profile_settings",
 ]);
