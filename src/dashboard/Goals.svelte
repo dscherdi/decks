@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goalShare, goalsToday, goalsTodayText, goalText, I18n, type GoalEntry, type ScopeKind } from "@decks/core";
+  import { goalShare, goalsToday, goalsTodayText, goalText, I18n, type GoalChangeAction, type GoalEntry, type ScopeKind } from "@decks/core";
   import { setIcon } from "obsidian";
   import GoalRing from "./GoalRing.svelte";
   import type { GoalActions } from "./types";
@@ -11,7 +11,7 @@
     today: string;
   }
 
-  const { entries, today, folded: foldedAtFirst, onFold, onSet, onStudy, onEdit, onRemove, onWant }: Props = $props();
+  const { entries, today, folded: foldedAtFirst, onFold, onSet, onStudy, onEdit, onRemove, onAccept, onLonger, onWant }: Props = $props();
 
   /** Goals listed before the rest wait behind one line. */
   const FIRST = 3;
@@ -24,6 +24,22 @@
   const shown = $derived(all ? entries : entries.slice(0, FIRST));
   const sum = $derived(goalsToday(entries));
   const summary = $derived(goalsTodayText(sum, entries, g, I18n.code));
+
+  const changed = $derived(
+    entries.flatMap((entry) => {
+      const { aim, change } = goalText(entry, today, I18n.t, I18n.code);
+      return change ? [{ entry, aim, change }] : [];
+    })
+  );
+
+  function answer(entry: GoalEntry, action: GoalChangeAction): void {
+    if (action === "longer") {
+      onLonger(entry);
+      return;
+    }
+    if (action !== "ways") onAccept(entry);
+    if (action === "edit" || action === "ways") onEdit(entry);
+  }
 
   $effect(() => {
     onWant(folded ? [] : shown.map((entry) => entry.goal.scope));
@@ -54,7 +70,7 @@
     <span class="decks-dash-late"
       ><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg
       >{number.format(entry.late)} {d.late}</span
-    > ·
+    >{" · "}
   {/if}
 {/snippet}
 
@@ -77,16 +93,32 @@
         <button type="button" class="decks-dash-link decks-goals-set" onclick={onSet}
           ><span class="decks-goals-icon" use:icon={"plus"}></span>{g.row}</button
         >
-      {:else if summary}
+      {:else if summary || changed.length > 0}
         <span class="decks-goals-sum">
-          {summary}
+          {changed.length > 0 ? g.changed : summary}
           <GoalRing share={sum.today > 0 ? sum.done / sum.today : entries.some((entry) => entry.day === "done") ? 1 : 0} size={22} />
         </span>
       {/if}
     </div>
     {#if !folded}
+      {#if changed.length > 0}
+        <div class="decks-goals-changes" role="group" aria-label={g.changed}>
+          {#each changed as { entry, aim, change } (entry.goal.scope)}
+            <div class="decks-goals-change">
+              <span class="decks-dash-muted">{entry.name} · {aim}</span>
+              <strong>{change.title}</strong>
+              {#if change.text}<span class="decks-dash-muted">{change.text}</span>{/if}
+              <div class="decks-goals-answers">
+                {#each change.actions as { action, label } (action)}
+                  <button type="button" onclick={() => answer(entry, action)}>{label}</button>
+                {/each}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
       {#each shown as entry (entry.goal.scope)}
-        {@const text = goalText(entry, today, g, I18n.code)}
+        {@const text = goalText(entry, today, I18n.t, I18n.code)}
         {@const passed = entry.day === "passed"}
         <div class="decks-goals-row">
           <GoalRing share={goalShare(entry)} icon={iconOf(entry.kind)} />

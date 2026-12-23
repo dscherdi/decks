@@ -417,14 +417,14 @@ describe("Scheduler Deck Group Integration Tests", () => {
     });
   });
 
-  describe("hasReviewCardQuotaForDeckGroup", () => {
-    it("should return true when limit is disabled", async () => {
-      const hasQuota = await scheduler.hasReviewCardQuotaForDeckGroup(deckGroup);
+  describe("getDeckIdsWithReviewQuota", () => {
+    it("should return every deck when limit is disabled", async () => {
+      const eligible = await scheduler.getDeckIdsWithReviewQuota(deckGroup);
 
-      expect(hasQuota).toBe(true);
+      expect(eligible).toEqual(deckGroup.deckIds);
     });
 
-    it("should return true when under daily limit", async () => {
+    it("should return every deck when under daily limit", async () => {
       // Create profile with limit
       const limitProfileId = await db.createProfile({
         id: "profile_review_limit",
@@ -453,9 +453,9 @@ describe("Scheduler Deck Group Integration Tests", () => {
       const groups = await tagGroupService.aggregateByTag(decksWithProfile);
       const groupWithLimit = groups[0];
 
-      const hasQuota = await scheduler.hasReviewCardQuotaForDeckGroup(groupWithLimit);
+      const eligible = await scheduler.getDeckIdsWithReviewQuota(groupWithLimit);
 
-      expect(hasQuota).toBe(true);
+      expect(eligible).toEqual(groupWithLimit.deckIds);
     });
   });
 

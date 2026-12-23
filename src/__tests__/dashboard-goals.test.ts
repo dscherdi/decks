@@ -1,4 +1,4 @@
-import { DEFAULT_DECK_PROFILE, type DeckGroup, type DeckProfile, type GoalEntry } from "@decks/core";
+import { DEFAULT_DECK_PROFILE, type DeckGroup, type DeckProfile, type GoalDayPlan, type GoalEntry } from "@decks/core";
 import type { VaultLocalStorage } from "../utils/device-marks";
 import { goalGroup, goalsFold, vaultGoalPlans } from "../dashboard/goals";
 
@@ -79,7 +79,20 @@ it("keeps goal plans in the vault's device storage", () => {
   const store = new Map<string, string>();
   const plans = vaultGoalPlans(deviceStorage(store));
   const goal = entry().goal;
-  const plan = { pace: 10, unseen: 0, minutesForAll: 7, secondsPerCard: 17, remembered: 0.94 };
+  const plan: GoalDayPlan = {
+    pace: 10,
+    unseen: 0,
+    secondsPerAnswer: 6,
+    secondsPerCard: 17,
+    secondsPerReviewCard: 9,
+    secondsPerNewCard: 21,
+    remembered: 0.94,
+    date: "2027-02-12",
+    averageMinutes: 24,
+    lastNew: "2027-02-02",
+    caughtUp: "",
+    total: 240,
+  };
   plans.write(goal, "2026-12-22", plan);
   expect(store.size).toBe(1);
   expect(plans.read([goal]).get(goal.scope)).toMatchObject(plan);

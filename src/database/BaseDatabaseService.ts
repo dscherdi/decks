@@ -29,7 +29,7 @@ import type {
 import type { ConceptCard, RubricCode, SessionCounts } from "@decks/core";
 import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
-import { isUntagged, UNTAGGED_DECK_IDS, assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, moveDeckArchive, moveStudyGoal, CUSTOM_DECK_SERVES, NOT_ARCHIVED, SQL_QUERIES, UPSERT_CARD_TAG_SQL, UPSERT_DECK_ARCHIVE_SQL, UPSERT_STUDY_GOAL_SQL, writeCardTags, writeDeckArchive, writeStudyGoal, type CardTagChange, type GoalTerms, type SyncOpV1 } from "@decks/core";
+import { isUntagged, UNTAGGED_DECK_IDS, assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, moveDeckArchive, moveStudyGoal, CUSTOM_DECK_SERVES, NOT_ARCHIVED, SQL_QUERIES, STUDY_GOAL_COLUMNS, STUDY_GOAL_OLD_COLUMNS, UPSERT_CARD_TAG_SQL, UPSERT_DECK_ARCHIVE_SQL, UPSERT_STUDY_GOAL_SQL, writeCardTags, writeDeckArchive, writeStudyGoal, type CardTagChange, type GoalTerms, type SyncOpV1 } from "@decks/core";
 import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed, NEEDS_LOOK_SQL, parseNotebook } from "@decks/core";
 import { FSRS6_WEIGHTS_VERSION, liveSetDeletedAt, normalizeProfile, profileParsingChanged } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
@@ -3576,14 +3576,14 @@ export abstract class BaseDatabaseService implements IDatabaseService {
         this.debugLog("Backup does not contain card_tags table, skipping");
       }
 
-      try {
-        const goals = await this.queryBackupDatabase(
-          backupDb,
-          "SELECT scope, target_date, study_days, minutes, cards, modified FROM study_goals"
-        );
-        for (const row of goals) await this.executeSql(UPSERT_STUDY_GOAL_SQL, row);
-      } catch {
-        this.debugLog("Backup does not contain study_goals table, skipping");
+      for (const columns of [STUDY_GOAL_COLUMNS, STUDY_GOAL_OLD_COLUMNS]) {
+        try {
+          const goals = await this.queryBackupDatabase(backupDb, `SELECT ${columns} FROM study_goals`);
+          for (const row of goals) await this.executeSql(UPSERT_STUDY_GOAL_SQL, row);
+          break;
+        } catch {
+          this.debugLog("Backup does not contain such a study_goals table, skipping");
+        }
       }
 
       // Restore anchor bindings (append-only, first writer wins) so anchored

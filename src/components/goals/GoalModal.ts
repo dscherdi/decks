@@ -1,6 +1,6 @@
 import { Modal, Notice, Scope, type App } from "obsidian";
 import { mount, unmount } from "svelte";
-import { I18n, type GoalCover, type GoalTerms, type ScopeNode, type SolvedGoal, type StudyGoal } from "@decks/core";
+import { I18n, type GoalCover, type GoalDayPlan, type GoalTerms, type ScopeNode, type StudyGoal } from "@decks/core";
 import type { IDatabaseService } from "../../database/DatabaseFactory";
 import type { DecksSettings } from "../../settings";
 import { makeModalResponsive, type ResponsiveModalHandle } from "../../utils/responsive-modal";
@@ -15,7 +15,7 @@ export interface GoalModalOptions {
   db: IDatabaseService;
   settings: DecksSettings;
   /** The chosen terms, with their plan when it was worked out. */
-  onSave: (scope: string, terms: GoalTerms, solved: SolvedGoal | null) => Promise<void>;
+  onSave: (scope: string, terms: GoalTerms, plan: GoalDayPlan | null) => Promise<void>;
   onRemove: (scope: string) => Promise<void>;
 }
 
@@ -43,8 +43,8 @@ export class GoalModal extends Modal {
         db,
         settings,
         holdEscape: (onEscape: () => void) => this.holdEscape(onEscape),
-        onName: (name: string | null) => this.setTitle(name === null ? I18n.t.goals.row : I18n.format(I18n.t.goals.title, { name })),
-        onSave: (scope: string, terms: GoalTerms, solved: SolvedGoal | null) => this.finish(onSave(scope, terms, solved)),
+        onKind: (existing: boolean) => this.setTitle(existing ? I18n.t.goals.edit : I18n.t.goals.row),
+        onSave: (scope: string, terms: GoalTerms, plan: GoalDayPlan | null) => this.finish(onSave(scope, terms, plan)),
         onRemove: (scope: string) => this.finish(onRemove(scope)),
         onCancel: () => this.close(),
       },

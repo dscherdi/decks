@@ -2854,6 +2854,44 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   font-variant-numeric: tabular-nums;
 }
 
+/* What changed in a plan, over the goals until it is answered. */
+.decks-goals-changes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: var(--size-4-2);
+}
+
+.decks-goals-change {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  font-size: var(--font-ui-small);
+  line-height: 1.45;
+}
+
+.decks-goals-change > strong {
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+  line-height: 1.3;
+}
+
+.decks-goals-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  margin-top: auto;
+  padding-top: var(--size-4-1);
+}
+
+.decks-dash .decks-goals-answers > button {
+  height: auto;
+  min-height: var(--input-height);
+  white-space: normal;
+}
+
 .decks-goals-row {
   display: flex;
   flex-wrap: wrap;
@@ -3099,48 +3137,84 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   margin-block: 2px;
 }
 
+/* The goal window keeps one size, whatever it shows. */
 .modal.decks-modal.decks-goal-modal {
-  width: 640px;
+  /* The parts of a day, and the levels the cards reach. */
+  --decks-part-due: color-mix(in srgb, var(--color-green) 72%, var(--background-primary));
+  --decks-part-new: var(--color-blue);
+  --decks-part-late: var(--color-red);
+  --decks-level-young: var(--background-modifier-border-hover);
+  --decks-level-mature: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-primary));
+  --decks-level-strong: var(--interactive-accent);
+  --decks-level-mastered: color-mix(in srgb, var(--interactive-accent) 65%, var(--text-normal));
+  width: 860px;
   min-width: 0;
   max-width: 90vw;
-  height: auto;
-  max-height: 85vh;
+  height: 660px;
+  max-height: 90vh;
 }
 
-/* The body reaches the window's edges, so its scrollbar keeps clear of the controls. */
+.theme-light .modal.decks-modal.decks-goal-modal {
+  --decks-part-due: color-mix(in srgb, var(--color-green) 68%, black);
+}
+
 .decks-modal.decks-goal-modal > .modal-content {
+  flex: 1;
   height: auto;
   min-height: 0;
-  margin-inline: calc(-1 * var(--size-4-4));
 }
 
-.decks-goal-body {
-  flex: 1 1 auto;
+.decks-goal-modal > .modal-header {
+  margin-bottom: 2px;
+}
+
+.decks-goal-sub {
+  flex: none;
+  margin: 0 0 var(--size-4-3);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.decks-goal-columns {
+  flex: 1;
   min-height: 0;
-  padding-inline: var(--size-4-4);
+  display: flex;
+  gap: var(--size-4-4);
+}
+
+/* The padding keeps focus rings inside the scrolling column. */
+.decks-goal-settings {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  margin-inline-start: -4px;
+  padding: 2px var(--size-4-2) 4px 4px;
   overflow-y: auto;
 }
 
-.decks-goal-intro {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: var(--size-4-3);
+.decks-goal-settings > * {
+  flex: none;
 }
 
 .decks-goal-small {
   color: var(--text-muted);
   font-size: var(--font-ui-small);
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
-.decks-goal-row,
-.decks-goal-way {
+.decks-goal-row {
   display: flex;
   align-items: center;
-  gap: var(--size-4-2) var(--size-4-5);
-  padding: var(--size-4-3) 0;
-  border-top: 1px solid var(--background-modifier-border);
+  gap: var(--size-4-1) 14px;
+  min-height: 40px;
+}
+
+.decks-goal-row > select {
+  flex: none;
+  min-width: 120px;
+  max-width: 60%;
 }
 
 .decks-goal-text {
@@ -3148,144 +3222,589 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .decks-goal-name {
   color: var(--text-normal);
 }
 
-.decks-goal-cut {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.decks-goal-covers > .decks-goal-name {
+  flex: 1;
+}
+
+.decks-goal-covered {
+  max-width: 75%;
+  display: flex;
+  flex-direction: column;
+  text-align: end;
+  overflow-wrap: anywhere;
 }
 
 .decks-goal-scope {
-  flex: 0 1 300px;
+  flex: 0 1 312px;
   min-width: 0;
 }
 
-/* Room for the open list of decks, so it never opens past the dialog's edge. */
-.decks-goal-body:has(.decks-scope-panel) {
-  min-height: min(560px, 70vh);
+.decks-goal-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.decks-goal-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.decks-goal-line > .decks-goal-name {
+  font-size: var(--font-ui-medium);
+}
+
+.decks-goal-segments {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-m);
+  background: var(--background-modifier-border);
+}
+
+.decks-goal-segments .decks-goal-segment {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: 32px;
+  padding: 4px var(--size-4-2);
+  background: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  white-space: normal;
+}
+
+.decks-goal-segments .decks-goal-segment-on {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-weight: var(--font-semibold);
 }
 
 .decks-goal-days {
-  flex: none;
   display: flex;
   gap: 4px;
 }
 
 .decks-goal-days .decks-goal-day {
-  width: 42px;
+  flex: 1;
+  min-width: 0;
   height: 30px;
   padding: 0;
   overflow: hidden;
   border-radius: var(--radius-s);
-}
-
-.decks-goal-day > span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  font-size: var(--font-ui-smaller);
+  box-shadow: none;
+  background: var(--background-modifier-border);
   color: var(--text-muted);
+  font-size: var(--font-ui-small);
 }
 
-.decks-goal-day-on > span {
+.decks-goal-days .decks-goal-day-on {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
 }
 
-.decks-goal-plan {
-  padding: var(--size-4-4) 0;
-  border-top: 1px solid var(--background-modifier-border);
+.decks-goal-others {
+  display: flex;
+  gap: 6px;
 }
 
-.decks-goal-plan p {
-  margin: var(--size-4-1) 0 0;
-  line-height: 1.45;
+.decks-goal-others .decks-goal-other {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border: 1px solid var(--background-modifier-border-hover);
+  background: none;
+  box-shadow: none;
 }
 
-.decks-goal-headline {
-  font-size: var(--font-ui-large);
+.decks-goal-others .decks-goal-other > .decks-goal-small {
+  font-size: var(--font-ui-smaller);
+}
+
+.decks-goal-settings .decks-goal-filling,
+.decks-goal-ways .decks-goal-way {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 50px;
+  padding: 7px 12px;
+  border-radius: var(--radius-m);
+  box-shadow: none;
+  text-align: start;
+  white-space: normal;
+}
+
+.decks-goal-settings .decks-goal-filling {
+  background: var(--background-secondary);
+}
+
+.decks-goal-ways .decks-goal-way {
+  border: 1px solid var(--background-modifier-border-hover);
+  background: none;
+}
+
+.decks-goal-settings .decks-goal-filling:hover,
+.decks-goal-others .decks-goal-other:hover:enabled,
+.decks-goal-ways .decks-goal-way:hover {
+  background: var(--background-modifier-hover);
+}
+
+.decks-goal-chevron {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-muted);
+  --icon-size: 16px;
+}
+
+.decks-goal-way > .decks-goal-chevron:dir(rtl),
+.decks-goal-chevron-turns:dir(rtl),
+.decks-goal-back > span:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+/* --- How the days are filled --- */
+
+.decks-goal-settings .decks-goal-back {
+  align-self: flex-start;
+  height: 32px;
+  padding: 0 var(--size-4-2) 0 0;
+  gap: 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
   font-weight: var(--font-semibold);
 }
 
-.decks-goal-ways {
-  margin-top: var(--size-4-3);
+.decks-goal-back > span {
+  display: inline-flex;
+  --icon-size: 18px;
+}
+
+.decks-goal-fill {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, auto);
+  gap: 13px 14px;
+}
+
+.decks-goal-fill > .decks-goal-overline,
+.decks-goal-fill > .decks-goal-row {
+  grid-column: 1 / -1;
+}
+
+.decks-goal-fill > .decks-goal-row {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.decks-goal-fill > .decks-goal-row > select {
+  width: 100%;
+  max-width: 240px;
+}
+
+/* A name with nothing below it leaves its menu more room. */
+.decks-goal-fill > .decks-goal-row-short {
+  display: flex;
+}
+
+.decks-goal-fill > .decks-goal-row-short > select {
+  width: auto;
+  min-width: 170px;
+  max-width: 80%;
+}
+
+.decks-goal-overline {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* --- The plan --- */
+
+.decks-goal-plan {
+  flex: none;
+  width: 344px;
+  max-width: 48%;
+  padding: 16px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--background-secondary);
+}
+
+.decks-goal-found {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.decks-goal-outdated {
+  opacity: 0.55;
+}
+
+.decks-goal-plan p {
+  margin: 0;
+}
+
+.decks-goal-headline {
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: var(--font-semibold);
+}
+
+.decks-goal-load {
+  margin-top: 2px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.decks-goal-warning {
+  display: flex;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--text-error);
+  border-radius: var(--radius-m);
+}
+
+.decks-goal-warning strong {
+  font-weight: var(--font-semibold);
+}
+
+.decks-goal-warning-icon {
+  flex: none;
+  padding-top: 2px;
+  color: var(--text-error);
+  --icon-size: 16px;
 }
 
 .decks-goal-use {
-  flex: none;
+  align-self: flex-start;
+  height: auto;
+  min-height: var(--input-height);
+  margin-top: 4px;
+  white-space: normal;
 }
 
-.decks-goal-result {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--size-4-4) var(--size-4-6);
-}
-
-.decks-goal-facts {
-  flex: 1;
-  min-width: 15em;
-}
-
-.decks-goal-weeks {
-  flex: 0 0 220px;
+.decks-goal-ways {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4-2);
+  gap: 8px;
 }
 
-.decks-goal-chart {
+.decks-goal-share {
   display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 44px;
-}
-
-.decks-goal-chart-dense {
-  gap: 1px;
-}
-
-.decks-goal-week {
-  flex: 1;
-  min-width: 1px;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  border-radius: 2px;
+  gap: 2px;
+  height: 10px;
+  border-radius: 5px;
   overflow: hidden;
 }
 
-.decks-goal-week > i {
+.decks-goal-share > i {
+  flex: var(--decks-share) 1 0;
+  min-width: 2px;
+}
+
+.decks-goal-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: var(--font-ui-small);
+}
+
+.decks-goal-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.decks-goal-key > span > i,
+.decks-goal-mark > i:not(.decks-goal-dot) {
   flex: none;
-  height: calc(var(--decks-bar) * 100%);
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
 }
 
-.decks-goal-week-new {
-  background: var(--color-blue);
+.decks-goal-part-due {
+  background: var(--decks-part-due);
 }
 
-.decks-goal-week-review {
-  background: var(--color-green);
+.decks-goal-part-fresh {
+  background: var(--decks-part-new);
 }
 
-.decks-goal-ends {
+.decks-goal-part-late {
+  background: var(--decks-part-late);
+}
+
+.decks-goal-level-young {
+  background: var(--decks-level-young);
+}
+
+.decks-goal-level-mature {
+  background: var(--decks-level-mature);
+}
+
+.decks-goal-level-strong {
+  background: var(--decks-level-strong);
+}
+
+.decks-goal-level-mastered {
+  background: var(--decks-level-mastered);
+}
+
+/* --- The way to the date --- */
+
+.decks-goal-road {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.decks-goal-road-head {
   display: flex;
   justify-content: space-between;
   gap: var(--size-4-2);
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
+  font-size: var(--font-ui-small);
 }
 
-.decks-goal-ends > :last-child {
+.decks-goal-road-head > :last-child {
   text-align: end;
+}
+
+.decks-goal-road-when {
+  color: var(--text-normal);
+}
+
+.decks-goal-road-bars {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.decks-goal-road-many {
+  gap: 2px;
+}
+
+.decks-goal-road-limited {
+  padding-top: 17px;
+}
+
+.decks-goal-road-slot {
+  flex: 1;
+  min-width: 0;
+  height: var(--decks-road-height);
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  border-radius: 6px 6px 0 0;
+}
+
+.decks-goal-road-now {
+  background: var(--background-modifier-border);
+}
+
+.decks-goal-road-end {
+  background: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+}
+
+.decks-goal-road-bar {
+  width: 100%;
+  max-width: 22px;
+  padding-inline: 1px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.decks-goal-road-bar > i {
+  height: var(--decks-part);
+}
+
+.decks-goal-road-bar > i:first-of-type {
+  border-radius: 4px 4px 0 0;
+}
+
+/* The number may be wider than a thin bar, and stays readable over the limit's line. */
+.decks-goal-road-value {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  font-size: var(--font-ui-smaller);
+  line-height: 16px;
+  font-weight: var(--font-semibold);
+}
+
+.decks-goal-road-value > span {
+  flex: none;
+  padding: 0 1px;
+  border-radius: 3px;
+}
+
+.decks-goal-road-limited .decks-goal-road-now .decks-goal-road-value > span {
+  background: var(--background-modifier-border);
+}
+
+.decks-goal-road-limited .decks-goal-road-end .decks-goal-road-value > span {
+  background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-secondary));
+}
+
+.decks-goal-road-limit {
+  position: absolute;
+  inset-inline: 0;
+  bottom: var(--decks-limit);
+  border-top: 1.5px dashed var(--text-muted);
+  pointer-events: none;
+}
+
+.decks-goal-road-limit > span {
+  position: absolute;
+  inset-inline-end: calc(var(--decks-slot) + 4px);
+  bottom: 4px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.decks-goal-road-axis {
+  position: relative;
+  height: 1px;
+  background: var(--background-modifier-border-hover);
+}
+
+.decks-goal-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.decks-goal-road-axis > .decks-goal-dot {
+  position: absolute;
+  top: -6px;
+  inset-inline-start: clamp(0px, calc(var(--decks-at) - 6px), calc(100% - 13px));
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--background-secondary);
+}
+
+.decks-goal-mark-caughtUp {
+  background: var(--decks-part-late);
+}
+
+.decks-goal-mark-seen {
+  background: var(--decks-part-new);
+}
+
+.decks-goal-mark-level {
+  background: var(--interactive-accent);
+}
+
+.decks-goal-road-days {
+  position: relative;
+  height: 17px;
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.decks-goal-road-days > * {
+  position: absolute;
+  top: 0;
+}
+
+.decks-goal-road-days > strong {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.decks-goal-road-first {
+  inset-inline-start: 0;
+  width: var(--decks-slot);
+  text-align: center;
+}
+
+.decks-goal-road-month {
+  inset-inline-start: var(--decks-at);
+  transform: translateX(-50%);
+}
+
+.decks-goal-road-month:dir(rtl) {
+  transform: translateX(50%);
+}
+
+.decks-goal-road-last {
+  inset-inline-end: 0;
+}
+
+.decks-goal-road-foot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.decks-goal-mark {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--font-ui-small);
+}
+
+.decks-goal-mark > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.decks-goal-mark > strong,
+.decks-goal-key strong {
+  font-weight: var(--font-semibold);
+}
+
+/* Lies over the days below the chart, so nothing moves while bars are pointed at. */
+.decks-goal-road-detail {
+  position: absolute;
+  z-index: 2;
+  top: -3px;
+  inset-inline: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s);
 }
 
 .decks-goal-footer {
@@ -3293,10 +3812,8 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--size-4-2);
-  margin-inline: var(--size-4-4);
-  padding-top: var(--size-4-3);
-  border-top: 1px solid var(--background-modifier-border);
+  gap: 10px;
+  padding-top: 14px;
 }
 
 .decks-goal-footer .decks-goal-remove {
@@ -3304,34 +3821,62 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   color: var(--text-error);
 }
 
+/* --- On a phone the plan stands under the settings --- */
+
+.modal.decks-modal-mobile.decks-goal-modal {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+}
+
 .modal.decks-modal-mobile.decks-goal-modal > .modal-content {
-  flex: 1;
-  margin-inline: 0;
-  padding-bottom: var(--size-4-4);
+  padding: 0 var(--size-4-4) var(--size-4-4);
 }
 
 .modal.decks-modal-mobile.decks-goal-modal .modal-title {
   padding-inline-end: calc(var(--decks-modal-close-room) + var(--size-4-2));
 }
 
-.decks-modal-mobile :is(.decks-goal-days-row, .decks-goal-covers) {
+.decks-modal-mobile .decks-goal-columns {
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.decks-modal-mobile .decks-goal-settings {
+  flex: none;
+  margin: 0;
+  padding: 2px;
+  overflow: visible;
+}
+
+.decks-modal-mobile .decks-goal-plan {
+  width: auto;
+  max-width: none;
+  overflow: visible;
+}
+
+.decks-modal-mobile .decks-goal-covers {
   flex-direction: column;
   align-items: stretch;
+}
+
+.decks-modal-mobile .decks-goal-covered {
+  max-width: none;
+  text-align: start;
 }
 
 .decks-modal-mobile .decks-goal-scope {
   flex: none;
 }
 
-.decks-modal-mobile .decks-goal-days .decks-goal-day {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  height: 40px;
+.decks-modal-mobile .decks-goal-segments .decks-goal-segment,
+.decks-modal-mobile .decks-goal-row > select {
+  min-height: 40px;
 }
 
-.decks-modal-mobile .decks-goal-weeks {
-  flex: 1 1 100%;
+.decks-modal-mobile .decks-goal-days .decks-goal-day {
+  height: 40px;
 }
 
 /* ===== Image lightbox ===== */
@@ -4153,11 +4698,6 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   font-size: var(--font-ui-small);
 }
 
-.decks-so-label {
-  font-weight: var(--font-semibold);
-  margin-bottom: var(--size-4-1);
-}
-
 .decks-so-kinds {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -4189,25 +4729,6 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   opacity: 0.45;
 }
 
-.decks-so-late {
-  display: flex;
-  align-items: center;
-  gap: var(--size-2-2);
-  margin: var(--size-4-2) 0;
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
-}
-
-.decks-so-late-icon {
-  display: flex;
-  color: var(--color-red);
-}
-
-.decks-so-late-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
 .decks-so-stepper {
   display: flex;
   align-items: center;
@@ -4222,10 +4743,27 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   justify-content: center;
 }
 
-.decks-so-value {
-  min-width: 3em;
+.decks-so-stepper > input.decks-so-value {
+  width: 68px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+.modal.decks-modal.decks-so-modal .setting-item {
+  padding: var(--size-4-2) 0;
+  border-top: none;
+}
+
+.modal.decks-modal-mobile.decks-so-modal > .modal-content {
+  padding: 0 var(--size-4-4) var(--size-4-4);
+}
+
+.decks-modal-mobile .decks-so-kinds {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.decks-so-modal .decks-so-kinds {
+  margin-bottom: var(--size-4-1);
 }
 
 /* A number the chosen cards make irrelevant. */
@@ -4239,11 +4777,6 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   justify-content: flex-end;
   gap: var(--size-4-2);
   padding-top: var(--size-4-3);
-  border-top: 1px solid var(--background-modifier-border);
-}
-
-.decks-so-late-none {
-  display: none;
 }
 
 /* A short dialog: as tall as its content. */

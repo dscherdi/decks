@@ -849,6 +849,13 @@ export class DecksView extends ItemView {
           onSet: () => this.openGoal(null),
           onStudy: (entry: GoalEntry) => this.studyGoal(entry),
           onEdit: (entry: GoalEntry) => this.openGoal(entry.goal.scope),
+          onAccept: (entry: GoalEntry) => this.goals?.accept(entry),
+          onLonger: (entry: GoalEntry) => {
+            this.goals?.takeLonger(entry).catch((error) => {
+              this.logger.error("Could not change the goal", error);
+              new Notice(I18n.t.goals.notStored);
+            });
+          },
           onRemove: (entry: GoalEntry) => {
             this.goals?.set(entry.goal.scope, null).catch((error) => {
               this.logger.error("Could not remove the goal", error);

@@ -14,7 +14,10 @@ import {
   ensureAddedColumns,
   mergeCardTags,
   mergeDeckArchives,
+  mergeAttachedGoalsSql,
   mergeStudyGoals,
+  STUDY_GOAL_COLUMNS,
+  STUDY_GOAL_OLD_COLUMNS,
   restoreLostProfileSwitches,
   ensureKeptReviewSums,
   FlashcardSynchronizer,
@@ -592,16 +595,13 @@ export class MainDatabaseService extends BaseDatabaseService {
               this.debugLog("Remote DB has no deck_archives table, skipping");
             }
 
-            try {
-              this.db.exec(`
-                INSERT INTO study_goals (scope, target_date, study_days, minutes, cards, modified)
-                SELECT r.scope, r.target_date, r.study_days, r.minutes, r.cards, r.modified FROM remote.study_goals r WHERE true
-                ON CONFLICT(scope) DO UPDATE SET target_date = excluded.target_date, study_days = excluded.study_days,
-                  minutes = excluded.minutes, cards = excluded.cards, modified = excluded.modified
-                WHERE excluded.modified > study_goals.modified
-              `);
-            } catch {
-              this.debugLog("Remote DB has no study_goals table, skipping");
+            for (const columns of [STUDY_GOAL_COLUMNS, STUDY_GOAL_OLD_COLUMNS]) {
+              try {
+                this.db.exec(mergeAttachedGoalsSql("remote", columns));
+                break;
+              } catch {
+                this.debugLog("Remote DB has no such study_goals table, skipping");
+              }
             }
 
             try {

@@ -106,6 +106,10 @@ export interface GoalActions {
   onStudy: (entry: GoalEntry) => void;
   onEdit: (entry: GoalEntry) => void;
   onRemove: (entry: GoalEntry) => void;
+  /** The learner has seen how the plan changed. */
+  onAccept: (entry: GoalEntry) => void;
+  /** Gives the late cards their whole time again. */
+  onLonger: (entry: GoalEntry) => void;
   /** Names the goals that show what they would keep. */
   onWant: (scopes: readonly string[]) => void;
 }

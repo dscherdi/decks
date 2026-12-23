@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goalText, I18n, readinessPercent, type TreeNode } from "@decks/core";
+  import { goalText, I18n, levelName, readinessPercent, type TreeNode } from "@decks/core";
   import { setIcon } from "obsidian";
   import type { DeckDetail } from "./types";
   import MasteryRing from "./MasteryRing.svelte";
@@ -22,6 +22,7 @@
   const d = t.dashboard;
   const g = t.goals;
   const RING = 2 * Math.PI * 23;
+  const percent = new Intl.NumberFormat(I18n.code, { style: "percent" });
 
   let detail = $state.raw<DeckDetail | null>(null);
 
@@ -168,32 +169,34 @@
         <div class="decks-dash-goal-line">
           <span class="decks-dash-overline">{g.overline}</span>
           <button type="button" class="decks-dash-link" onclick={() => onGoal(node)}>
-            {!entry ? g.row : entry.day === "passed" ? g.newDate : g.edit}
+            {!entry ? g.row : entry.day !== "passed" ? g.edit : entry.goal.level === null ? g.newDate : g.newGoal}
           </button>
         </div>
         {#if entry}
-          {@const text = goalText(entry, detail.today, g, I18n.code)}
+          {@const text = goalText(entry, detail.today, t, I18n.code)}
           {@const passed = entry.day === "passed"}
-          <span>{passed ? text.date : `${text.date} · ${text.when}`}</span>
+          {@const { level } = entry.goal}
+          {@const onLevel = entry.cards > 0 ? entry.onLevel / entry.cards : 0}
+          <span>{passed ? text.by : `${level === null ? text.date : text.by} · ${text.when}`}</span>
           <span class="decks-dash-goal-bar" aria-hidden="true"
             ><i class="decks-dash-goal-seen" style:--decks-bar={entry.cards > 0 ? entry.seen / entry.cards : 0}></i
-            >{#if !passed}<i style:--decks-bar={entry.kept ?? 0}></i>{/if}</span
+            >{#if !passed}<i style:--decks-bar={level === null ? (entry.kept ?? 0) : onLevel}></i>{/if}</span
           >
           {#if passed}
             <span class="decks-dash-muted">{text.line}</span>
           {:else}
             <dl class="decks-dash-goal-legend">
               <div>
-                <dt><i aria-hidden="true"></i>{g.keptThen}</dt>
-                <dd>{text.kept ?? "…"}</dd>
+                <dt><i aria-hidden="true"></i>{level === null ? g.keptThen : levelName(level, t)}</dt>
+                <dd>{level === null ? (text.kept ?? "…") : percent.format(onLevel)}</dd>
               </div>
               <div>
                 <dt><i class="decks-dash-goal-seen" aria-hidden="true"></i>{g.seenLabel}</dt>
                 <dd>{text.seen}</dd>
               </div>
             </dl>
-            {#if text.news}
-              <span class="decks-dash-muted">{text.news}</span>
+            {#if text.change || text.news}
+              <span class="decks-dash-muted">{text.change?.title ?? text.news}</span>
             {:else if text.onTrack}
               <span class="decks-dash-goal-track"><span class="decks-goals-icon" use:icon={"check"}></span>{text.onTrack}</span>
             {/if}

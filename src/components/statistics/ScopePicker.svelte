@@ -49,6 +49,7 @@
   let path = $state<string[]>([]);
   let query = $state("");
   let root = $state<HTMLElement | null>(null);
+  let trigger = $state<HTMLElement | null>(null);
   let search = $state<HTMLInputElement | null>(null);
 
   const chosen = $derived(tree ? (findScope(tree, scope) ?? (parts ? null : tree)) : null);
@@ -146,6 +147,38 @@
     };
   });
 
+  const PANEL_GAP = 4;
+  const PANEL_HEIGHT = 480;
+
+  /** Lays the list over the dialog, on the side of the button with more room, so the dialog keeps its size. */
+  function float(panel: HTMLElement) {
+    if (!parts) return;
+    const win = panel.win;
+    const place = (): void => {
+      if (!trigger) return;
+      const box = trigger.getBoundingClientRect();
+      const below = win.innerHeight - box.bottom - 2 * PANEL_GAP;
+      const above = box.top - 2 * PANEL_GAP;
+      const up = below < PANEL_HEIGHT && above > below;
+      const rtl = win.getComputedStyle(panel).direction === "rtl";
+      panel.setCssProps({
+        "--decks-panel-top": up ? "auto" : `${box.bottom + PANEL_GAP}px`,
+        "--decks-panel-bottom": up ? `${win.innerHeight - box.top + PANEL_GAP}px` : "auto",
+        "--decks-panel-end": `${rtl ? box.left : win.innerWidth - box.right}px`,
+        "--decks-panel-room": `${Math.min(PANEL_HEIGHT, up ? above : below)}px`,
+      });
+    };
+    place();
+    win.addEventListener("resize", place);
+    win.addEventListener("scroll", place, true);
+    return {
+      destroy() {
+        win.removeEventListener("resize", place);
+        win.removeEventListener("scroll", place, true);
+      },
+    };
+  }
+
   function icon(node: HTMLElement, name: string) {
     setIcon(node, name);
     return {
@@ -161,6 +194,7 @@
   <button
     type="button"
     class="decks-scope-trigger"
+    bind:this={trigger}
     aria-haspopup="dialog"
     aria-expanded={open}
     aria-label={top ?? t.statistics.scope}
@@ -170,18 +204,18 @@
     <span class="decks-scope-icon" use:icon={chosen ? iconOf(chosen) : parts ? "search" : "layers"}></span>
     <span class="decks-scope-text">
       <span class="decks-scope-name"><bdi>{chosen ? scopeDisplayName(chosen) : parts ? s.scopeSearch : t.statistics.allDecks}</bdi></span>
-      {#if tree && chosen && chosen.kind !== "tag" && scopeLocation(tree, chosen.scope) !== ""}
+      {#if !parts && tree && chosen && chosen.kind !== "tag" && scopeLocation(tree, chosen.scope) !== ""}
         <span class="decks-scope-sub"><bdi>{scopeLocation(tree, chosen.scope)}</bdi></span>
       {/if}
     </span>
-    {#if chosen}
+    {#if chosen && !parts}
       <span class="decks-scope-meta">{count(chosen)}</span>
     {/if}
     <span class="decks-scope-icon" use:icon={"chevron-down"}></span>
   </button>
 
   {#if open && tree}
-    <div class="decks-scope-panel" class:decks-scope-panel-end={parts} role="dialog" aria-label={top ?? s.scopeTitle}>
+    <div class="decks-scope-panel" class:decks-scope-panel-float={parts} use:float role="dialog" aria-label={top ?? s.scopeTitle}>
       <div class="decks-scope-head">
         {#if level && !searching}
           <button type="button" class="decks-scope-back clickable-icon" aria-label={s.scopeBack} onclick={back}>
@@ -195,7 +229,7 @@
       </div>
       <label class="decks-scope-search">
         <span class="decks-scope-icon" use:icon={"search"}></span>
-        <input type="search" bind:this={search} bind:value={query} placeholder={s.scopeSearch} aria-label={s.scopeSearch} />
+        <input type="search" bind:this={search} bind:value={query} placeholder={s.scopeSearch} />
       </label>
       <div class="decks-scope-list">
         {#each groups as group (group.key)}
@@ -313,8 +347,12 @@
     overflow: hidden;
   }
 
-  .decks-scope-panel-end {
-    inset-inline: auto 0;
+  .decks-scope-panel-float {
+    position: fixed;
+    top: var(--decks-panel-top);
+    bottom: var(--decks-panel-bottom);
+    inset-inline: auto var(--decks-panel-end);
+    max-height: var(--decks-panel-room);
   }
 
   .decks-scope-note {

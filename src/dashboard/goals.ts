@@ -1,7 +1,6 @@
 import type { App } from "obsidian";
 import {
   goalCover,
-  goalDayPlan,
   goalPlans,
   GoalRecall,
   loadGoalScopes,
@@ -10,11 +9,11 @@ import {
   studyDayKey,
   type DeckGroup,
   type DeckProfile,
+  type GoalDayPlan,
   type GoalEntry,
   type GoalPlans,
   type GoalTerms,
   type PlanStorage,
-  type SolvedGoal,
 } from "@decks/core";
 import type { IDatabaseService } from "../database/DatabaseFactory";
 import type { DecksSettings } from "../settings";
@@ -130,17 +129,26 @@ export class DashboardGoals {
       goalOf: (picked) => this.of(picked)?.goal ?? null,
       db,
       settings,
-      onSave: (picked, terms, solved) => this.set(picked, terms, solved),
+      onSave: (picked, terms, plan) => this.set(picked, terms, plan),
       onRemove: (picked) => this.set(picked, null),
     }).open();
   }
 
-  async set(scope: string, terms: GoalTerms | null, solved: SolvedGoal | null = null): Promise<void> {
+  /** The learner has seen how the plan changed. */
+  accept(entry: GoalEntry): void {
+    this.plans.accept(entry.goal);
+    this.host.onChanged();
+  }
+
+  /** Gives the late cards their whole time again, from today. */
+  async takeLonger(entry: GoalEntry): Promise<void> {
+    await this.set(entry.goal.scope, entry.goal);
+  }
+
+  async set(scope: string, terms: GoalTerms | null, plan: GoalDayPlan | null = null): Promise<void> {
     const { db, settings, onChanged } = this.host;
     const modified = await db.setStudyGoal(scope, terms);
-    if (terms && solved) {
-      this.plans.write({ scope, modified }, studyDayKey(new Date(), settings.review.nextDayStartsAt), goalDayPlan(solved));
-    }
+    if (terms && plan) this.plans.write({ scope, modified }, studyDayKey(new Date(), settings.review.nextDayStartsAt), plan);
     await db.save();
     onChanged();
   }
