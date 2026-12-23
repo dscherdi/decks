@@ -1,7 +1,7 @@
 // A notebook left while something still runs: the result reaches the copy in use,
 // and the screen that was left never writes over what was done after it.
 import { type App, TFile } from "obsidian";
-import type { CardFinding, ChatRequest, ChatResult, CheckBatch, CheckedCard, GeneratedCard, QualityFinding } from "@decks/core";
+import type { CardOutcome, ChatRequest, ChatResult, GeneratedCard, QualityFinding, RubricCode } from "@decks/core";
 import type { AiGeneratorOptions } from "../../components/ai-generator-types";
 import type { MainDatabaseService } from "../../database/MainDatabaseService";
 import { setupTestDatabase, teardownTestDatabase } from "./database-test-utils";
@@ -25,12 +25,17 @@ type Controller = InstanceType<typeof NotebookController>;
 type Session = InstanceType<typeof AiSession>;
 
 const card = (front: string): GeneratedCard => ({ front, back: `Answer to ${front}`, notes: "" });
+const marked = (id: string, codes: RubricCode[], fix: string): CardOutcome => ({ id, verdict: { id, verdict: "flagged", codes, fix } });
 
 let db: MainDatabaseService;
 let checks: Array<(wrong: string) => void>;
 let questions: Array<(answer: string) => void>;
 /** What the check of wording and worth says, by the card's question. */
 let quality: Record<string, Omit<QualityFinding, "id">>;
+/** The corrected text of a card, by its question. */
+let corrected: Record<string, GeneratedCard>;
+/** Reports a card as through before the whole check is done. */
+let through: (front: string) => void;
 const open: Controller[] = [];
 
 const services: Partial<AiGeneratorOptions> = {
@@ -44,15 +49,16 @@ const services: Partial<AiGeneratorOptions> = {
     return { cards, truncated: false };
   },
   critique: async () => null,
-  checkCards: async (batches: CheckBatch[]): Promise<CardFinding[]> => {
+  checkCards: async ({ cards }, onThrough): Promise<CardOutcome[]> => {
+    through = (front) => onThrough(cards.filter((c) => c.card.front === front).map((c) => c.id));
     const wrong = await new Promise<string>((answer) => checks.push(answer));
-    return batches
-      .flatMap((b) => b.cards)
-      .filter((c) => c.card.front === wrong)
-      .map((c) => ({ id: c.id, wrong: "Not what the note says" }));
+    return cards.flatMap(({ id, card: { front } }) => {
+      if (corrected[front]) return [{ id, card: corrected[front] }];
+      const said = quality[front];
+      if (front === wrong) return [marked(id, ["wrong_fact", ...(said ? [said.code] : [])], "WRONG: Not what the note says")];
+      return said ? [marked(id, [said.code], `WHY: ${said.why}${said.front ? `\nFRONT: ${said.front}` : ""}`)] : [];
+    });
   },
-  judgeCards: async (cards: CheckedCard[]): Promise<QualityFinding[]> =>
-    cards.flatMap(({ id, card: c }) => (quality[c.front] ? [{ id, ...quality[c.front] }] : [])),
   ask: async (_request: ChatRequest): Promise<ChatResult> => {
     const text = await new Promise<string>((answer) => questions.push(answer));
     return { answer: { text, pages: [], gaps: [] } } as ChatResult;
@@ -101,6 +107,7 @@ beforeEach(async () => {
   checks = [];
   questions = [];
   quality = {};
+  corrected = {};
   db = await setupTestDatabase();
 });
 
@@ -136,6 +143,42 @@ describe("a check that outlives its screen", () => {
     checks[0]("Q2");
     await until(() => !first.isChecking(first.sets[0]));
     expect(held(first.session)).toEqual([]);
+  });
+});
+
+describe("a card the check corrected", () => {
+  const better: GeneratedCard = { front: "Q2, asked better", back: "The right answer", notes: "" };
+
+  it("stands among the ready cards with its new text and no mark", async () => {
+    corrected.Q2 = better;
+    const { first, id } = await checkingNotebook();
+    checks[0]("nobody");
+    await until(() => !first.isChecking(first.sets[0]));
+    const { check, worth, ready } = first.listRows(first.sets[0]);
+    expect([check, worth, ready.map((r) => r.card)]).toEqual([[], [], [card("Q1"), better]]);
+    expect(first.saveable(first.sets[0])).toHaveLength(2);
+    await until(async () => (await stored(id)).rows.some((r) => r.card.front === better.front));
+  });
+
+  it("keeps what the person wrote while it was being corrected", async () => {
+    corrected.Q2 = better;
+    const { first } = await checkingNotebook();
+    first.edit(first.session.rows[1], "Q2", "My own answer");
+    checks[0]("nobody");
+    await until(() => !first.isChecking(first.sets[0]));
+    expect(first.session.rows[1].card.back).toBe("My own answer");
+  });
+
+  it("counts the cards that are through, and shows no mark before the check is done", async () => {
+    const { first } = await checkingNotebook();
+    const set = first.sets[0];
+    expect(first.checkProgress(set)).toEqual({ done: 0, total: 2 });
+    through("Q1");
+    expect(first.checkProgress(set)).toEqual({ done: 1, total: 2 });
+    expect(first.listRows(set).check).toEqual([]);
+    checks[0]("Q2");
+    await until(() => first.checkProgress(set) === null);
+    expect(first.listRows(set).check.map((r) => r.card.front)).toEqual(["Q2"]);
   });
 });
 

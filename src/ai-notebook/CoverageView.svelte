@@ -15,14 +15,17 @@
     type CoverageSpan,
   } from "@decks/core";
   import type { NotebookController } from "./notebook.svelte";
-  import { icon } from "./ui";
+  import { icon, type RenderMarkdown } from "./ui";
+  import { titleText } from "../utils/title-text";
 
   interface Props {
     nb: NotebookController;
+    renderMarkdown: RenderMarkdown;
     onBack: () => void;
   }
 
-  const { nb, onBack }: Props = $props();
+  const { nb, renderMarkdown, onBack }: Props = $props();
+  const renderTitle = (source: string, el: HTMLElement): void => void renderMarkdown(source, el);
   const g = I18n.t.modals.aiGenerator;
   const t = g.notebook;
   const c = g.coverage;
@@ -211,7 +214,11 @@
             <span use:icon={"chevron-left"}></span>
             {c.title}
           </button>
-          <h2 class="decks-nb-cov-title" dir="auto">{groupName(group)}</h2>
+          <h2
+            class="decks-nb-cov-title"
+            dir="auto"
+            use:titleText={{ text: groupName(group), render: renderTitle }}
+          ></h2>
           <p class="decks-nb-meta decks-nb-cov-sub">
             {group.title ? `${span(group.from, group.to)} · ` : ""}{I18n.format(
               t.coveredOf,
@@ -461,9 +468,11 @@
                     onclick={() => openGroup(x)}
                   >
                     <span class="decks-nb-cov-chapter-line">
-                      <span class="decks-nb-cov-chapter-name" dir="auto"
-                        >{groupName(x)}</span
-                      >
+                      <span
+                        class="decks-nb-cov-chapter-name"
+                        dir="auto"
+                        use:titleText={{ text: groupName(x), render: renderTitle }}
+                      ></span>
                       <span class="decks-nb-cov-fraction"
                         >{x.count.covered}/{x.count.total}</span
                       >

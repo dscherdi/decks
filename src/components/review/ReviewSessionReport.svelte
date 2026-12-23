@@ -1,6 +1,7 @@
 <script lang="ts">
   import { I18n, formatSegments, type RatingLabel, type SessionReport } from "@decks/core";
   import type { Flashcard } from "../../database/types";
+  import { titleText } from "../../utils/title-text";
 
   export let report: SessionReport;
   /** Cards still due when the round ended; 0 hides "Another round" for review. */
@@ -11,6 +12,7 @@
   export let onCram: () => void;
   export let onClose: () => void;
   export let onOpenCard: (card: Flashcard) => void;
+  export let renderTitle: (source: string, el: HTMLElement) => void;
 
   const r = I18n.t.review;
   const t = r.report;
@@ -156,7 +158,10 @@
         <ul class="decks-report-missed-list">
           {#each missedShown as miss (miss.card.id)}
             <li class="decks-report-missed-row">
-              <span class="decks-report-missed-front">{miss.card.front}</span>
+              <span
+                class="decks-report-missed-front"
+                use:titleText={{ text: miss.card.front, render: renderTitle }}
+              ></span>
               <span class="decks-report-missed-count">{I18n.format(t.againTimes, { count: miss.again })}</span>
               <button
                 type="button"

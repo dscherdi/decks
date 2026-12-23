@@ -15,6 +15,7 @@
     quickFilterOf,
     STATE_RULES,
     stateChoiceOf,
+    splitBreadcrumb,
     stripInlineMarkdown,
     undoCardTagEdits,
     valuesRule,
@@ -45,12 +46,13 @@
   import type { CardEditorSetup, OpenCardEditor } from "./cards/card-editor-types";
   import { openDeckSourceFile } from "../utils/deck-source";
   import { onMount, onDestroy } from "svelte";
-  import { Menu, prepareFuzzySearch, Notice, setIcon } from "obsidian";
+  import { Component, MarkdownRenderer, Menu, prepareFuzzySearch, Notice, setIcon } from "obsidian";
   import type { App } from "obsidian";
   import { I18n } from "@decks/core";
   import { studyTagsFor } from "@decks/core";
   import type { TagScopeOptions } from "@decks/core";
   import { windowOfEvent } from "../utils/host-window";
+  import { titleText } from "../utils/title-text";
   import { ConfirmModal } from "./ConfirmModal";
 
   const t = I18n.t;
@@ -738,6 +740,14 @@
       sortColumn = column;
       sortDirection = "asc";
     }
+  }
+
+  const titles = new Component();
+  titles.load();
+  onDestroy(() => titles.unload());
+
+  function renderTitle(source: string, el: HTMLElement): void {
+    MarkdownRenderer.render(app, source, el, "", titles).catch(console.error);
   }
 
   function cellText(card: Flashcard, column: string): string {
@@ -1463,9 +1473,19 @@
                   </div>
                 {:else if column === "dueDate"}
                   <div class="decks-fm-cell decks-fm-due-{dueToneOf(card, nowTick) || 'later'}">{dueText(card)}</div>
+                {:else if column === "front"}
+                  <div class="decks-fm-cell decks-fm-col-front" title={cellText(card, column) || null} dir="auto">
+                    <span use:titleText={{ text: card.front, render: renderTitle }}></span>
+                  </div>
+                {:else if column === "breadcrumb"}
+                  <div class="decks-fm-cell" title={card.breadcrumb} dir="auto">
+                    {#each splitBreadcrumb(card.breadcrumb) as part, i (i)}{i > 0 ? " › " : ""}<span
+                        use:titleText={{ text: part, render: renderTitle }}
+                      ></span>{/each}
+                  </div>
                 {:else}
                   {@const text = cellText(card, column)}
-                  <div class="decks-fm-cell" class:decks-fm-col-front={column === "front"} title={text} dir="auto">{truncate(text, 160)}</div>
+                  <div class="decks-fm-cell" title={text} dir="auto">{truncate(text, 160)}</div>
                 {/if}
               {/each}
             </div>

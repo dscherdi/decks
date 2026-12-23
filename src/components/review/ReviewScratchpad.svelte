@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, createEventDispatcher } from "svelte";
   import { listenOnHostWindow } from "../../utils/host-window";
-  import { I18n } from "@decks/core";
+  import { drawInkStroke, I18n, type InkPoint, type InkStroke, type InkTool } from "@decks/core";
 
   const r = I18n.t.review;
   const dispatch = createEventDispatcher<{ close: void }>();
@@ -10,14 +10,12 @@
   // drawing survives being toggled off/on within the same card.
   export let open = false;
 
-  type Point = { x: number; y: number };
-  type Tool = "pen" | "eraser";
-  interface Stroke {
-    tool: Tool;
-    color: string;
-    size: number;
-    points: Point[];
-  }
+  /** The text box beside the drawing, and the close button. */
+  export let notes = true;
+  export let closable = true;
+  /** The drawing to start from, for a host that keeps it. */
+  export let strokes: InkStroke[] = [];
+  export let onStrokes: (strokes: InkStroke[]) => void = () => {};
 
   const PEN_SIZE = 2.5;
   const ERASER_SIZE = 22;
@@ -26,12 +24,10 @@
   let canvasEl: HTMLCanvasElement;
   let ctx: CanvasRenderingContext2D | null = null;
 
-  // Ephemeral: strokes/text live only in this instance and are discarded when
-  // the parent remounts the component on card change.
-  let strokes: Stroke[] = [];
-  let activeStroke: Stroke | null = null;
+  // Without a host that keeps the strokes, they go with this instance on card change.
+  let activeStroke: InkStroke | null = null;
 
-  let tool: Tool = "pen";
+  let tool: InkTool = "pen";
   let showText = false;
   let text = "";
   let inkColor = "currentColor";
@@ -66,34 +62,19 @@
     scaleForDpr();
   }
 
-  function drawStroke(s: Stroke) {
-    if (!ctx || s.points.length === 0) return;
-    ctx.globalCompositeOperation =
-      s.tool === "eraser" ? "destination-out" : "source-over";
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = s.size;
-    ctx.beginPath();
-    const first = s.points[0];
-    ctx.moveTo(first.x, first.y);
-    if (s.points.length === 1) {
-      ctx.lineTo(first.x + 0.1, first.y + 0.1);
-    } else {
-      for (let i = 1; i < s.points.length; i++) {
-        ctx.lineTo(s.points[i].x, s.points[i].y);
-      }
-    }
-    ctx.stroke();
-    ctx.globalCompositeOperation = "source-over";
-  }
-
   function redraw() {
     if (!ctx) return;
     clearBitmap();
-    for (const s of strokes) drawStroke(s);
-    if (activeStroke) drawStroke(activeStroke);
+    for (const stroke of strokes) drawInkStroke(ctx, stroke);
+    if (activeStroke) drawInkStroke(ctx, activeStroke);
   }
 
-  function pointFrom(e: PointerEvent): Point {
+  function setStrokes(next: InkStroke[]): void {
+    strokes = next;
+    onStrokes(next);
+  }
+
+  function pointFrom(e: PointerEvent): InkPoint {
     const rect = canvasEl.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }
@@ -133,7 +114,7 @@
 
   function onPointerUp(e: PointerEvent) {
     if (!activeStroke) return;
-    strokes = [...strokes, activeStroke];
+    setStrokes([...strokes, activeStroke]);
     activeStroke = null;
     try {
       canvasEl.releasePointerCapture(e.pointerId);
@@ -142,7 +123,7 @@
     }
   }
 
-  function selectTool(next: Tool) {
+  function selectTool(next: InkTool) {
     tool = next;
   }
 
@@ -153,12 +134,12 @@
 
   function undo() {
     if (strokes.length === 0) return;
-    strokes = strokes.slice(0, -1);
+    setStrokes(strokes.slice(0, -1));
     redraw();
   }
 
   function clearAll() {
-    strokes = [];
+    setStrokes([]);
     text = "";
     redraw();
   }
@@ -241,20 +222,22 @@
         <path d="m5 11 9 9"></path>
       </svg>
     </button>
-    <button
-      class="decks-icon-btn clickable-icon decks-scratchpad-tool"
-      class:decks-scratchpad-tool-active={showText}
-      on:click={toggleText}
-      title={r.scratchpadText}
-      aria-label={r.scratchpadText}
-      type="button"
-    >
-      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="4 7 4 4 20 4 20 7"></polyline>
-        <line x1="9" y1="20" x2="15" y2="20"></line>
-        <line x1="12" y1="4" x2="12" y2="20"></line>
-      </svg>
-    </button>
+    {#if notes}
+      <button
+        class="decks-icon-btn clickable-icon decks-scratchpad-tool"
+        class:decks-scratchpad-tool-active={showText}
+        on:click={toggleText}
+        title={r.scratchpadText}
+        aria-label={r.scratchpadText}
+        type="button"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 7 4 4 20 4 20 7"></polyline>
+          <line x1="9" y1="20" x2="15" y2="20"></line>
+          <line x1="12" y1="4" x2="12" y2="20"></line>
+        </svg>
+      </button>
+    {/if}
 
     <span class="decks-scratchpad-spacer"></span>
 
@@ -284,18 +267,20 @@
         <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
       </svg>
     </button>
-    <button
-      class="decks-icon-btn clickable-icon decks-scratchpad-tool"
-      on:click={() => dispatch("close")}
-      title={r.close}
-      aria-label={r.close}
-      type="button"
-    >
-      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="18" y1="6" x2="6" y2="18"></line>
-        <line x1="6" y1="6" x2="18" y2="18"></line>
-      </svg>
-    </button>
+    {#if closable}
+      <button
+        class="decks-icon-btn clickable-icon decks-scratchpad-tool"
+        on:click={() => dispatch("close")}
+        title={r.close}
+        aria-label={r.close}
+        type="button"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    {/if}
   </div>
 
   <div class="decks-scratchpad-surface" bind:this={surfaceEl}>

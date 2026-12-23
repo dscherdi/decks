@@ -432,7 +432,7 @@
       onShort={(run) => (short = run)}
     />
   {:else if studio.kind === "coverage"}
-    <CoverageView {nb} onBack={() => (studio = { kind: "list" })} />
+    <CoverageView {nb} {renderMarkdown} onBack={() => (studio = { kind: "list" })} />
   {:else if studio.kind === "questions"}
     <QuestionsView
       {nb}

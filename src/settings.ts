@@ -4,6 +4,7 @@ import {
   type DpkgPublisher,
   type ExamSettings,
   type LanguagePreference,
+  DECKS_PRO_MODEL,
   DEFAULT_EXAM_SETTINGS,
 } from "@decks/core";
 import {
@@ -292,7 +293,7 @@ export const DEFAULT_SETTINGS: DecksSettings = {
       openai: "gpt-5.4-mini",
       claude: "claude-haiku-4-5-20251001",
       "openai-compatible": "gemma3",
-      "decks-pro": "decks-tier-fast",
+      "decks-pro": DECKS_PRO_MODEL,
     },
     customModel: {},
     localBaseUrl: "http://localhost:11434/v1",

@@ -27,6 +27,7 @@ import {
   type PdfDoc,
 } from "../utils/pdf";
 import { readImageAsBase64 } from "../utils/attachments";
+import { photoAsJpeg } from "../utils/pictures";
 
 export type SourceStatus = "loading" | "ready" | "missing" | "failed";
 
@@ -61,33 +62,9 @@ export interface SourceStoreDeps {
   ownerDocument?: () => Document | undefined;
 }
 
-/** Longest edge kept for a photo from outside the vault, as the app keeps them. */
-const PHOTO_MAX_EDGE_PX = 1600;
-
 /** A photo id is a vault path, or the `hashImage` of a kept copy (`<hash>.jpg`). */
 function isKeptPhotoId(id: string): boolean {
   return /^img_[0-9a-z]+_[0-9a-z]+$/.test(id);
-}
-
-/** Decode a photo, shrink it to the cap and re-encode it as JPEG, like the app's photos. */
-async function photoAsJpeg(file: File): Promise<ArrayBuffer> {
-  const bitmap = await createImageBitmap(file);
-  try {
-    const scale = Math.min(1, PHOTO_MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height));
-    const canvas = new OffscreenCanvas(
-      Math.max(1, Math.round(bitmap.width * scale)),
-      Math.max(1, Math.round(bitmap.height * scale))
-    );
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("no 2d context");
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
-    return await blob.arrayBuffer();
-  } finally {
-    bitmap.close();
-  }
 }
 
 /** The sources of the open notebook as this vault has them; parsed PDFs and photo bytes stay outside the reactive state. */

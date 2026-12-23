@@ -6,7 +6,7 @@ import { DeckManager } from "@/services/DeckManager";
 import type { DecksSettings } from "@/settings";
 import { I18n, valuesRule, yieldToUI } from "@decks/core";
 import { Logger } from "@/utils/logging";
-import { ItemView, Menu, WorkspaceLeaf, Notice, Scope, type App, type ViewStateResult } from "obsidian";
+import { ItemView, MarkdownRenderer, Menu, WorkspaceLeaf, Notice, Scope, type App, type ViewStateResult } from "obsidian";
 import { Scheduler } from "@decks/core";
 import { ExamAttempt, type DeckProfile } from "@decks/core";
 import { launchExamForSelection } from "./exam/launchExam";
@@ -395,6 +395,9 @@ export class DecksView extends ItemView {
           },
           onPickDates: (initial: DaySpan, pick: (span: DaySpan) => void) =>
             new StatisticsDatesModal(this.app, initial, pick).open(),
+          renderTitle: (source: string, el: HTMLElement) => {
+            MarkdownRenderer.render(this.app, source, el, "", this).catch(console.error);
+          },
         },
       });
       return;

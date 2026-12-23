@@ -123,7 +123,12 @@ export class ExamSetupModal extends Modal {
         })
     );
 
-    new Setting(contentEl).setName(t.typedGradingSetting).addDropdown((dropdown) =>
+    const grading = new Setting(contentEl).setName(t.typedGradingSetting);
+    const describeGrading = (): void => {
+      grading.setDesc(this.values.typedGrading === "meaning" ? t.gradingMeaningHint : "");
+    };
+    describeGrading();
+    grading.addDropdown((dropdown) =>
       dropdown
         .addOption("exact", t.gradingExact)
         .addOption("tolerant", t.gradingTolerant)
@@ -136,6 +141,7 @@ export class ExamSetupModal extends Modal {
         .setValue(this.values.typedGrading)
         .onChange((value) => {
           this.values.typedGrading = value as TypedGradingMode;
+          describeGrading();
         })
     );
 

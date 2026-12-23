@@ -35,11 +35,12 @@
   import { scrollAnswerIntoView } from "../../utils/reveal-scroll";
   import ReviewScratchpad from "./ReviewScratchpad.svelte";
   import ReviewSessionReport from "./ReviewSessionReport.svelte";
-  import { SessionLog, buildSessionReport, latestAgainIds, type SessionReport } from "@decks/core";
+  import { SessionLog, buildSessionReport, latestAgainIds, splitBreadcrumb, type SessionReport } from "@decks/core";
   import DocInfoButton from "../DocInfoButton.svelte";
   import BackButton from "../../dashboard/BackButton.svelte";
   import { listenOnHostWindow, windowOf } from "../../utils/host-window";
   import { enlargeFigures } from "../../utils/zoomable-figures";
+  import { titleText } from "../../utils/title-text";
   import {
     DEFAULT_REVIEW_SHORTCUTS,
     matchesShortcut,
@@ -248,14 +249,19 @@
   }
   $: cancelSpeechOnChange(currentCard?.id, showAnswer);
 
-  function getBreadcrumbParts(card: Flashcard): string[] {
+  /** The path above a card: its headings are Markdown, the note's file name is not. */
+  type Crumb = { text: string; isNote: boolean };
+
+  const renderTitle = (source: string, el: HTMLElement): void => renderMarkdown(source, el, undefined);
+
+  function getBreadcrumbParts(card: Flashcard): Crumb[] {
     if (settings.review.showBreadcrumbs === false) return [];
-    const parts = card.breadcrumb ? card.breadcrumb.split(" > ") : [];
+    const parts: Crumb[] = splitBreadcrumb(card.breadcrumb).map((text) => ({ text, isNote: false }));
     // A session over several notes names each card's note first; a one-note deck already has it in the title.
     const note = isDirectoryDeckPath(card.sourceFile)
       ? ""
       : (card.sourceFile.split("/").pop() ?? "").replace(/\.(md|canvas)$/i, "");
-    if (note && note !== deckOrGroup.name && parts[0] !== note) parts.unshift(note);
+    if (note && note !== deckOrGroup.name && parts[0]?.text !== note) parts.unshift({ text: note, isNote: true });
     return parts;
   }
 
@@ -1992,6 +1998,7 @@
       onCram={() => void cramReportedCards()}
       onClose={() => void endReview()}
       onOpenCard={openReportedCard}
+      {renderTitle}
     />
   {:else if currentCard}
     <div
@@ -2161,7 +2168,10 @@
                     on:keydown={(e) => {
                       if (e.key === "Enter" || e.key === " ")
                         toggleBreadcrumbIndex(i);
-                    }}>{part}</span
+                    }}
+                    >{#if part.isNote}{part.text}{:else}<span
+                        use:titleText={{ text: part.text, render: renderTitle }}
+                      ></span>{/if}</span
                   >
                 {/if}
               {/each}

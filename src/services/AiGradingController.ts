@@ -8,7 +8,7 @@ export function meaningGradingAvailable(settings: DecksSettings): boolean {
   return settings.ai.enabled && settings.ai.provider === "decks-pro";
 }
 
-/** Plugin glue for grading typed exam answers by meaning. Never throws: without
+/** Plugin glue for grading exam answers by meaning. Never throws: without
  *  a judge the student grades those answers themselves. */
 export class AiGradingController {
   constructor(

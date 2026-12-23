@@ -4,11 +4,10 @@ import type {
   AiSessionTurn,
   AiSourceKind,
   AiStagedCard,
-  CardFinding,
+  CardCheckJob,
+  CardOutcome,
   CardOrigin,
   CardVerdict,
-  CheckBatch,
-  CheckedCard,
   ChatRequest,
   IndexedSource,
   ReadingVectorSet,
@@ -27,7 +26,6 @@ import type {
   GenerateChunkedResult,
   SourceChunk,
   PdfOcrCache,
-  QualityFinding,
   QuestionMix,
   RefactorImage,
   ScopeNode,
@@ -198,17 +196,10 @@ export interface AiGeneratorOptions {
     deckId?: string;
     filePath?: string;
   }>;
-  /** Score a round against the rubric; null when the pass could not run. */
-  critique: (
-    cards: CritiqueCard[],
-    model?: string,
-    signal?: AbortSignal,
-    cardType?: GenerationForm,
-  ) => Promise<CardVerdict[] | null>;
-  /** Compare new cards with the text they came from: what does not match it. */
-  checkCards?: (batches: CheckBatch[]) => Promise<CardFinding[]>;
-  /** Judge the wording and worth of new cards, from the cards alone. */
-  judgeCards?: (cards: CheckedCard[]) => Promise<QualityFinding[]>;
+  /** Score a round against the rubric on the person's own key; null when the pass could not run. */
+  critique: (cards: CritiqueCard[], cardType?: GenerationForm) => Promise<CardVerdict[] | null>;
+  /** Have new cards looked over with the text they came from; says which are through as it goes. */
+  checkCards?: (job: CardCheckJob, onThrough: (ids: string[]) => void) => Promise<CardOutcome[]>;
   /** Apply a rubric fix, returning the replacement(s). */
   refine: (
     card: GeneratedCard,

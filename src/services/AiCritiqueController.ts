@@ -4,12 +4,11 @@ import type {
   CritiqueResult,
   GenerationForm,
 } from "@decks/core";
-import { critiqueSentinelForTier } from "@decks/core";
 import type { DecksSettings } from "../settings";
 import type { AiKeyStore } from "./AiKeyStore";
 import { buildAiConfig } from "./ai-config";
 
-/** Plugin glue around the core critique service. Never throws: a verdict is an
+/** Plugin glue around the core critique service, on the person's own key. Never throws: a verdict is an
  *  annotation, so a pass that cannot run leaves the cards unjudged. */
 export class AiCritiqueController {
   constructor(
@@ -24,20 +23,14 @@ export class AiCritiqueController {
 
   async critique(
     cards: CritiqueCard[],
-    options?: { model?: string; cardType?: GenerationForm },
+    options?: { cardType?: GenerationForm },
     signal?: AbortSignal,
   ): Promise<CritiqueResult | null> {
     if (cards.length === 0) return { verdicts: [] };
     try {
       const config = await buildAiConfig(this.settings, this.keyStore);
-      // The sentinel used for generation selects the critique one; the
-      // backend resolves the sentinel. Other providers judge on their own model.
-      const model =
-        config.provider === "decks-pro"
-          ? critiqueSentinelForTier(options?.model ?? config.model)
-          : config.model;
       return await this.service.critique(
-        { ...config, model },
+        config,
         { cards, cardType: options?.cardType, debug: this.settings.debug.enableLogging },
         signal,
       );

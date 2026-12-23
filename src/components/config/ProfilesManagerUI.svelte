@@ -911,9 +911,12 @@
               examSettings.selectionMode = value as ExamSelectionMode;
             })
         );
-      new Setting(examSettingsContainer.createDiv())
-        .setName(t.exam.typedGradingSetting)
-        .addDropdown((dropdown) =>
+      const grading = new Setting(examSettingsContainer.createDiv()).setName(t.exam.typedGradingSetting);
+      const describeGrading = (): void => {
+        grading.setDesc(examSettings.typedGrading === "meaning" ? t.exam.gradingMeaningHint : "");
+      };
+      describeGrading();
+      grading.addDropdown((dropdown) =>
           dropdown
             .addOption("exact", t.exam.gradingExact)
             .addOption("tolerant", t.exam.gradingTolerant)
@@ -926,6 +929,7 @@
             .setValue(examSettings.typedGrading)
             .onChange((value) => {
               examSettings.typedGrading = value as TypedGradingMode;
+              describeGrading();
             })
         );
       new Setting(examSettingsContainer.createDiv())

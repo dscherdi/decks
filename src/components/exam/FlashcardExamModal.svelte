@@ -1,8 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
   import {
+    answerFromDraft,
     editProse,
+    emptyAnswerDraft,
     EXAM_TARGET_BLANK,
+    examAnswerMarkdown,
     examQuestionText,
     groupExamExercises,
     I18n,
@@ -12,6 +15,8 @@
     missesSectionCards,
     missesSummary,
     weakSections,
+    type ExamAnswerDraft,
+    type ExamAnswerImage,
     type ExamAttempt,
     type ExamQuestion,
     type ExamQuestionOutcome,
@@ -19,11 +24,16 @@
     type ExamJudge,
     type JudgeOutcome,
     judgePending,
+    judgeTimeoutMs,
   } from "@decks/core";
   import type { Flashcard } from "../../database/types";
   import { listenOnHostWindow } from "../../utils/host-window";
   import { enlargeFigures } from "../../utils/zoomable-figures";
+  import { titleText } from "../../utils/title-text";
   import { replaceMarker } from "../../utils/code-clozes";
+  import { encodeDrawing } from "../../utils/pictures";
+  import ExamAnswerBox from "./ExamAnswerBox.svelte";
+  import ExamGiven from "./ExamGiven.svelte";
   import DocInfoButton from "../DocInfoButton.svelte";
   import BackButton from "../../dashboard/BackButton.svelte";
 
@@ -34,6 +44,7 @@
     el: HTMLElement,
     sourcePath?: string
   ) => Promise<void>;
+  const renderTitle = (source: string, el: HTMLElement): void => void renderMarkdown(source, el);
   // Host persists the attempt (+ stamping) and returns previous attempts.
   export let onFinished: (result: ReturnType<ExamAttempt["finish"]>) => Promise<ExamSession[]>;
   export let confirmSubmit: (unansweredCount: number) => Promise<boolean>;
@@ -64,19 +75,17 @@
     | undefined = undefined;
   /** Hand these cards to the batch repair flow. */
   export let onRepairCards: ((cardIds: string[]) => void) | undefined = undefined;
-  /** Checks typed answers by meaning; resolves to null when that cannot run. */
+  /** Checks answers by meaning; resolves to null when that cannot run. */
   export let judge: (() => Promise<ExamJudge | null>) | undefined = undefined;
 
   const t = I18n.t.exam;
   const OPTION_KEYS = "abcdefghi";
 
   type Phase = "question" | "review" | "results";
-  // How long one answer, then the whole paper, may wait for the meaning check.
-  const CHECK_ONE_MS = 10_000;
-  const CHECK_ALL_MS = 15_000;
   let phase: Phase = "question";
   let currentIndex = attempt.currentIndex;
   let typedText = "";
+  let drafts: ExamAnswerDraft[] = attempt.questions.map((_q, i) => ({ ...emptyAnswerDraft(), text: typedAnswerAt(i) }));
   let selectedIndices: number[] = [];
   let revealed = false; // immediate-mode verdict visible for current question
   let selfPromptVisible = false;
@@ -120,6 +129,18 @@
   $: selfGraded = attempt.settings.typedGrading === "self";
   $: byMeaning = attempt.settings.typedGrading === "meaning";
   $: answeredFlags = refreshAnsweredFlags(currentIndex, phase, revealed);
+  // A question answered in the student's own words, with nothing beside it, has the screen to itself.
+  $: open = phase === "question" && !!question && !isExercise && inOwnWords(question) && !blankInSentence(question);
+
+  /** Marked by meaning or by the student, so it may be long, drawn or a picture. */
+  function inOwnWords(q: ExamQuestion): boolean {
+    const grading = attempt.settings.typedGrading;
+    return q.kind === "type-in" && (grading === "meaning" || grading === "self");
+  }
+
+  function blankInSentence(q: ExamQuestion): boolean {
+    return q.isCloze && !!q.clozeContext;
+  }
 
   function lockedAt(i: number, ..._deps: unknown[]): boolean {
     return attempt.isLocked(i);
@@ -152,10 +173,21 @@
     toggleOption(fileIndex);
   }
 
-  function typeAt(i: number, value: string): void {
-    focusQuestion(i);
-    typedText = value;
-    onTypedInput();
+  function typeAt(i: number, text: string): void {
+    changeDraft(i, { text });
+  }
+
+  /** Each way to answer keeps what was entered in it; the one on screen counts. */
+  function changeDraft(i: number, change: Partial<ExamAnswerDraft>): void {
+    // A picture can finish loading after the student has moved on; it must not pull them back.
+    if (!("picture" in change)) focusQuestion(i);
+    if (attempt.isLocked(i) || judging || phase !== "question") return;
+    const next = { ...drafts[i], ...change };
+    drafts = drafts.map((draft, n) => (n === i ? next : draft));
+    if (i === currentIndex) typedText = next.text;
+    const names = { drawing: t.drawing, picture: t.answerPicture };
+    attempt.setAnswer(i, answerFromDraft(next, names, encodeDrawing));
+    answeredFlags = refreshAnsweredFlags();
   }
 
   function optionPrefix(displayPosition: number): string {
@@ -178,7 +210,7 @@
 
   function loadQuestionState(): void {
     const given = attempt.getAnswer(currentIndex);
-    typedText = given?.kind === "typed" ? given.text : "";
+    typedText = drafts[currentIndex].text;
     selectedIndices = given?.kind === "options" ? [...given.selected] : [];
     revealed = attempt.isLocked(currentIndex);
     selfPromptVisible = false;
@@ -205,17 +237,6 @@
       selectedIndices = [fileIndex];
     }
     attempt.setAnswer(currentIndex, { kind: "options", selected: selectedIndices });
-    answeredFlags = refreshAnsweredFlags();
-  }
-
-  function onTypedInput(): void {
-    if (locked) return;
-    const previous = attempt.getAnswer(currentIndex);
-    attempt.setAnswer(currentIndex, {
-      kind: "typed",
-      text: typedText,
-      selfVerdict: previous?.kind === "typed" ? previous.selfVerdict : null,
-    });
     answeredFlags = refreshAnsweredFlags();
   }
 
@@ -247,7 +268,7 @@
     if (judging) return;
     const i = currentIndex;
     judging = true;
-    const out = await runJudge([i], CHECK_ONE_MS);
+    const out = await runJudge([i]);
     judging = false;
     if (phase !== "question" || currentIndex !== i) return;
     if (attempt.needsSelfVerdict(i)) {
@@ -263,17 +284,17 @@
     answeredFlags = refreshAnsweredFlags();
   }
 
-  /** Judge pending answers, giving up after `timeoutMs`; never throws. */
-  async function runJudge(indices: number[] | undefined, timeoutMs: number): Promise<JudgeOutcome> {
-    const pending = attempt.pendingJudgements(indices).length > 0;
-    const judgeFn = pending ? ((await judge?.()) ?? null) : null;
+  /** Judge pending answers, giving up after the time so many may take; never throws. */
+  async function runJudge(indices: number[] | undefined): Promise<JudgeOutcome> {
+    const pending = attempt.pendingJudgements(indices);
+    const judgeFn = pending.length > 0 ? ((await judge?.()) ?? null) : null;
     const controller = new AbortController();
     let timer: number | undefined;
     const timeout = new Promise<null>((resolve) => {
       timer = window.setTimeout(() => {
         controller.abort();
         resolve(null);
-      }, timeoutMs);
+      }, judgeTimeoutMs(pending));
     });
     try {
       const judged = await Promise.race([
@@ -296,9 +317,16 @@
     else void finalize();
   }
 
+  /** The typed answer; for a picture, what it is called. */
   function typedAnswerAt(i: number): string {
     const given = attempt.getAnswer(i);
+    if (given?.kind === "picture") return given.label;
     return given?.kind === "typed" ? given.text : "";
+  }
+
+  function pictureAt(i: number): ExamAnswerImage | null {
+    const given = attempt.getAnswer(i);
+    return given?.kind === "picture" ? given.image : null;
   }
 
   function giveSelfVerdict(correct: boolean): void {
@@ -339,7 +367,7 @@
       stopTimer();
       if (byMeaning) {
         judging = true;
-        const out = await runJudge(undefined, CHECK_ALL_MS);
+        const out = await runJudge(undefined);
         judging = false;
         if (out.unresolved.length > 0) {
           checkFailed = out.failed;
@@ -496,6 +524,11 @@
     return { update: draw };
   }
 
+  /** Draws an answer to `q` with the pictures and links of its note. */
+  function renderFor(q: ExamQuestion): (content: string, el: HTMLElement) => void {
+    return (content, el) => void renderMarkdown(content, el, q.card.sourceFile);
+  }
+
   // Within an exercise, the question being answered scrolls into view.
   const questionEls: Record<number, HTMLElement> = {};
   $: if (isExercise) void scrollToQuestion(currentIndex);
@@ -600,6 +633,16 @@
     }));
   }
 
+  $: resultRows = finishResult ? questionResultRows() : [];
+  $: missedRows = resultRows.filter((row) => !row.outcome.isCorrect);
+
+  /** A pasted picture is an answer unless it was meant for something outside the exam. */
+  function takesPaste(i: number): boolean {
+    if (i !== currentIndex || (isActive && !isActive())) return false;
+    const focused = rootEl.ownerDocument.activeElement;
+    return !focused || focused === rootEl.ownerDocument.body || rootEl.contains(focused);
+  }
+
   let rootEl: HTMLDivElement;
   let stopHostListeners: (() => void) | null = null;
 
@@ -615,6 +658,21 @@
     stopTimer();
   });
 </script>
+
+{#snippet rightAnswer(q: ExamQuestion, text: string)}
+  <div class="decks-exam-correct-answer">
+    {#if inOwnWords(q)}
+      <div class="decks-exam-key-label">{t.correctAnswer}</div>
+      <div
+        class="decks-exam-key markdown-rendered"
+        use:md={{ text: examAnswerMarkdown(q, text), source: q.card.sourceFile }}
+      ></div>
+    {:else}
+      <span class="decks-exam-label">{t.correctAnswer}:</span>
+      <span class="decks-exam-md" use:md={{ text, source: q.card.sourceFile, code: q.answerInCode }}></span>
+    {/if}
+  </div>
+{/snippet}
 
 <div class="decks-exam" bind:this={rootEl}>
   <div class="decks-exam-header">
@@ -638,6 +696,14 @@
               >{I18n.format(I18n.t.review.timeLeft, { time: formatTime(timeRemainingMs) })}</span
             >
           {/if}
+        {:else if phase === "results" && finishResult}
+          <span
+            >{I18n.format(t.scoreMeta, {
+              correct: finishResult.session.correctCount,
+              total: finishResult.session.questionCount,
+              time: formatTime(finishResult.session.durationMs),
+            })}</span
+          >
         {/if}
       </div>
       <button class="decks-exam-quit" on:click={() => void requestQuit()}>
@@ -664,17 +730,23 @@
 
   {#if phase === "question" && question}
     <div class="decks-exam-body" use:enlargeFigures={onEnlarge}>
-      <div class="decks-exam-card">
+      <div class="decks-exam-card" class:decks-exam-card-open={open}>
         {#key exercise.key}
           <div class="decks-exam-exercise" class:decks-exam-exercise-split={!!exercise.material?.body.trim()}>
             {#if exercise.material}
               {#if exercise.material.body.trim()}
                 <aside class="decks-exam-shared">
-                  <div class="decks-exam-shared-heading">{exercise.material.heading}</div>
+                  <div
+                    class="decks-exam-shared-heading"
+                    use:titleText={{ text: exercise.material.heading, render: renderTitle }}
+                  ></div>
                   <div class="decks-exam-shared-body markdown-rendered" use:renderBlock={exercise.material.body}></div>
                 </aside>
               {:else}
-                <div class="decks-exam-shared-heading">{exercise.material.heading}</div>
+                <div
+                    class="decks-exam-shared-heading"
+                    use:titleText={{ text: exercise.material.heading, render: renderTitle }}
+                  ></div>
               {/if}
             {/if}
             <div class="decks-exam-exercise-questions">
@@ -725,16 +797,25 @@
                         class="decks-exam-cloze markdown-rendered"
                         use:renderCloze={{ text: blanksAsText(q.clozeContext), index: qi }}
                       ></div>
-                    {:else if byMeaning || selfGraded}
-                      <textarea
-                        class="decks-exam-typed-input decks-exam-typed-long"
-                        rows="3"
-                        placeholder={t.typeAnswerPlaceholder}
-                        value={active ? typedText : typedAnswerAt(qi)}
-                        on:focus={() => focusQuestion(qi)}
-                        on:input={(e) => typeAt(qi, e.currentTarget.value)}
+                    {:else if inOwnWords(q) && qRevealed}
+                      <ExamGiven
+                        text={qOutcome?.read ? qOutcome.givenAnswerText : examAnswerMarkdown(q, typedAnswerAt(qi))}
+                        image={pictureAt(qi)}
+                        read={qOutcome?.read}
+                        note={qOutcome?.note}
+                        large={!qOutcome}
+                        render={renderFor(q)}
+                      />
+                    {:else if inOwnWords(q)}
+                      <ExamAnswerBox
+                        draft={drafts[qi]}
+                        pictures={!q.isCloze}
+                        fills={open}
                         disabled={qLocked || judging || submitting}
-                      ></textarea>
+                        takesPaste={() => takesPaste(qi)}
+                        onchange={(change) => changeDraft(qi, change)}
+                        onfocus={() => focusQuestion(qi)}
+                      />
                     {:else}
                       <input
                         class="decks-exam-typed-input"
@@ -752,10 +833,7 @@
                         {#if checkFailed}
                           <div class="decks-exam-check-note">{t.checkUnavailable}</div>
                         {/if}
-                        <div class="decks-exam-correct-answer">
-                          <span class="decks-exam-label">{t.correctAnswer}:</span>
-                          <span class="decks-exam-md" use:md={{ text: q.expectedAnswer ?? "", source: q.card.sourceFile, code: q.answerInCode }}></span>
-                        </div>
+                        {@render rightAnswer(q, q.wholeAnswer ?? q.expectedAnswer ?? "")}
                         <div class="decks-exam-self-question">{t.selfPromptQuestion}</div>
                         <div class="decks-exam-self-buttons">
                           <button class="decks-exam-self-yes" on:click={() => giveSelfVerdict(true)}>
@@ -777,10 +855,7 @@
                           <div class="decks-exam-check-note">{t.acceptedByMeaning}</div>
                         {/if}
                         {#if q.kind === "type-in"}
-                          <div class="decks-exam-correct-answer">
-                            <span class="decks-exam-label">{t.correctAnswer}:</span>
-                            <span class="decks-exam-md" use:md={{ text: qOutcome.correctAnswerText, source: q.card.sourceFile, code: q.answerInCode }}></span>
-                          </div>
+                          {@render rightAnswer(q, qOutcome.correctAnswerText)}
                         {/if}
                       </div>
                     {/if}
@@ -829,7 +904,7 @@
       {#key reviewIndex}
         {#if reviewShared}
           <details class="decks-exam-shared-details">
-            <summary>{reviewShared.heading}</summary>
+            <summary><span use:titleText={{ text: reviewShared.heading, render: renderTitle }}></span></summary>
             {#if reviewShared.body.trim()}
               <div class="markdown-rendered" use:renderBlock={reviewShared.body}></div>
             {/if}
@@ -837,14 +912,13 @@
         {/if}
         <div class="decks-exam-stem markdown-rendered" use:renderBlock={blanksAsText(examQuestionText(reviewQuestion))}></div>
         <div class="decks-exam-self-prompt">
-          <div>
-            <span class="decks-exam-label">{t.yourAnswer}:</span>
-            <span class="decks-exam-md" use:md={{ text: typedAnswerAt(reviewIndex), source: reviewQuestion.card.sourceFile, code: reviewQuestion.answerInCode }}></span>
-          </div>
-          <div class="decks-exam-correct-answer">
-            <span class="decks-exam-label">{t.correctAnswer}:</span>
-            <span class="decks-exam-md" use:md={{ text: reviewQuestion.expectedAnswer ?? "", source: reviewQuestion.card.sourceFile, code: reviewQuestion.answerInCode }}></span>
-          </div>
+          <ExamGiven
+            text={examAnswerMarkdown(reviewQuestion, typedAnswerAt(reviewIndex))}
+            image={pictureAt(reviewIndex)}
+            large
+            render={renderFor(reviewQuestion)}
+          />
+          {@render rightAnswer(reviewQuestion, reviewQuestion.wholeAnswer ?? reviewQuestion.expectedAnswer ?? "")}
           <div class="decks-exam-self-question">{t.selfPromptQuestion}</div>
           <div class="decks-exam-self-buttons">
             <button class="decks-exam-self-yes" disabled={submitting} on:click={() => giveReviewVerdict(true)}>
@@ -858,11 +932,9 @@
       {/key}
     </div>
   {:else if phase === "results" && finishResult}
-    <div class="decks-exam-results">
+    <div class="decks-exam-results" use:enlargeFigures={onEnlarge}>
       <div class="decks-exam-score-block">
-        <div class="decks-exam-score">
-          {t.scoreLabel}: {finishResult.session.scorePct}%
-        </div>
+        <div class="decks-exam-score">{finishResult.session.scorePct}%</div>
         <div
           class="decks-exam-passfail"
           class:decks-exam-verdict-correct={finishResult.session.passed}
@@ -870,65 +942,97 @@
         >
           {finishResult.session.passed ? t.passed : t.failed}
         </div>
-        <div class="decks-exam-time-used">
-          {t.timeUsed}: {formatTime(finishResult.session.durationMs)}
-        </div>
       </div>
 
-      <div class="decks-exam-result-list">
-        {#each questionResultRows() as row, i (i)}
-          {@const group = exercises[exerciseAt[i] ?? 0]}
-          {#if group.material && group.indices[0] === i}
-            <details class="decks-exam-shared-details decks-exam-result-group">
-              <summary>{group.material.heading}</summary>
-              {#if group.material.body.trim()}
-                <div class="markdown-rendered" use:md={{ text: group.material.body, source: row.question.card.sourceFile }}></div>
-              {/if}
-            </details>
-          {/if}
-          <div class="decks-exam-result-row" class:decks-exam-result-in-group={group.indices.length > 1}>
-            <div class="decks-exam-result-verdict">
-              {#if row.outcome.givenAnswerText === "" && !row.outcome.isCorrect}
-                <span class="decks-exam-verdict-wrong">{t.unanswered}</span>
-              {:else if row.outcome.isCorrect}
-                <span class="decks-exam-verdict-correct">{t.correct}</span>
-              {:else}
-                <span class="decks-exam-verdict-wrong">{t.incorrect}</span>
+      {#if missedRows.length > 0}
+        <div class="decks-exam-missed">
+          {#each missedRows as { question: missed, outcome: miss } (miss.index)}
+            <div class="decks-exam-miss">
+              <div
+                class="decks-exam-miss-stem"
+                use:titleText={{
+                  text: I18n.format(t.missStem, { number: miss.index + 1, stem: blanksAsText(examQuestionText(missed)) }),
+                  render: renderFor(missed),
+                }}
+              ></div>
+              <ExamGiven
+                text={miss.read ? miss.givenAnswerText : examAnswerMarkdown(missed, miss.givenAnswerText)}
+                image={miss.image}
+                read={miss.read}
+                note={miss.note}
+                render={renderFor(missed)}
+              />
+              {#if !miss.note}
+                {@render rightAnswer(missed, miss.correctAnswerText)}
               {/if}
             </div>
-            <div class="decks-exam-result-detail">
-              <div class="decks-exam-result-prompt">
-                {i + 1}. <span class="decks-exam-md" use:md={{ text: blanksAsText(examQuestionText(row.question)), source: row.question.card.sourceFile }}></span>
-              </div>
-              <div>
-                <span class="decks-exam-label">{t.yourAnswer}:</span>
-                {#if row.outcome.givenAnswerText}
-                  <span class="decks-exam-md" use:md={{ text: row.outcome.givenAnswerText, source: row.question.card.sourceFile, code: row.question.answerInCode }}></span>
+          {/each}
+        </div>
+      {/if}
+
+      <details class="decks-exam-every" open={missedRows.length === 0}>
+        <summary>{t.everyQuestion}</summary>
+        <div class="decks-exam-result-list">
+          {#each resultRows as row, i (i)}
+            {@const group = exercises[exerciseAt[i] ?? 0]}
+            {#if group.material && group.indices[0] === i}
+              <details class="decks-exam-shared-details decks-exam-result-group">
+                <summary><span use:titleText={{ text: group.material.heading, render: renderTitle }}></span></summary>
+                {#if group.material.body.trim()}
+                  <div class="markdown-rendered" use:md={{ text: group.material.body, source: row.question.card.sourceFile }}></div>
+                {/if}
+              </details>
+            {/if}
+            <div class="decks-exam-result-row" class:decks-exam-result-in-group={group.indices.length > 1}>
+              <div class="decks-exam-result-verdict">
+                {#if row.outcome.givenAnswerText === "" && !row.outcome.isCorrect}
+                  <span class="decks-exam-verdict-wrong">{t.unanswered}</span>
+                {:else if row.outcome.isCorrect}
+                  <span class="decks-exam-verdict-correct">{t.correct}</span>
                 {:else}
-                  —
+                  <span class="decks-exam-verdict-wrong">{t.incorrect}</span>
                 {/if}
               </div>
-              <div>
-                <span class="decks-exam-label">{t.correctAnswer}:</span>
-                <span class="decks-exam-md" use:md={{ text: row.outcome.correctAnswerText, source: row.question.card.sourceFile, code: row.question.answerInCode }}></span>
+              <div class="decks-exam-result-detail">
+                <div class="decks-exam-result-prompt">
+                  {i + 1}. <span class="decks-exam-md" use:md={{ text: blanksAsText(examQuestionText(row.question)), source: row.question.card.sourceFile }}></span>
+                </div>
+                {#if inOwnWords(row.question)}
+                  <ExamGiven
+                    text={row.outcome.read ? row.outcome.givenAnswerText : examAnswerMarkdown(row.question, row.outcome.givenAnswerText)}
+                    image={row.outcome.image}
+                    read={row.outcome.read}
+                    render={renderFor(row.question)}
+                  />
+                {:else}
+                  <div>
+                    <span class="decks-exam-label">{t.yourAnswer}:</span>
+                    {#if row.outcome.givenAnswerText}
+                      <span class="decks-exam-md" use:md={{ text: row.outcome.givenAnswerText, source: row.question.card.sourceFile, code: row.question.answerInCode }}></span>
+                    {:else}
+                      —
+                    {/if}
+                  </div>
+                {/if}
+                {@render rightAnswer(row.question, row.outcome.correctAnswerText)}
+                {#if missPageByCard.get(row.question.card.id)}
+                  <span class="decks-exam-result-page"
+                    >{I18n.format(I18n.t.modals.aiGenerator.pageChip, {
+                      page: missPageByCard.get(row.question.card.id) ?? 0,
+                    })}</span
+                  >
+                {/if}
+                {#if row.question.notes}
+                  <details class="decks-exam-result-notes">
+                    <summary>{t.notes}</summary>
+                    <div use:md={{ text: row.question.notes, source: row.question.card.sourceFile }}></div>
+                  </details>
+                {/if}
               </div>
-              {#if missPageByCard.get(row.question.card.id)}
-                <span class="decks-exam-result-page"
-                  >{I18n.format(I18n.t.modals.aiGenerator.pageChip, {
-                    page: missPageByCard.get(row.question.card.id) ?? 0,
-                  })}</span
-                >
-              {/if}
-              {#if row.question.notes}
-                <details class="decks-exam-result-notes">
-                  <summary>{t.notes}</summary>
-                  <div use:md={{ text: row.question.notes, source: row.question.card.sourceFile }}></div>
-                </details>
-              {/if}
             </div>
-          </div>
-        {/each}
-      </div>
+          {/each}
+        </div>
+      </details>
 
       {#if weakest.length > 0}
         <div class="decks-exam-weakest">
@@ -1016,10 +1120,10 @@
         </div>
       {/if}
 
-      <div class="decks-exam-results-actions">
-        <button class="decks-exam-retake mod-cta" on:click={onRetake}>{t.retake}</button>
-        <button class="decks-exam-close" on:click={onComplete}>{t.close}</button>
-      </div>
+    </div>
+    <div class="decks-exam-actions">
+      <button class="decks-exam-retake" on:click={onRetake}>{t.retake}</button>
+      <button class="decks-exam-close mod-cta" on:click={onComplete}>{t.close}</button>
     </div>
   {/if}
 </div>
@@ -1206,6 +1310,26 @@
   .decks-exam-card > .decks-exam-exercise {
     margin-block: auto;
   }
+  /* An answer in one's own words needs the room more than the question does: no frame, the box takes what is left. */
+  .decks-exam-card-open {
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .decks-exam-card-open > .decks-exam-exercise {
+    margin-block: 0;
+  }
+  .decks-exam-card-open .decks-exam-exercise,
+  .decks-exam-card-open .decks-exam-exercise-questions,
+  .decks-exam-card-open .decks-exam-question,
+  .decks-exam-card-open .decks-exam-question-content {
+    flex: 1 1 auto;
+  }
+  .decks-exam-card-open .decks-exam-question-content {
+    gap: 14px;
+  }
   .decks-exam-body {
     container-type: inline-size;
   }
@@ -1289,6 +1413,12 @@
     text-align: center;
     text-wrap: balance;
   }
+  .decks-exam-card-open .decks-exam-question:not(.decks-exam-question-in-exercise) .decks-exam-stem {
+    font-size: 17px;
+    font-weight: 600;
+    text-align: start;
+    text-wrap: wrap;
+  }
   /* Option row visuals live in styles.css (shared with the review modal). */
   .decks-exam-options {
     display: flex;
@@ -1297,10 +1427,6 @@
   }
   .decks-exam-typed-input {
     width: 100%;
-  }
-  .decks-exam-typed-long {
-    min-height: 5em;
-    resize: vertical;
   }
   .decks-exam-review-title {
     font-weight: 600;
@@ -1338,11 +1464,13 @@
     display: flex;
     gap: 8px;
     align-items: stretch;
+    justify-content: flex-end;
+    padding-top: 12px;
+    border-top: 1px solid var(--background-modifier-border);
   }
   .decks-exam-actions > button {
-    flex: 1 1 0;
     min-width: 0;
-    min-height: 44px;
+    min-height: 34px;
   }
   /* The progress line is the navigator: one segment per question, filled once answered. */
   .decks-exam-navigator {
@@ -1403,8 +1531,16 @@
     .decks-exam-title {
       font-size: 16px;
     }
-    .decks-exam-card {
+    .decks-exam-card:not(.decks-exam-card-open) {
       padding: 16px;
+    }
+    .decks-exam-actions {
+      flex-wrap: wrap;
+    }
+    .decks-exam-actions > button {
+      flex: 1 1 auto;
+      min-height: 44px;
+      padding-inline: 10px;
     }
     .decks-exam-question:not(.decks-exam-question-in-exercise) .decks-exam-stem {
       font-size: 18px;
@@ -1415,14 +1551,62 @@
     display: inline;
     margin: 0;
   }
+  .decks-exam-key-label {
+    margin-bottom: 3px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  .decks-exam-key {
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.45;
+    color: var(--text-normal);
+  }
+  .decks-exam-key :global(p:first-child) {
+    margin-top: 0;
+  }
+  .decks-exam-key :global(p:last-child) {
+    margin-bottom: 0;
+  }
   .decks-exam-score-block {
     display: flex;
-    gap: 1rem;
+    gap: 12px;
     align-items: baseline;
   }
   .decks-exam-score {
-    font-size: 1.4em;
+    font-size: 26px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .decks-exam-passfail {
+    font-size: 14px;
+  }
+  .decks-exam-missed {
+    flex: none;
+    background: var(--background-primary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+  }
+  .decks-exam-miss {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+  }
+  .decks-exam-miss + .decks-exam-miss {
+    border-top: 1px solid var(--background-modifier-border);
+  }
+  .decks-exam-miss-stem {
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .decks-exam-every > summary {
+    padding-block: 4px;
+    font-weight: 600;
+    cursor: pointer;
   }
   .decks-exam-result-row {
     display: flex;
@@ -1448,10 +1632,5 @@
   .decks-exam-previous-title {
     font-weight: 600;
     margin-top: 0.5rem;
-  }
-  .decks-exam-results-actions {
-    display: flex;
-    gap: 0.5rem;
-    justify-content: center;
   }
 </style>

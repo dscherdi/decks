@@ -5,7 +5,7 @@ import type { Flashcard } from "../../database/types";
 export interface ExamMissHooks {
   onSessionFromMisses: (seed: { pages: number[]; sourceRef: string; sourceHash: string | null }) => void;
   onRepairCards: (cardIds: string[]) => void;
-  /** Checks typed answers by meaning; resolves to null when that cannot run. */
+  /** Checks answers by meaning; resolves to null when that cannot run. */
   judge?: () => Promise<ExamJudge | null>;
 }
 

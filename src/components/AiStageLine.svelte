@@ -8,6 +8,8 @@
   export let since = 0;
   export let thinking = "";
   export let onStop: () => void = () => {};
+  /** Without padding of its own, as a line inside a box. */
+  export let flush = false;
 
   const g = I18n.t.modals.aiGenerator;
   const SLOW_MS = 45_000;
@@ -23,7 +25,7 @@
   $: if (open && box && thinking) box.scrollTop = box.scrollHeight;
 </script>
 
-<div class="decks-ai-stage">
+<div class="decks-ai-stage" class:decks-ai-stage-flush={flush}>
   <div class="decks-ai-stage-line">
     <span class="decks-ai-stage-dot" aria-hidden="true"></span>
     <span class="decks-ai-stage-label">{label}</span>
@@ -55,6 +57,18 @@
     padding: 8px 4px;
     color: var(--text-muted);
     font-size: 13px;
+  }
+
+  .decks-ai-stage-flush {
+    padding: 0;
+    color: var(--text-normal);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  .decks-ai-stage-flush .decks-ai-stage-line {
+    gap: 12px;
+    padding-inline-start: 4px;
   }
 
   .decks-ai-stage-line {

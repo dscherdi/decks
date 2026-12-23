@@ -4,6 +4,7 @@ import type {
   AiSessionTurn,
   AiTurnAction,
   AskedDeck,
+  CardOutcome,
   ChatRead,
   ChatTurn,
   AiSourceKind,
@@ -22,7 +23,6 @@ import {
   generateDeckId,
   isChatOrigin,
   isQuestionShaped,
-  joinVerdicts,
   mayBeWrong,
   withoutChat,
   turnAnswerText,
@@ -510,7 +510,7 @@ export class AiSession {
     );
   }
 
-  /** Attach a round's verdicts, beside what the other check found. Cards the pass did not judge stay unjudged. */
+  /** Attach a round's verdicts. Cards the pass did not judge stay unjudged. */
   applyVerdicts(verdicts: readonly CardVerdict[], sent?: ReadonlyMap<string, GeneratedCard>): void {
     const byId = new Map(verdicts.map((v) => [v.id, v]));
     this.rows = this.rows.map((r) => {
@@ -518,8 +518,25 @@ export class AiSession {
       // Changed since it was sent: the verdict is about its old text.
       const was = sent?.get(r.id);
       if (!next || (was && (was.front !== r.card.front || was.back !== r.card.back))) return r;
-      return { ...r, verdict: joinVerdicts(r.verdict, next) };
+      return { ...r, verdict: next };
     });
+  }
+
+  /** Take over what the check made of cards as they were `sent`: corrected text, and marks on what is still in doubt.
+   *  A card saved or changed since then stays as it is. */
+  applyOutcomes(outcomes: readonly CardOutcome[], sent: ReadonlyMap<string, GeneratedCard>): void {
+    const byId = new Map(outcomes.map((o) => [o.id, o]));
+    const same = (row: StagedRow, was: GeneratedCard | undefined): boolean =>
+      was?.front === row.card.front && was.back === row.card.back && was.notes === row.card.notes;
+    this.rows = this.rows.map((r) => {
+      const card = byId.get(r.id)?.card;
+      return card && !r.saved && same(r, sent.get(r.id)) ? { ...r, card, verdict: undefined } : r;
+    });
+    const now = new Map(outcomes.map((o) => [o.id, o.card ?? sent.get(o.id)]));
+    this.applyVerdicts(
+      outcomes.flatMap((o) => (o.verdict ? [o.verdict] : [])),
+      new Map([...now].flatMap(([id, card]) => (card ? [[id, card] as const] : [])))
+    );
   }
 
   /** The person looked at a flagged card and keeps it as it is. */

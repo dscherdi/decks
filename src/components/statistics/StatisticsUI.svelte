@@ -9,7 +9,6 @@
     StatisticsService,
     predictionFallsShort,
     stripAnchorTokens,
-    stripInlineMarkdown,
     toLocalDateString,
     type FilterDefinition,
     type FilterRule,
@@ -25,6 +24,7 @@
     studyDayKey,
   } from "@decks/core";
   import DocInfoButton from "../DocInfoButton.svelte";
+  import { titleText } from "../../utils/title-text";
   import ScopePicker from "./ScopePicker.svelte";
   import KnowledgeChart from "./KnowledgeChart.svelte";
   import YearHeatmap from "./YearHeatmap.svelte";
@@ -65,6 +65,7 @@
     onClose?: () => void;
     onOpenCards?: (filter: FilterDefinition) => void;
     onPickDates: (initial: DaySpan, pick: (span: DaySpan) => void) => void;
+    renderTitle: (source: string, el: HTMLElement) => void;
   }
 
   const {
@@ -79,6 +80,7 @@
     onClose,
     onOpenCards,
     onPickDates,
+    renderTitle,
   }: Props = $props();
 
   const t = I18n.t;
@@ -470,8 +472,6 @@
 
   const deckNames = $derived(read ? deckNamesOf(read.tree) : new Map<string, string>());
   const trouble = $derived(read?.trouble ?? { total: 0, cards: [] });
-  const plainFront = (front: string): string =>
-    stripInlineMarkdown(stripAnchorTokens(front)).replace(/\s+/g, " ").trim();
 
   // ── Habit ───────────────────────────────────────────────────────────────
 
@@ -1033,7 +1033,10 @@
                 {#each trouble.cards as card (card.id)}
                   <li class="decks-stats-trouble-row">
                     <span class="decks-stats-trouble-text">
-                      <span class="decks-stats-trouble-front">{plainFront(card.front)}</span>
+                      <span
+                        class="decks-stats-trouble-front"
+                        use:titleText={{ text: stripAnchorTokens(card.front), render: renderTitle }}
+                      ></span>
                       <span class="decks-stats-hint">{deckNames.get(card.deckId) ?? ""}</span>
                     </span>
                     <span class="decks-stats-lapses">{fill(s.lapses, { count: card.lapses })}</span>

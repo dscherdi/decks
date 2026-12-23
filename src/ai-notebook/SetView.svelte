@@ -12,6 +12,7 @@
   import type { NotebookController } from "./notebook.svelte";
   import type { ShortRun } from "./short";
   import CardFlags from "./CardFlags.svelte";
+  import CheckProgress from "./CheckProgress.svelte";
   import { icon, markdownAction, type RenderMarkdown } from "./ui";
 
   interface Props {
@@ -46,6 +47,7 @@
     groups.check.filter((r) => nb.findingFor(r)).length
   );
   const settling = $derived(nb.settling(set));
+  const progress = $derived(nb.checkProgress(set));
   const questions = $derived(rows.some((r) => r.cardType === "mcq"));
   const running = $derived(nb.isRunning(set.id));
   const outcome = $derived(nb.outcomes[set.id]);
@@ -189,6 +191,16 @@
   </article>
 {/snippet}
 
+{#snippet stageLine()}
+  {#if nb.run}<AiStageLine
+      stage={nb.run.stage}
+      since={nb.run.progressAt}
+      thinking={nb.run.thinking}
+      onStop={() => nb.stop()}
+      flush={progress !== null}
+    />{/if}
+{/snippet}
+
 <div class="decks-nb-set decks-nb-docked">
   <div class="decks-nb-docked-scroll">
     <div class="decks-nb-set-inner">
@@ -210,17 +222,14 @@
               <span class="decks-nb-card-front">{nb.run.partial.front}</span>
             </div>
           {/if}
-          <AiStageLine
-            stage={nb.run.stage}
-            since={nb.run.progressAt}
-            thinking={nb.run.thinking}
-            onStop={() => nb.stop()}
-          />
+          {#if progress}
+            <CheckProgress {...progress} {questions} writing={stageLine} />
+          {:else}
+            {@render stageLine()}
+          {/if}
         </div>
-      {:else if nb.isChecking(set)}
-        <p class="decks-nb-meta decks-nb-pulse" role="status">
-          {t.check.checking}
-        </p>
+      {:else if progress}
+        <CheckProgress {...progress} {questions} />
       {:else if nb.critiquing && rows.length > 0}
         <p class="decks-nb-meta decks-nb-pulse">{g.critiqueRunning}</p>
       {/if}

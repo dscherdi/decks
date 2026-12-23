@@ -10,7 +10,7 @@ import {
   pdfPageImager,
   AiError,
   EXAMS_PROFILE_ID,
-  DECKS_TIER_FAST,
+  DECKS_OCR,
   I18n,
   NOTHING_TO_READ,
   NotebookHolds,
@@ -30,8 +30,7 @@ import {
   cardsCredits,
   chapterIdsForPages,
   chatItems,
-  checkBatches,
-  checkBatchesOver,
+  checkedQuestionCount,
   chunkLabel,
   citedCards,
   continuationCards,
@@ -42,7 +41,6 @@ import {
   deckReadingUnits,
   deckSourceCards,
   findingOf,
-  findingVerdict,
   fixActionFor,
   fixInstructionFor,
   formatIssueSummary,
@@ -54,7 +52,6 @@ import {
   latestOverview,
   mayBeWrong,
   missedMost,
-  ocrSentinelForTier,
   offersContinue,
   originForFix,
   passageSource,
@@ -63,7 +60,6 @@ import {
   planChunks,
   questionAboutCards,
   questionCredits,
-  qualityVerdict,
   readDeckSource,
   readingLength,
   repairCardFormat,
@@ -93,7 +89,8 @@ import {
   type AskedDeck,
   type CardFinding,
   type CardVerdict,
-  type CheckBatch,
+  type CardOutcome,
+  type CheckSource,
   type CheckedCard,
   type ConceptCard,
   type ConceptRow,
@@ -255,24 +252,33 @@ async function cachedPages(
 
 /** Shared by every notebook screen: work can end after the screen that started it was left. */
 const holds = new NotebookHolds<NotebookController>();
-/** Cards being compared with their pages, by notebook. */
-const comparing = new SvelteMap<string, ReadonlySet<string>>();
-const NO_CARDS: ReadonlySet<string> = new Set();
+/** Where a new card is: waiting for the check, in it, or through, its correction included. */
+type CheckStep = "written" | "checking" | "through";
+/** New cards on their way through the check, by notebook. */
+const checks = new SvelteMap<string, ReadonlyMap<string, CheckStep>>();
+const NO_CHECKS: ReadonlyMap<string, CheckStep> = new Map();
 
 /** Verdicts on cards as they were sent, for whichever copy of the notebook takes them. */
-function judged(verdicts: readonly CardVerdict[], cards: readonly CheckedCard[]): (session: AiSession) => void {
+function judged(verdicts: readonly CardVerdict[], cards: ReadonlyArray<Pick<CheckedCard, "id" | "card">>): (session: AiSession) => void {
   const sent = new Map(cards.map(({ id, card }) => [id, card]));
   return (session) => session.applyVerdicts(verdicts, sent);
 }
 
-function setComparing(notebook: string, ids: readonly string[], on: boolean): void {
-  const next = new Set(comparing.get(notebook));
-  for (const id of ids) {
-    if (on) next.add(id);
-    else next.delete(id);
-  }
-  if (next.size > 0) comparing.set(notebook, next);
-  else comparing.delete(notebook);
+/** What the check made of cards as they were sent, likewise. */
+function outcomesFor(outcomes: readonly CardOutcome[], cards: readonly CheckedCard[]): (session: AiSession) => void {
+  const sent = new Map(cards.map(({ id, card }) => [id, card]));
+  return (session) => session.applyOutcomes(outcomes, sent);
+}
+
+function setChecks(notebook: string, ids: readonly string[], step: CheckStep): void {
+  const next = new Map(checks.get(notebook));
+  for (const id of ids) next.set(id, step);
+  checks.set(notebook, next);
+}
+
+/** Forgets a notebook's cards once every one of them is through. */
+function closeChecks(notebook: string): void {
+  if ([...(checks.get(notebook) ?? NO_CHECKS).values()].every((step) => step === "through")) checks.delete(notebook);
 }
 
 /** An open notebook and everything that runs against it; the panels read and call this. */
@@ -427,6 +433,7 @@ export class NotebookController {
     for (const row of this.liveRows(set)) {
       if (row.saved) out.saved.push(row);
       else if (!row.keep) out.skipped.push(row);
+      else if (this.checks.get(row.id) === "checking") out.ready.push(row);
       else if (this.needsLook(row)) out.check.push(row);
       else if (this.worthFor(row)) out.worth.push(row);
       else out.ready.push(row);
@@ -473,13 +480,28 @@ export class NotebookController {
     return this.run?.actionId === setId;
   }
 
-  /** Cards being compared with their pages; they are not saved until that is done. */
-  private get checking(): ReadonlySet<string> {
-    return comparing.get(this.session.id ?? "") ?? NO_CARDS;
+  private get checks(): ReadonlyMap<string, CheckStep> {
+    return checks.get(this.session.id ?? "") ?? NO_CHECKS;
   }
 
+  /** Cards of this set are in the check; they are not saved until that is done. */
   isChecking(set: StudioSet): boolean {
-    return this.checking.size > 0 && set.rowIds.some((id) => this.checking.has(id));
+    return this.checks.size > 0 && set.rowIds.some((id) => this.checks.get(id) === "checking");
+  }
+
+  /** How many of a set's new cards, or exam questions, are through the check; null while none is in it. */
+  checkProgress(set: StudioSet): { done: number; total: number } | null {
+    if (this.checks.size === 0) return null;
+    let done = 0;
+    let total = 0;
+    for (const row of this.rowsOf(set)) {
+      const step = this.checks.get(row.id);
+      if (!step) continue;
+      const count = Math.max(1, checkedQuestionCount(this.session.checkOf(row)));
+      total += count;
+      if (step === "through") done += count;
+    }
+    return this.isChecking(set) || (done > 0 && this.isRunning(set.id)) ? { done, total } : null;
   }
 
   /** Cards of this set may still turn out wrong, so saving waits. */
@@ -515,7 +537,7 @@ export class NotebookController {
       const hash = source.hash;
       if (!cache || !doc || !hash)
         return Promise.resolve(new Map<number, string>());
-      const reader = ocrSentinelForTier(DECKS_TIER_FAST);
+      const reader = DECKS_OCR;
       if (cachedOnly) return cachedPages(cache, hash, reader, pages);
       return cache.runOcr(
         doc,
@@ -956,7 +978,10 @@ export class NotebookController {
           conceptId: step.conceptId,
           existing: owner ? this.rowsOf(owner) : undefined,
           context: step.context,
-          onRow: (id) => made.push({ id, form }),
+          onRow: (id) => {
+            made.push({ id, form });
+            if (this.hosted && this.session.id) setChecks(this.session.id, [id], "written");
+          },
         });
         compareNew();
         if (result.error) {
@@ -981,8 +1006,9 @@ export class NotebookController {
       this.outcomes = { ...this.outcomes, [owner?.id ?? actionId]: outcome };
       this.run = null;
       this.controller = null;
+      closeChecks(this.session.id ?? "");
       await this.persist();
-      for (const form of new Set(made.map((m) => m.form))) {
+      for (const form of this.hosted ? [] : new Set(made.map((m) => m.form))) {
         this.critique(
           made.filter((m) => m.form === form).map((m) => m.id),
           form
@@ -1113,6 +1139,7 @@ export class NotebookController {
     const doc = source ? this.store.doc(source.key) : null;
     const units = source && doc ? this.store.units(source, opts.only) : [];
     const sourced = new Set(units.map((u) => u.page));
+    const before = this.run?.made ?? 0;
     const handlers: GenerateHandlers = {
       onCard: (card) => {
         const row = this.session.add(
@@ -1140,7 +1167,9 @@ export class NotebookController {
         if (this.run) this.run = { ...this.run, partial: card };
       },
       onStage: (stage) => {
-        if (this.run) this.run = { ...this.run, stage };
+        if (!this.run) return;
+        // Counted over the whole run, not over this source alone.
+        this.run = { ...this.run, stage: stage.kind === "writing" ? { ...stage, card: before + stage.card } : stage };
       },
       onReasoning: (text) => this.thinking.push(text),
     };
@@ -1252,49 +1281,45 @@ export class NotebookController {
     this.persistSoon();
   }
 
-  /** Check new cards: their facts against the text they came from, and their wording and worth.
-   *  A card a check could not reach stays as it is. */
+  /** Have new cards looked over, and take over what was corrected.
+   *  A card the check could not reach stays as it is. */
   private async compare(
     ids: string[],
     source: AiNotebookSource | null,
     context?: string
   ): Promise<void> {
-    const { checkCards, judgeCards } = this.svc;
-    if (!this.hosted || ids.length === 0) return;
+    const { checkCards } = this.svc;
+    if (!this.hosted || !checkCards || ids.length === 0) return;
     const notebook = this.session.id;
-    setComparing(notebook ?? "", ids, true);
+    const key = notebook ?? "";
+    setChecks(key, ids, "checking");
     try {
       const rows = this.session.rows.filter((r) => ids.includes(r.id));
-      const cards = rows.map((r) => ({ id: r.id, card: r.card }));
-      // A question's options have checks of their own.
-      const plain = rows.filter((r) => r.cardType === "basic").map((r) => ({ id: r.id, card: r.card }));
-      const facts = async (): Promise<CardVerdict[]> => {
-        const batches = checkCards ? await this.checkBatchesFor(cards, source, context) : [];
-        return checkCards && batches.length > 0 ? (await checkCards(batches)).map(findingVerdict) : [];
-      };
-      const quality = async (): Promise<CardVerdict[]> =>
-        judgeCards && plain.length > 0 ? (await judgeCards(plain)).map(qualityVerdict) : [];
-      for (const outcome of await Promise.allSettled([facts(), quality()])) {
-        if (outcome.status === "rejected") console.debug("Decks: a check of the new cards failed", outcome.reason);
-        else if (outcome.value.length > 0) await this.deliver(notebook, judged(outcome.value, cards));
-      }
+      const cards = rows.map((r) => ({ id: r.id, card: r.card, form: this.formOf(r) }));
+      const text = await this.checkSource(cards, source, context).catch((e: unknown) => {
+        console.debug("Decks: the source of the new cards could not be read", e);
+        return null;
+      });
+      const outcomes = await checkCards({ cards, source: text }, (through) => setChecks(key, through, "through"));
+      if (outcomes.length > 0) await this.deliver(notebook, outcomesFor(outcomes, cards));
     } catch (e) {
       console.debug("Decks: the new cards were not checked", e);
     } finally {
-      setComparing(notebook ?? "", ids, false);
+      setChecks(key, ids, "through");
+      if (!this.run) closeChecks(key);
     }
   }
 
-  private async checkBatchesFor(
+  /** The text cards are compared with: the pages near them, or all of a source without pages. */
+  private async checkSource(
     cards: CheckedCard[],
     source: AiNotebookSource | null,
     context?: string
-  ): Promise<CheckBatch[]> {
-    if (context) return checkBatchesOver(cards, context);
-    if (source?.kind === "note")
-      return checkBatchesOver(cards, this.store.get(source.key).text);
+  ): Promise<CheckSource | null> {
+    if (context) return { text: context };
+    if (source?.kind === "note") return { text: this.store.get(source.key).text };
     const doc = source ? this.store.doc(source.key) : null;
-    if (!source || !doc) return [];
+    if (!source || !doc) return null;
     const near = new Set(
       cards.flatMap(({ card }) =>
         card.page ? [card.page - 1, card.page, card.page + 1] : []
@@ -1303,9 +1328,9 @@ export class NotebookController {
     const wanted = [...near]
       .filter((p) => p >= 1 && p <= doc.numPages)
       .sort((a, b) => a - b);
-    if (wanted.length === 0) return [];
+    if (wanted.length === 0) return null;
     const read = this.readFor(source, undefined, true);
-    return checkBatches(cards, await buildSectionPages(doc, wanted, read.mode, read.ocr));
+    return { pages: await buildSectionPages(doc, wanted, read.mode, read.ocr) };
   }
 
   /** What the check says against a card, while the person has not decided. */
@@ -1346,6 +1371,7 @@ export class NotebookController {
     this.persistSoon();
   }
 
+  /** Judge a round against the rubric, on the person's own key. */
   private critique(ids: string[], cardType: GenerationForm): void {
     const cards = this.session.rows
       .filter((r) => ids.includes(r.id))
@@ -1354,8 +1380,10 @@ export class NotebookController {
     const notebook = this.session.id;
     this.critiquing = true;
     void this.svc
-      .critique(cards, this.model || undefined, undefined, cardType)
-      .then((verdicts) => (verdicts ? this.deliver(notebook, judged(verdicts, cards)) : undefined))
+      .critique(cards, cardType)
+      .then(async (verdicts) => {
+        if (verdicts) await this.deliver(notebook, judged(verdicts, cards));
+      })
       .catch((e) => console.debug("Decks: the card check did not run", e))
       .finally(() => (this.critiquing = false));
   }
@@ -1412,14 +1440,10 @@ export class NotebookController {
         action,
         produced.map((c) => repairCardFormat({ ...c, page: c.page ?? page }))
       );
-      void this.compare(
-        children.map((c) => c.id),
-        this.sources.find((s) => s.key === row.sourceKey) ?? null
-      );
-      this.critique(
-        children.map((c) => c.id),
-        this.formOf(row)
-      );
+      const ids = children.map((c) => c.id);
+      const source = this.sources.find((s) => s.key === row.sourceKey) ?? null;
+      if (this.hosted) void this.compare(ids, source);
+      else this.critique(ids, this.formOf(row));
     } catch (e) {
       this.error = this.describe(e);
     } finally {

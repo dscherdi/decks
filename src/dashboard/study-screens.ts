@@ -175,6 +175,7 @@ export class ReviewScreen {
         onCram: () => actions.onCram(cards),
         onClose: () => this.host.onDone(),
         onOpenCard: (card: Flashcard) => void navigateToFlashcardSource(this.host.app, card),
+        renderTitle: (source: string, el: HTMLElement) => this.markdown.render(source, el, ""),
       },
     });
   }

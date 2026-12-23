@@ -5,7 +5,7 @@
   import type { App } from "obsidian";
   import type { Flashcard } from "../../database/types";
   import type { FlashcardEdits, EditResult } from "../../services/FlashcardWriter";
-  import { I18n, type CardTagChange, type RefactorDebugInfo, type RefactorFieldSet } from "@decks/core";
+  import { I18n, splitBreadcrumb, type CardTagChange, type RefactorDebugInfo, type RefactorFieldSet } from "@decks/core";
   import { applyMarkdownFormat, insertImage, insertText, type MarkdownFormat, type TextEdit } from "../../utils/markdown-format";
   import CardTagPicker from "./CardTagPicker.svelte";
   import type { CardEditorSetup } from "./card-editor-types";
@@ -22,6 +22,7 @@
   import { isReverseCard, reverseFieldDefs } from "../../utils/reverse-card";
   import { buildInlineLine, hasClozeDeletion, validateInlineEdit, type InlineCardEdit } from "@decks/core";
   import { inlineRefusalSegments, type InlineEditSource } from "../../utils/inline-edit";
+  import { titleText } from "../../utils/title-text";
 
   export let card: Flashcard;
   export let app: App;
@@ -948,7 +949,11 @@
       <dd dir="auto">{card.sourceFile}</dd>
       {#if card.breadcrumb}
         <dt>{m.colBreadcrumb}</dt>
-        <dd dir="auto">{card.breadcrumb}</dd>
+        <dd dir="auto">
+          {#each splitBreadcrumb(card.breadcrumb) as part, i (i)}{i > 0 ? " › " : ""}<span
+              use:titleText={{ text: part, render: renderMarkdown }}
+            ></span>{/each}
+        </dd>
       {/if}
       <dt>{m.colDue}</dt>
       <dd class="decks-fm-due-{dueTone || 'later'}">{due}</dd>

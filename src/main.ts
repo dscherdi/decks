@@ -99,7 +99,7 @@ import { StatisticsService } from "@decks/core";
 import { FlashcardWriter, type EditResult, type FlashcardEdits } from "./services/FlashcardWriter";
 import type { CardEditorSetup } from "./components/cards/card-editor-types";
 import { ReadingIndex, rememberScope, vectorFileId } from "@decks/core";
-import { AiCardCheckService, AiChatService, AiConceptService, AiOcclusionService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, mixFromPool, ocrSentinelForTier, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GenerationForm, buildConceptRows, generateDeckId, hubTotals, I18n, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
+import { AiCardCheckService, AiChatService, AiConceptService, AiOcclusionService, AiCritiqueService, AiGenerationService, AiGradingService, AiMatchService, buildExamPool, heldByOtherDecks, fixedCard, fixFields, mixFromPool, DECKS_OCR, pageMarker, type QuestionMix, type TypedGradingMode, AiRefactoringService, type CritiqueCard, type GeneratedCard, type GenerationForm, buildConceptRows, generateDeckId, hubTotals, I18n, sourceDisplayName, type AiSession, type AiStagedCard, partitionAgainstDeck, type RefactorFieldSet, resolveCardTemplate, yieldToUI, OcclusionV2Parser, type OcclusionDoc, OCCLUSION_V2_VERSION, isOcclusionV2, parseOcclusionBack } from "@decks/core";
 import { AiKeyStore } from "./services/AiKeyStore";
 import { DecksProAuth } from "./services/DecksProAuth";
 import { ObsidianHttpClient } from "./services/ObsidianHttpClient";
@@ -2090,30 +2090,13 @@ export default class DecksPlugin extends Plugin {
           ? result.splitCards.map(toCard)
           : [toCard(result.proposed)];
       },
-      critique: async (
-        cards: CritiqueCard[],
-        model?: string,
-        signal?: AbortSignal,
-        cardType?: GenerationForm,
-      ) => {
-        const result = await this.aiCritiqueController.critique(
-          cards,
-          { model, cardType },
-          signal,
-        );
-        return result?.verdicts ?? null;
-      },
-      checkCards: async (batches) =>
-        (
-          await new AiCardCheckService(new ObsidianHttpClient(), this.logger).check(
-            await buildAiConfig(this.settings, this.aiKeyStore),
-            batches,
-          )
-        ).findings,
-      judgeCards: async (cards) =>
-        new AiCardCheckService(new ObsidianHttpClient(), this.logger).judge(
+      critique: async (cards: CritiqueCard[], cardType?: GenerationForm) =>
+        (await this.aiCritiqueController.critique(cards, { cardType }))?.verdicts ?? null,
+      checkCards: async (job, onThrough) =>
+        new AiCardCheckService(new ObsidianHttpClient(), this.logger).run(
           await buildAiConfig(this.settings, this.aiKeyStore),
-          cards,
+          job,
+          { onThrough },
         ),
       credits: this.proCredits,
       loadProfiles: async () =>
@@ -2523,7 +2506,7 @@ export default class DecksPlugin extends Plugin {
       const hash = hashPdf(bytes);
       const cached = await this.pdfOcrCache.get(
         hash,
-        ocrSentinelForTier(this.aiDefaultModel()),
+        DECKS_OCR,
         source.page,
       );
       if (cached) return `${pageMarker(source.page)}\n${cached}`;

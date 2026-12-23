@@ -140,6 +140,14 @@
     };
   }
 
+  /** How far a set's cards are through the check, as words. */
+  function checkMeta(set: StudioSet): string | null {
+    const progress = nb.checkProgress(set);
+    if (!progress) return null;
+    const mcq = nb.rowsOf(set).some((r) => r.cardType === "mcq");
+    return I18n.format(mcq ? t.check.checkingQuestions : t.check.checkingCards, progress);
+  }
+
   function runMeta(): string {
     const run = nb.run;
     if (!run) return "";
@@ -153,7 +161,7 @@
   }
 
   function setIcon(set: StudioSet): string {
-    if (nb.isRunning(set.id)) return "loader";
+    if (nb.isRunning(set.id) || nb.checkProgress(set)) return "loader";
     if (set.kind === "chat") return "message-square";
     return nb.rowsOf(set).some((r) => r.cardType === "mcq")
       ? "list-checks"
@@ -274,6 +282,7 @@
     {#each nb.sets as set (set.id)}
       {@const running = nb.isRunning(set.id)}
       {@const meta = rowMeta(set)}
+      {@const checking = running ? null : checkMeta(set)}
       <button
         class="decks-nb-out decks-nb-out-hit"
         type="button"
@@ -282,7 +291,7 @@
         <span
           class="decks-nb-plate"
           class:decks-nb-plate-muted={set.kind === "chat"}
-          class:decks-nb-spin={running}
+          class:decks-nb-spin={running || checking !== null}
         >
           <span use:icon={setIcon(set)}></span>
         </span>
@@ -290,6 +299,8 @@
           <span class="decks-nb-out-name" dir="auto">{setLabel(set)}</span>
           {#if running}
             <span class="decks-nb-meta">{runMeta()}</span>
+          {:else if checking !== null}
+            <span class="decks-nb-meta">{checking}</span>
           {:else}
             <span class="decks-nb-meta"
               >{meta.text}{#if meta.warn}{" · "}<span class="decks-nb-warn"
