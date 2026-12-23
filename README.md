@@ -79,6 +79,7 @@ More in the [quick start guide](https://decksmd.app/docs/getting-started/quick-s
 - **[Section decks](https://decksmd.app/docs/organizing/section-decks/)**: tag one heading instead of the whole note, and only that section becomes cards.
 - **[Exams](https://decksmd.app/docs/exams/overview/)**: practice exams from the same notes, with multiple choice, typed answers and fill-in-the-blank, and an optional time limit and pass score.
 - **[FSRS-7 scheduling](https://decksmd.app/docs/reviewing/scheduling/)**, with an [optimizer](https://decksmd.app/docs/reviewing/optimizer/) that trains on your own reviews, on your device.
+- **[Study goals](https://decksmd.app/docs/reviewing/study-goals/)**: set a date or a level for a deck, folder or tag, and see how much to study each day.
 - **[Profiles](https://decksmd.app/docs/organizing/profiles/)** and **[custom decks](https://decksmd.app/docs/organizing/custom-decks/)**: settings per tag, and decks built from filters across your vault.
 - **[Templates](https://decksmd.app/docs/cards/templates/)**: one card design for every row of a table.
 - **[Statistics](https://decksmd.app/docs/organizing/statistics/)**: heatmap, retention, forecast, study simulation and more.
