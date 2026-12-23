@@ -183,6 +183,29 @@ describe("AnchorStamper multiple-choice (q role)", () => {
 });
 
 describe("AnchorStamper", () => {
+  it("stamps a card whose code has a line like a heading", async () => {
+    const back = "Run this:\n```bash\n# Question\nnginx -t\n```\nThen look at the log.";
+    const env = mockEnv(`## Question\n\n${back}\n\n## Next\n\nBody.\n`);
+    const outcome = await stamperFor(env).ensureAnchored(makeCard({ front: "Question", back }));
+
+    expect(outcome.ok).toBe(true);
+    expect(env.currentContent()).toBe(
+      `## Question\n\n${back}\n%%dk:h:${value("a", ["card_q1"])}%%\n\n## Next\n\nBody.\n`
+    );
+  });
+
+  it("stamps an exercise after its last part, past headings in its code", async () => {
+    const back =
+      "Files:\n```yaml\n# for each Pod:\nreplicas: 4\n```\n\n### 1.1 How many?\nFour\n\n### 1.2 Why?\nLoad\n%%\nFour.\n%%";
+    const env = mockEnv(`## Exercise\n\n${back}\n\n## Next\n\nBody.\n`);
+    const outcome = await stamperFor(env).ensureAnchored(
+      makeCard({ front: "Exercise", back, type: "multiple-choice" })
+    );
+
+    expect(outcome.ok).toBe(true);
+    expect(env.currentContent()).toContain(`Four.\n%%\n\n%%dk:q:${value("a", ["card_q1"])}%%\n\n## Next`);
+  });
+
   it("writes the card's id on its own line after the body", async () => {
     const env = mockEnv("## Question\n\nFirst line.\nLast line.\n");
     const card = makeCard({ front: "Question", back: "First line.\nLast line." });

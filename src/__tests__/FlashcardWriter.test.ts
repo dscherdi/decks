@@ -123,6 +123,20 @@ describe("FlashcardWriter", () => {
       );
     });
 
+    it("replaces a whole card whose code has a line like a heading", async () => {
+      const back = "Run this:\n```bash\n# check the config first\nnginx -t\n```\nThen look at the log.";
+      const { app, currentContent } = mockApp("test.md", `## Restart nginx\n${back}\n\n## Next\nother`);
+      const writer = new FlashcardWriter(app as never);
+      const card = makeCard({ front: "Restart nginx", back, type: "header-paragraph" });
+      const result = await writer.editFlashcard(card, {
+        type: "header-paragraph",
+        front: "Restart nginx",
+        back: "Use systemctl.",
+      });
+      expect(result).toEqual({ ok: true });
+      expect(currentContent()).toBe("## Restart nginx\nUse systemctl.\n\n## Next\nother");
+    });
+
     it("preserves trailing #tags on the header line", async () => {
       const source = "## Q? #review #important\nbody";
       const { app, currentContent } = mockApp("test.md", source);
