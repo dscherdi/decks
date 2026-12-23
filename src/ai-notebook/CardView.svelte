@@ -45,12 +45,12 @@
 
   // Fixed when the view opens, so skipping a card does not move it out from under you.
   const order = untrack(() => nb.orderedRows(set).map((r) => r.id));
-  /** The cards that may be wrong when the view opens, gone through in order from "Compare". */
+  /** The cards that wait for a decision when the view opens, gone through in order from "Compare". */
   const toCheck = untrack(() => {
     const ids = new Set(
       nb
         .liveRows(set)
-        .filter((r) => nb.findingFor(r))
+        .filter((r) => nb.undecided(r))
         .map((r) => r.id)
     );
     return order.filter((id) => ids.has(id));
@@ -124,12 +124,17 @@
     row ? nb.needsLook(row) || Boolean(row.parentId && !row.saved) : false
   );
 
-  const wrong = $derived(row ? nb.findingFor(row) !== null : false);
+  const undecided = $derived(row ? nb.undecided(row) : false);
+  const wording = $derived(
+    row && !nb.findingFor(row) ? nb.wordingFor(row) : null
+  );
+  /** The card stands above what the checks said about it. */
+  const noted = $derived(row ? undecided || nb.worthFor(row) !== null : false);
   const suggestion = $derived(row ? nb.suggestionFor(row) : null);
   const newFront = $derived(
     Boolean(row && suggestion && suggestion.front !== row.card.front)
   );
-  const checkAt = $derived(wrong && row ? toCheck.indexOf(row.id) + 1 : 0);
+  const checkAt = $derived(undecided && row ? toCheck.indexOf(row.id) + 1 : 0);
   const subtitle = $derived(
     checkAt > 0
       ? `${setLabel(set)} · ${I18n.format(t.check.ofToCheck, { n: checkAt, total: toCheck.length })}`
@@ -140,16 +145,17 @@
     if (!row && ids.length === 0) onClose();
   });
 
-  /** After a decision: the next card to check, or back to the list when that was the last. */
+  /** After a decision: the next card to check, then the ones passed over, then back to the list. */
   async function decide(how: "suggested" | "keep" | "skip"): Promise<void> {
     if (!row) return;
     if (how === "suggested") await nb.useSuggestion(row);
     else if (how === "keep") nb.keepAsIs(row.id);
     else nb.setKeep(row.id, false);
     if (!checkingThrough) return;
-    const next = toCheck.find((id) => {
+    const at = toCheck.indexOf(current) + 1;
+    const next = [...toCheck.slice(at), ...toCheck.slice(0, at)].find((id) => {
       const other = byId.get(id);
-      return other !== undefined && nb.findingFor(other) !== null;
+      return other !== undefined && nb.undecided(other);
     });
     if (next) current = next;
     else onClose();
@@ -210,6 +216,26 @@
   }
 </script>
 
+{#snippet place(row: StagedRow)}
+  {#if source && row.card.page}
+    {@const page = row.card.page}
+    <button
+      class="decks-nb-cardview-source"
+      type="button"
+      onclick={() => onOpenPage(source, page)}
+    >
+      <span use:icon={source.kind === "pdf" ? "file-text" : "file"}></span>
+      <span class="decks-nb-cardview-source-text" dir="auto"
+        >{sourceTitle(source)} · {I18n.format(g.reader.selectionPage, {
+          page,
+        })}</span
+      >
+    </button>
+  {:else}
+    <span class="decks-nb-cardview-source-none"></span>
+  {/if}
+{/snippet}
+
 <div
   class="decks-nb-cardview"
   role="dialog"
@@ -231,7 +257,7 @@
         <span class="decks-nb-cardview-n">{position}</span>
         <span class="decks-nb-meta" dir="auto">{subtitle}</span>
       </div>
-      {#if row && !row.saved && !wrong}
+      {#if row && !row.saved && !undecided}
         <button
           class="decks-nb-btn decks-nb-btn-text decks-nb-cardview-keep"
           type="button"
@@ -260,7 +286,7 @@
     {#if row}
       <div
         class="decks-nb-cardview-main"
-        class:decks-nb-cardview-main-wrong={wrong && !editing}
+        class:decks-nb-cardview-main-wrong={noted && !editing}
       >
         <section
           class="decks-nb-cardview-card"
@@ -358,10 +384,10 @@
               ></div>
             {/if}
           {/if}
-          {#if flagged && !editing && !wrong}
+          {#if flagged && !editing && !noted}
             <div class="decks-nb-cardview-flags"><CardFlags {nb} {row} /></div>
           {/if}
-          {#if !wrong || editing}
+          {#if !noted || editing}
             <div class="decks-nb-cardview-meta">
               <span>{typeLabel}</span>
               <span class="decks-nb-cardview-sep" aria-hidden="true"></span>
@@ -369,12 +395,15 @@
             </div>
           {/if}
         </section>
-        {#if wrong && !editing}
+        {#if noted && !editing}
           <WrongNote {nb} {row} {renderMarkdown} {onOpenPage} />
+        {/if}
+        {#if wording && row.card.page && !editing && checkingThrough}
+          <div class="decks-nb-cardview-place">{@render place(row)}</div>
         {/if}
       </div>
 
-      {#if !wrong || editing || !checkingThrough}
+      {#if !undecided || editing || !checkingThrough}
         <div class="decks-nb-cardview-nav">
           <button
             class="decks-nb-round decks-nb-cardview-step"
@@ -384,24 +413,7 @@
             onclick={() => go(-1)}
             ><span class="decks-nb-flip" use:icon={"chevron-left"}></span></button
           >
-          {#if source && row.card.page}
-            {@const page = row.card.page}
-            <button
-              class="decks-nb-cardview-source"
-              type="button"
-              onclick={() => onOpenPage(source, page)}
-            >
-              <span use:icon={source.kind === "pdf" ? "file-text" : "file"}
-              ></span>
-              <span class="decks-nb-cardview-source-text" dir="auto"
-                >{sourceTitle(source)} · {I18n.format(g.reader.selectionPage, {
-                  page,
-                })}</span
-              >
-            </button>
-          {:else}
-            <span class="decks-nb-cardview-source-none"></span>
-          {/if}
+          {@render place(row)}
           {#if !row.saved}
             <button
               class="decks-nb-btn decks-nb-btn-wash decks-nb-cardview-change"
@@ -427,16 +439,18 @@
     {/if}
     {#if nb.error}<p class="decks-nb-cardview-error">{nb.error}</p>{/if}
 
-    {#if row && wrong && !editing}
+    {#if row && undecided && !editing}
       <footer class="decks-nb-cardview-decide">
         {#if suggestion}
           <button
             class="decks-nb-btn decks-nb-btn-primary"
             type="button"
             onclick={() => void decide("suggested")}
-            >{newFront
-              ? t.check.useSuggestedCard
-              : t.check.useSuggested}</button
+            >{wording
+              ? t.check.useSuggestedQuestion
+              : newFront
+                ? t.check.useSuggestedCard
+                : t.check.useSuggested}</button
           >
         {/if}
         <button
@@ -568,6 +582,15 @@
     min-height: 0;
     overflow: visible;
     padding-bottom: 24px;
+  }
+
+  .decks-nb-cardview-place {
+    display: flex;
+    justify-content: center;
+  }
+
+  .decks-nb-cardview-place .decks-nb-cardview-source {
+    flex: 0 1 auto;
   }
 
   .decks-nb-cardview-decide {

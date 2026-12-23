@@ -63,6 +63,7 @@ import {
   planChunks,
   questionAboutCards,
   questionCredits,
+  qualityVerdict,
   readDeckSource,
   readingLength,
   repairCardFormat,
@@ -77,6 +78,8 @@ import {
   tickedSources,
   topicCredits,
   unitsOfCards,
+  wordingOf,
+  worthOf,
   chatAnswerOptions,
   type AiCitedCard,
   type AiNotebookAmount,
@@ -103,6 +106,7 @@ import {
   type GenerationForm,
   type GenerationStage,
   type OcrRunner,
+  type QualityFinding,
   type PassageText,
   type PdfParseMode,
   type ReadingSize,
@@ -158,6 +162,7 @@ export interface CardRef {
 
 export interface ListRows {
   check: StagedRow[];
+  worth: StagedRow[];
   ready: StagedRow[];
   skipped: StagedRow[];
   saved: StagedRow[];
@@ -416,24 +421,25 @@ export class NotebookController {
     return this.rowsOf(set).filter((r) => !replaced.has(r.id) || r.saved);
   }
 
-  /** A set's cards as the list shows them: to check, ready, skipped, saved. Replaced originals are left out. */
+  /** A set's cards as the list shows them, group by group. Replaced originals are left out. */
   listRows(set: StudioSet): ListRows {
-    const out: ListRows = { check: [], ready: [], skipped: [], saved: [] };
+    const out: ListRows = { check: [], worth: [], ready: [], skipped: [], saved: [] };
     for (const row of this.liveRows(set)) {
       if (row.saved) out.saved.push(row);
       else if (!row.keep) out.skipped.push(row);
       else if (this.needsLook(row)) out.check.push(row);
+      else if (this.worthFor(row)) out.worth.push(row);
       else out.ready.push(row);
     }
-    out.check.sort(
-      (a, b) => Number(mayBeWrong(b.verdict)) - Number(mayBeWrong(a.verdict))
-    );
+    const rank = (row: StagedRow): number =>
+      this.findingFor(row) ? 2 : this.wordingFor(row) ? 1 : 0;
+    out.check.sort((a, b) => rank(b) - rank(a));
     return out;
   }
 
   orderedRows(set: StudioSet): StagedRow[] {
-    const { check, ready, skipped, saved } = this.listRows(set);
-    return [...check, ...ready, ...skipped, ...saved];
+    const { check, worth, ready, skipped, saved } = this.listRows(set);
+    return [...check, ...worth, ...ready, ...skipped, ...saved];
   }
 
   replacedIds(): Set<string> {
@@ -451,12 +457,13 @@ export class NotebookController {
     return this.rowsOf(set).filter((r) => pending.has(r.id));
   }
 
+  /** Whether someone should look at a card before it is saved. One that is only hardly worth it does not ask for that. */
   needsLook(row: StagedRow): boolean {
     if (!row.keep || row.saved) return false;
     const check = this.session.checkOf(row);
     return (
       row.origin === "chat_beyond" ||
-      row.verdict?.verdict === "flagged" ||
+      (row.verdict?.verdict === "flagged" && !worthOf(row.verdict)) ||
       (check !== null && !check.valid) ||
       this.session.formatOf(row).length > 0
     );
@@ -1245,26 +1252,34 @@ export class NotebookController {
     this.persistSoon();
   }
 
-  /** Compare new cards with the text they came from. A card the check could not reach stays as it is. */
+  /** Check new cards: their facts against the text they came from, and their wording and worth.
+   *  A card a check could not reach stays as it is. */
   private async compare(
     ids: string[],
     source: AiNotebookSource | null,
     context?: string
   ): Promise<void> {
-    const check = this.svc.checkCards;
-    if (!this.hosted || !check || ids.length === 0) return;
+    const { checkCards, judgeCards } = this.svc;
+    if (!this.hosted || ids.length === 0) return;
     const notebook = this.session.id;
     setComparing(notebook ?? "", ids, true);
     try {
-      const cards = this.session.rows
-        .filter((r) => ids.includes(r.id))
-        .map((r) => ({ id: r.id, card: r.card }));
-      const batches = await this.checkBatchesFor(cards, source, context);
-      if (batches.length === 0) return;
-      const findings = await check(batches);
-      if (findings.length > 0) await this.deliver(notebook, judged(findings.map(findingVerdict), cards));
+      const rows = this.session.rows.filter((r) => ids.includes(r.id));
+      const cards = rows.map((r) => ({ id: r.id, card: r.card }));
+      // A question's options have checks of their own.
+      const plain = rows.filter((r) => r.cardType === "basic").map((r) => ({ id: r.id, card: r.card }));
+      const facts = async (): Promise<CardVerdict[]> => {
+        const batches = checkCards ? await this.checkBatchesFor(cards, source, context) : [];
+        return checkCards && batches.length > 0 ? (await checkCards(batches)).map(findingVerdict) : [];
+      };
+      const quality = async (): Promise<CardVerdict[]> =>
+        judgeCards && plain.length > 0 ? (await judgeCards(plain)).map(qualityVerdict) : [];
+      for (const outcome of await Promise.allSettled([facts(), quality()])) {
+        if (outcome.status === "rejected") console.debug("Decks: a check of the new cards failed", outcome.reason);
+        else if (outcome.value.length > 0) await this.deliver(notebook, judged(outcome.value, cards));
+      }
     } catch (e) {
-      console.debug("Decks: the cards were not compared with their pages", e);
+      console.debug("Decks: the new cards were not checked", e);
     } finally {
       setComparing(notebook ?? "", ids, false);
     }
@@ -1300,9 +1315,24 @@ export class NotebookController {
       : null;
   }
 
+  /** What may trip someone up in a card's question, while the person has not decided. */
+  wordingFor(row: StagedRow): Omit<QualityFinding, "id"> | null {
+    return !row.saved && row.keep ? wordingOf(row.verdict) : null;
+  }
+
+  /** Why a card with nothing else to look at may not be worth learning. */
+  worthFor(row: StagedRow): Omit<QualityFinding, "id"> | null {
+    return !row.saved && row.keep && !this.needsLook(row) ? worthOf(row.verdict) : null;
+  }
+
+  /** Whether a card waits for a decision: a possible mistake or a risky wording. */
+  undecided(row: StagedRow): boolean {
+    return this.findingFor(row) !== null || this.wordingFor(row) !== null;
+  }
+
   /** The card with the suggested text; null when there is none to offer. */
   suggestionFor(row: StagedRow): GeneratedCard | null {
-    const finding = this.findingFor(row);
+    const finding = this.findingFor(row) ?? this.wordingFor(row);
     return finding ? suggestedCard(row.card, finding, this.formOf(row)) : null;
   }
 

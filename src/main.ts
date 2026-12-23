@@ -2110,6 +2110,11 @@ export default class DecksPlugin extends Plugin {
             batches,
           )
         ).findings,
+      judgeCards: async (cards) =>
+        new AiCardCheckService(new ObsidianHttpClient(), this.logger).judge(
+          await buildAiConfig(this.settings, this.aiKeyStore),
+          cards,
+        ),
       credits: this.proCredits,
       loadProfiles: async () =>
         (await this.db.getAllProfiles()).map((p) => ({

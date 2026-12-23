@@ -3896,6 +3896,11 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   min-height: 28px;
 }
 
+.decks-nb-section-head .decks-nb-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 .decks-nb .decks-nb-section-title {
   margin: 0;
   font-size: var(--font-ui-smaller);

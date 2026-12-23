@@ -113,8 +113,8 @@
     else nb.setKeep(row.id, !row.keep);
   }
 
-  function skipFlagged(): void {
-    for (const row of groups.check) nb.setKeep(row.id, false);
+  function skipAll(list: StagedRow[]): void {
+    for (const row of list) nb.setKeep(row.id, false);
   }
 </script>
 
@@ -235,17 +235,34 @@
           <button
             class="decks-nb-btn decks-nb-btn-text decks-nb-btn-small"
             type="button"
-            onclick={skipFlagged}>{t.skipFlagged}</button
+            onclick={() => skipAll(groups.check)}>{t.skipFlagged}</button
           >
         </div>
         {#if undecided > 0}
           <!-- Cards flagged for another reason stand in the same group, and the note is not about them. -->
           <p class="decks-nb-meta decks-nb-check-note">
-            {#if undecided < groups.check.length}{t.flags.wrong_fact}:{/if}
+            {#if undecided < groups.check.length}<strong>{t.flags.wrong_fact}:</strong>{/if}
             {t.check.note}
           </p>
         {/if}
         {#each groups.check as row (row.id)}{@render cardRow(row)}{/each}
+      {/if}
+
+      {#if groups.worth.length > 0}
+        <div class="decks-nb-section-head">
+          <h3 class="decks-nb-section-title">
+            {t.sectionWorth} · <span class="decks-nb-count"
+              >{groups.worth.length}</span
+            >
+          </h3>
+          <button
+            class="decks-nb-btn decks-nb-btn-text decks-nb-btn-small"
+            type="button"
+            onclick={() => skipAll(groups.worth)}>{t.skipAll}</button
+          >
+        </div>
+        <p class="decks-nb-meta decks-nb-check-note">{t.worthNote}</p>
+        {#each groups.worth as row (row.id)}{@render cardRow(row)}{/each}
       {/if}
 
       {#if groups.ready.length > 0}
@@ -551,6 +568,10 @@
 
   .decks-nb-check-note {
     margin: -4px 2px 0;
+  }
+
+  .decks-nb-check-note strong {
+    font-weight: 600;
   }
 
   .decks-nb-more {

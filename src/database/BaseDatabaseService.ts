@@ -30,7 +30,7 @@ import type { ConceptCard, RubricCode, SessionCounts } from "@decks/core";
 import { DEFAULT_PROFILE_ID, deckWithProfile } from "./types";
 import type { FilterDefinition } from "./types";
 import { isUntagged, UNTAGGED_DECK_IDS, assertDeckIdFree, generateCustomDeckCardId, generateCustomDeckId, generateFlashcardId, isDirectoryDeckPath, MATURE_STABILITY_DAYS, moveDeckArchive, moveStudyGoal, CUSTOM_DECK_SERVES, NOT_ARCHIVED, SQL_QUERIES, UPSERT_CARD_TAG_SQL, UPSERT_DECK_ARCHIVE_SQL, UPSERT_STUDY_GOAL_SQL, writeCardTags, writeDeckArchive, writeStudyGoal, type CardTagChange, type GoalTerms, type SyncOpV1 } from "@decks/core";
-import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed, parseNotebook } from "@decks/core";
+import { aiConceptId, aiSessionValues, aiStagedCardValues, applyRowPatch, isCrammed, NEEDS_LOOK_SQL, parseNotebook } from "@decks/core";
 import { FSRS6_WEIGHTS_VERSION, liveSetDeletedAt, normalizeProfile, profileParsingChanged } from "@decks/core";
 import { directoryDeckProfiles, isDirectoryDeck, isDirectoryProfileId, livePackageProfile, pickProfileMapping, studyTagsFor } from "@decks/core";
 import {
@@ -4017,7 +4017,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
   async getFlaggedAiStagedCards(): Promise<AiStagedCard[]> {
     const rows = (await this.querySql(
       `SELECT * FROM ai_staged_cards
-       WHERE rubric_verdict = 'flagged' AND status IN ('proposed', 'kept')
+       WHERE ${NEEDS_LOOK_SQL} AND status IN ('proposed', 'kept')
        ORDER BY created ASC, rowid ASC`,
       []
     )) as (string | number | null)[][];
@@ -4104,7 +4104,7 @@ export abstract class BaseDatabaseService implements IDatabaseService {
     const rows = (await this.querySql(
       `SELECT session_id,
               SUM(CASE WHEN status IN ('proposed','kept') THEN 1 ELSE 0 END),
-              SUM(CASE WHEN status IN ('proposed','kept') AND rubric_verdict = 'flagged' THEN 1 ELSE 0 END),
+              SUM(CASE WHEN status IN ('proposed','kept') AND ${NEEDS_LOOK_SQL} THEN 1 ELSE 0 END),
               SUM(CASE WHEN status = 'saved' THEN 1 ELSE 0 END),
               MIN(CASE WHEN status NOT IN ('discarded','superseded') THEN source_page END),
               MAX(CASE WHEN status NOT IN ('discarded','superseded') THEN source_page END)

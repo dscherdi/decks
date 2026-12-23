@@ -151,7 +151,7 @@ describe("a generator pile reaches the hub and comes back", () => {
     const id = await persist(db, null, [
       row("gen-0", card("Q1")),
       row("gen-1", card("Q2"), {
-        verdict: { id: "gen-1", verdict: "flagged", codes: ["trivial"], fix: "" },
+        verdict: { id: "gen-1", verdict: "flagged", codes: ["two_facts"], fix: "" },
       }),
       row("gen-2", card("Q3"), { saved: true }),
       row("gen-3", card("Q4"), { keep: false }),

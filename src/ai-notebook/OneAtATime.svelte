@@ -24,7 +24,7 @@
     if (taken) return;
     taken = true;
     order = nb
-      .rowsOf(set)
+      .liveRows(set)
       .filter((r) => !r.saved)
       .map((r) => r.id);
   });
@@ -33,12 +33,16 @@
   const row = $derived(nb.session.rows.find((r) => r.id === order[at]) ?? null);
   const source = $derived(row ? nb.sourceOf(row) : undefined);
   const fix = $derived(row ? nb.fixFor(row) : null);
-  const wrong = $derived(row ? nb.findingFor(row) !== null : false);
+  const undecided = $derived(row ? nb.undecided(row) : false);
+  const noted = $derived(row ? undecided || nb.worthFor(row) !== null : false);
+  const wording = $derived(
+    row && !nb.findingFor(row) ? nb.wordingFor(row) : null
+  );
   const suggestion = $derived(row ? nb.suggestionFor(row) : null);
 
   function decide(keep: boolean): void {
     if (!row) return;
-    if (keep && wrong) nb.keepAsIs(row.id);
+    if (keep && noted) nb.keepAsIs(row.id);
     else nb.setKeep(row.id, keep);
     at += 1;
   }
@@ -98,16 +102,18 @@
       {/if}
     </div>
 
-    {#if wrong}
+    {#if noted}
       <WrongNote {nb} {row} {renderMarkdown} />
       {#if suggestion}
         <button
           class="decks-nb-btn decks-nb-btn-primary"
           type="button"
           onclick={takeSuggestion}
-          >{suggestion.front !== row.card.front
-            ? t.check.useSuggestedCard
-            : t.check.useSuggested}</button
+          >{wording
+            ? t.check.useSuggestedQuestion
+            : suggestion.front !== row.card.front
+              ? t.check.useSuggestedCard
+              : t.check.useSuggested}</button
         >
       {/if}
     {:else if row.verdict?.verdict === "flagged" && row.keep}
@@ -145,10 +151,10 @@
       >
       <button
         class="decks-nb-btn"
-        class:decks-nb-btn-primary={!wrong}
+        class:decks-nb-btn-primary={!undecided}
         type="button"
         onclick={() => decide(true)}
-        ><span use:icon={"check"}></span>{wrong
+        ><span use:icon={"check"}></span>{undecided
           ? t.check.keepAsIs
           : t.keep}</button
       >

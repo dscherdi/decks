@@ -3,6 +3,7 @@
     I18n,
     INVALID_QUESTION_FIXES,
     isScenarioCard,
+    worthOf,
     type FixAction,
   } from "@decks/core";
   import type { StagedRow } from "./session.svelte";
@@ -12,7 +13,7 @@
   interface Props {
     nb: NotebookController;
     row: StagedRow;
-    /** Opens a card that may be wrong beside its page's text. */
+    /** Opens a card that waits for a decision beside what was said about it. */
     onCompare?: () => void;
   }
 
@@ -21,6 +22,7 @@
   const t = g.notebook;
 
   const fix = $derived(nb.fixFor(row));
+  const worth = $derived(nb.worthFor(row));
   const format = $derived(row.saved ? [] : nb.session.formatOf(row));
   const busy = $derived(nb.fixing.has(row.id));
   const bad = $derived.by(() => {
@@ -37,14 +39,21 @@
 {#if row.origin === "chat_beyond" && !row.saved}
   <span class="decks-nb-tag decks-nb-tag-warn">{t.beyondTitle}</span>
 {/if}
-{#if row.keep && !row.saved && row.verdict?.verdict === "flagged"}
+{#if worth}
+  <span class="decks-nb-tag decks-nb-flag">{t.flags[worth.code]}</span>
+  <button
+    class="decks-nb-btn decks-nb-btn-small"
+    type="button"
+    onclick={() => nb.setKeep(row.id, false)}>{t.skip}</button
+  >
+{:else if row.keep && !row.saved && row.verdict?.verdict === "flagged" && !worthOf(row.verdict)}
   {#each row.verdict.codes.slice(0, 1) as code (code)}
     <span class="decks-nb-tag decks-nb-tag-warn decks-nb-flag"
       ><span use:icon={"alert-triangle"}></span>{t.flags[code] ??
         g.rubricCodes[code]}</span
     >
   {/each}
-  {#if onCompare && nb.findingFor(row)}
+  {#if onCompare && nb.undecided(row)}
     <button
       class="decks-nb-btn decks-nb-btn-small"
       type="button"

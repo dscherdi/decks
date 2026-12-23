@@ -8,6 +8,7 @@ import type {
   CardOrigin,
   CardVerdict,
   CheckBatch,
+  CheckedCard,
   ChatRequest,
   IndexedSource,
   ReadingVectorSet,
@@ -26,6 +27,7 @@ import type {
   GenerateChunkedResult,
   SourceChunk,
   PdfOcrCache,
+  QualityFinding,
   QuestionMix,
   RefactorImage,
   ScopeNode,
@@ -205,6 +207,8 @@ export interface AiGeneratorOptions {
   ) => Promise<CardVerdict[] | null>;
   /** Compare new cards with the text they came from: what does not match it. */
   checkCards?: (batches: CheckBatch[]) => Promise<CardFinding[]>;
+  /** Judge the wording and worth of new cards, from the cards alone. */
+  judgeCards?: (cards: CheckedCard[]) => Promise<QualityFinding[]>;
   /** Apply a rubric fix, returning the replacement(s). */
   refine: (
     card: GeneratedCard,

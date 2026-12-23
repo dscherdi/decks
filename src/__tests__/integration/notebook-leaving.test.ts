@@ -1,7 +1,7 @@
 // A notebook left while something still runs: the result reaches the copy in use,
 // and the screen that was left never writes over what was done after it.
 import { type App, TFile } from "obsidian";
-import type { CardFinding, ChatRequest, ChatResult, CheckBatch, GeneratedCard } from "@decks/core";
+import type { CardFinding, ChatRequest, ChatResult, CheckBatch, CheckedCard, GeneratedCard, QualityFinding } from "@decks/core";
 import type { AiGeneratorOptions } from "../../components/ai-generator-types";
 import type { MainDatabaseService } from "../../database/MainDatabaseService";
 import { setupTestDatabase, teardownTestDatabase } from "./database-test-utils";
@@ -29,6 +29,8 @@ const card = (front: string): GeneratedCard => ({ front, back: `Answer to ${fron
 let db: MainDatabaseService;
 let checks: Array<(wrong: string) => void>;
 let questions: Array<(answer: string) => void>;
+/** What the check of wording and worth says, by the card's question. */
+let quality: Record<string, Omit<QualityFinding, "id">>;
 const open: Controller[] = [];
 
 const services: Partial<AiGeneratorOptions> = {
@@ -49,6 +51,8 @@ const services: Partial<AiGeneratorOptions> = {
       .filter((c) => c.card.front === wrong)
       .map((c) => ({ id: c.id, wrong: "Not what the note says" }));
   },
+  judgeCards: async (cards: CheckedCard[]): Promise<QualityFinding[]> =>
+    cards.flatMap(({ id, card: c }) => (quality[c.front] ? [{ id, ...quality[c.front] }] : [])),
   ask: async (_request: ChatRequest): Promise<ChatResult> => {
     const text = await new Promise<string>((answer) => questions.push(answer));
     return { answer: { text, pages: [], gaps: [] } } as ChatResult;
@@ -96,6 +100,7 @@ const chat = (session: Session) =>
 beforeEach(async () => {
   checks = [];
   questions = [];
+  quality = {};
   db = await setupTestDatabase();
 });
 
@@ -131,6 +136,52 @@ describe("a check that outlives its screen", () => {
     checks[0]("Q2");
     await until(() => !first.isChecking(first.sets[0]));
     expect(held(first.session)).toEqual([]);
+  });
+});
+
+describe("a card whose question or worth is in doubt", () => {
+  async function judgedNotebook(wrong = "nobody"): Promise<Controller> {
+    const { first } = await checkingNotebook();
+    checks[0](wrong);
+    await until(() => !first.isChecking(first.sets[0]));
+    return first;
+  }
+  const fronts = (nb: Controller, group: "check" | "worth" | "ready" | "skipped"): string[] =>
+    nb.listRows(nb.sets[0])[group].map((r) => r.card.front);
+
+  it("stands in its own group, still kept, and only the risky wording asks for a look", async () => {
+    quality = {
+      Q1: { code: "side_detail", why: "An anecdote." },
+      Q2: { code: "ambiguous", why: "Another answer fits.", front: "Q2, for discrete ones" },
+    };
+    const nb = await judgedNotebook();
+    expect([fronts(nb, "check"), fronts(nb, "worth"), fronts(nb, "ready")]).toEqual([["Q2"], ["Q1"], []]);
+    expect(nb.saveable(nb.sets[0])).toHaveLength(2);
+    expect((await db.getAiSessionCounts())[nb.session.id as string]).toMatchObject({ staged: 2, flagged: 1 });
+    expect((await db.getFlaggedAiStagedCards()).map((c) => c.front)).toEqual(["Q2"]);
+  });
+
+  it("takes the suggested question with the old answer, and can go back", async () => {
+    quality = { Q2: { code: "unclear", why: "No subject.", front: "Q2 about cells" } };
+    const nb = await judgedNotebook();
+    await nb.useSuggestion(nb.session.rows[1]);
+    expect(fronts(nb, "ready")).toEqual(["Q1", "Q2 about cells"]);
+    const child = nb.session.rows.find((r) => r.card.front === "Q2 about cells");
+    expect(child?.card.back).toBe(card("Q2").back);
+    if (child) nb.undoFix(child);
+    expect(fronts(nb, "check")).toEqual(["Q2"]);
+  });
+
+  it("is first of all a possible mistake when it is that too", async () => {
+    quality = {
+      Q1: { code: "unclear", why: "No subject." },
+      Q2: { code: "ambiguous", why: "Another answer fits.", front: "Better?" },
+    };
+    const nb = await judgedNotebook("Q2");
+    expect(fronts(nb, "check")).toEqual(["Q2", "Q1"]);
+    expect(nb.findingFor(nb.session.rows[1])?.wrong).toBe("Not what the note says");
+    expect(nb.wordingFor(nb.session.rows[1])).toBeNull();
+    expect(nb.saveable(nb.sets[0]).map((r) => r.card.front)).toEqual(["Q1"]);
   });
 });
 

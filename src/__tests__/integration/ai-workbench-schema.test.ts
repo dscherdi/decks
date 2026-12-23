@@ -162,11 +162,12 @@ describe("AI workbench schema (v41)", () => {
     const b = await db.createAiSession(session());
     await db.createAiStagedCards([
       staged("a1", a),
-      staged("a2", a, { rubricVerdict: "flagged", rubricCodes: ["trivial"] }),
+      staged("a2", a, { rubricVerdict: "flagged", rubricCodes: ["trivial", "two_facts"] }),
       staged("a3", a, { status: "saved" }),
       // Discarded cards are not staged, and a saved card never returns to triage.
       staged("a4", a, { status: "discarded", rubricVerdict: "flagged" }),
-      staged("b1", b),
+      // Hardly worth it, and nothing to look at.
+      staged("b1", b, { rubricVerdict: "flagged", rubricCodes: ["side_detail"] }),
     ]);
     const counts = await db.getAiSessionCounts();
     expect(counts[a]).toMatchObject({ staged: 2, flagged: 1, saved: 1 });
@@ -177,7 +178,8 @@ describe("AI workbench schema (v41)", () => {
     const a = await db.createAiSession(session());
     const b = await db.createAiSession(session());
     await db.createAiStagedCards([
-      staged("a1", a, { rubricVerdict: "flagged", rubricCodes: ["trivial"] }),
+      staged("a1", a, { rubricVerdict: "flagged", rubricCodes: ["ambiguous"] }),
+      staged("a2", a, { rubricVerdict: "flagged", rubricCodes: ["trivial"] }),
       staged("b1", b, { rubricVerdict: "flagged", rubricCodes: ["two_facts"] }),
       staged("b2", b, { rubricVerdict: "pass" }),
       // Already dealt with: flagged but saved.

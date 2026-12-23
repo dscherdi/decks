@@ -4,7 +4,7 @@
   import type { NotebookController } from "./notebook.svelte";
   import { icon, markdownAction, type RenderMarkdown } from "./ui";
 
-  /** Why a card may be wrong, the text suggested for it, and the words of its page that show it. */
+  /** What the checks said about a card, the text suggested for it, and the words of its page that show a mistake. */
 
   interface Props {
     nb: NotebookController;
@@ -18,6 +18,7 @@
   const t = g.notebook;
   const md = $derived(markdownAction(renderMarkdown));
   const finding = $derived(nb.findingFor(row));
+  const quality = $derived(nb.wordingFor(row) ?? nb.worthFor(row));
   const suggestion = $derived(nb.suggestionFor(row));
   const newFront = $derived(
     suggestion !== null && suggestion.front !== row.card.front
@@ -45,14 +46,18 @@
   <span class="decks-wrong-excerpt" dir="auto" use:md={text}></span>
 {/snippet}
 
+{#snippet reason(label: string, text: string, quiet: boolean)}
+  <div class="decks-wrong-why">
+    <span class="decks-nb-tag decks-wrong-chip" class:decks-nb-tag-warn={!quiet}
+      >{#if !quiet}<span use:icon={"alert-triangle"}></span>{/if}{label}</span
+    >
+    <div dir="auto" use:md={text}></div>
+  </div>
+{/snippet}
+
 {#if finding}
   <section class="decks-wrong" aria-label={t.flags.wrong_fact}>
-    <div class="decks-wrong-why">
-      <span class="decks-nb-tag decks-nb-tag-warn decks-wrong-chip"
-        ><span use:icon={"alert-triangle"}></span>{t.flags.wrong_fact}</span
-      >
-      <div dir="auto" use:md={finding.wrong}></div>
-    </div>
+    {@render reason(t.flags.wrong_fact, finding.wrong, false)}
     {#if suggestion}
       <div class="decks-wrong-suggested">
         <div class="decks-wrong-label">
@@ -79,6 +84,22 @@
           {@render excerpt(finding.excerpt)}
         </div>
       {/if}
+    {/if}
+  </section>
+{:else if quality}
+  {@const label = t.flags[quality.code]}
+  <section class="decks-wrong" aria-label={label}>
+    {@render reason(label, quality.why, nb.worthFor(row) !== null)}
+    {#if suggestion}
+      <div class="decks-wrong-suggested">
+        <div class="decks-wrong-label">{t.check.suggestedQuestion}</div>
+        <div
+          class="decks-wrong-back"
+          dir="auto"
+          use:md={suggestion.front}
+        ></div>
+        <div class="decks-nb-meta decks-wrong-same">{t.check.sameAnswer}</div>
+      </div>
     {/if}
   </section>
 {/if}
@@ -111,6 +132,10 @@
     font-weight: 600;
   }
 
+  .decks-wrong-chip:not(.decks-nb-tag-warn) {
+    background: var(--background-modifier-hover);
+  }
+
   .decks-wrong-chip :global(svg) {
     width: 13px;
     height: 13px;
@@ -137,6 +162,10 @@
     font-size: 1.1em;
     font-weight: 500;
     line-height: 1.4;
+  }
+
+  .decks-wrong-same {
+    margin-top: 8px;
   }
 
   .decks-wrong-source {
