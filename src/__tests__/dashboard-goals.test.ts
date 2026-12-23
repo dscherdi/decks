@@ -83,7 +83,6 @@ it("keeps goal plans in the vault's device storage", () => {
     pace: 10,
     unseen: 0,
     secondsPerAnswer: 6,
-    secondsPerCard: 17,
     secondsPerReviewCard: 9,
     secondsPerNewCard: 21,
     remembered: 0.94,

@@ -1698,10 +1698,13 @@
       const elapsed = Date.now() - roundStartTime;
       const roundMs = sessionMinutes * 60 * 1000;
       let stillDue = 0;
+      let cutShort = false;
       if (!cramMode && timeUp) {
         const remaining = await nextScheduledCard();
+        cutShort = remaining !== null;
         stillDue = remaining ? Math.max(1, cardsRemaining) : 0;
       }
+      if (!cramMode && !cutShort) stillDue = await scheduler.dueAfterSession(deckOrGroup);
       const reported = cramMode ? null : sessionId;
       await closeRound();
       canUndo = false;
@@ -1709,7 +1712,7 @@
       onSessionReport?.(reported);
       report = buildSessionReport(
         sessionLog.answers(),
-        cramMode ? "cram" : stillDue > 0 ? "time-up" : "complete",
+        cramMode ? "cram" : cutShort ? "time-up" : "complete",
         timeUp && !cramMode ? Math.min(elapsed, roundMs) : elapsed
       );
     } finally {

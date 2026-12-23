@@ -459,6 +459,43 @@ describe("Scheduler Deck Group Integration Tests", () => {
     });
   });
 
+  describe("dueAfterSession", () => {
+    beforeEach(async () => {
+      for (const [index, deckId] of deckGroup.deckIds.entries()) {
+        await db.createFlashcard(
+          DatabaseTestUtils.createTestFlashcard(deckId, {
+            front: `Waiting Q ${index}`,
+            back: `Waiting A ${index}`,
+            state: "review",
+            dueDate: new Date(Date.now() - 1000).toISOString(),
+            interval: 1440,
+            stability: 1.5,
+            difficulty: 5.0,
+          })
+        );
+      }
+    });
+
+    it("counts what a session with its own numbers leaves due", async () => {
+      const now = new Date();
+      await scheduler.startReviewSessionForDeckGroup(deckGroup, now, 25, { dueCards: 1, lateCards: 0, newCards: 0 });
+      expect(await scheduler.dueAfterSession(deckGroup)).toBe(3);
+    });
+
+    it("counts nothing after a session on the daily limits", async () => {
+      await scheduler.startReviewSessionForDeckGroup(deckGroup, new Date(), 25);
+      expect(await scheduler.dueAfterSession(deckGroup)).toBe(0);
+    });
+
+    it("leaves exam decks out", async () => {
+      const profile = (await db.getProfileById("profile_default"))!;
+      const examId = await db.createProfile({ ...profile, id: "profile_exam", name: "Exam", isDefault: false, examEnabled: true });
+      await db.updateDeck(deckGroup.deckIds[0], { profileId: examId });
+      await scheduler.startReviewSessionForDeckGroup(deckGroup, new Date(), 25, { reviews: 1 });
+      expect(await scheduler.dueAfterSession(deckGroup)).toBe(2);
+    });
+  });
+
   describe("per-deck daily limits", () => {
     async function createLimitedDeckGroup(
       profileOverrides: {
