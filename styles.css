@@ -2781,41 +2781,238 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   font-size: var(--font-ui-small);
 }
 
-/* --- Study goals: the cards under What's next, the deck details and the dialog --- */
+/* --- Study goals: inside What's next, in the deck details and in the dialog --- */
 
-.decks-dash .decks-dash-goal-title {
-  align-self: flex-start;
-  max-width: 100%;
+.decks-goals {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
+.decks-goals-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-3);
+  min-height: 24px;
+}
+
+.decks-dash :is(.decks-goals-fold, .decks-goals-more, .decks-goals-name, .decks-goals-first) {
   height: auto;
   padding: 0;
   background: none;
   box-shadow: none;
-  color: var(--text-normal);
-  font-size: var(--font-ui-medium);
   text-align: start;
   white-space: normal;
 }
 
-/* On a phone a plain button has the card's own colour in the light theme. */
-.is-mobile .decks-dash-goal button:not(.decks-dash-goal-title) {
-  background: var(--interactive-hover);
+.decks-dash :is(.decks-goals-fold, .decks-goals-more) {
+  flex: none;
+  gap: 4px;
+  min-height: 24px;
+  color: var(--text-muted);
 }
 
-.decks-dash-goal-title > span {
+.decks-dash .decks-goals-fold {
+  font-size: var(--font-ui-smaller);
+}
+
+.decks-dash .decks-goals-more {
+  align-self: flex-start;
+  font-size: var(--font-ui-small);
+}
+
+.decks-dash :is(.decks-goals-fold, .decks-goals-more):hover {
+  color: var(--text-normal);
+}
+
+.decks-goals-icon {
+  flex: none;
+  display: inline-flex;
+  --icon-size: 14px;
+}
+
+.decks-goals-chevron:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+.decks-dash .decks-goals-set {
+  align-self: center;
+  gap: 5px;
+}
+
+.decks-goals-sum {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 0;
+  font-size: var(--font-ui-small);
+  text-align: end;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.decks-goals-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-1) var(--size-4-3);
+}
+
+.decks-dash .decks-goals-name {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  color: var(--text-normal);
+}
+
+.decks-goals-name > strong {
+  font-size: var(--font-ui-medium);
   font-weight: var(--font-semibold);
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
-.decks-dash-goal-title:hover > span {
+.decks-goals-row .decks-goals-name:hover > strong {
   text-decoration: underline;
 }
 
-.decks-dash-goal-progress {
-  flex: 0 1 210px;
-  min-width: 10em;
+.decks-goals-side {
+  flex: 1.25 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--size-4-1);
+  gap: 1px;
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+}
+
+.decks-goals-row .decks-goals-narrow {
+  display: none;
+}
+
+.decks-goals-name,
+.decks-goals-side {
+  font-variant-numeric: tabular-nums;
+}
+
+.decks-dash .decks-goals-go {
+  flex: none;
+  min-width: 112px;
+  max-width: 45%;
+  height: auto;
+  min-height: var(--input-height);
+  white-space: normal;
+}
+
+/* Keeps the second column in line where there is nothing to start. */
+.decks-goals-no-go {
+  flex: none;
+  width: 112px;
+}
+
+.decks-goals-news {
+  flex: 1 0 100%;
+  margin: 0;
+  padding-inline-start: calc(34px + var(--size-4-3));
+  font-size: var(--font-ui-small);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* The negative margin keeps a comfortable tap area without a taller line. */
+.decks-dash .decks-goals-news .decks-dash-link {
+  display: inline-block;
+  min-height: 0;
+  margin: -8px 0;
+  margin-inline-start: var(--size-4-1);
+  padding: 8px 0;
+  line-height: inherit;
+}
+
+.decks-dash .decks-goals-first {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--size-4-3);
+  color: var(--text-normal);
+}
+
+.decks-goals-first > .decks-goals-icon {
+  color: var(--text-muted);
+  --icon-size: 18px;
+}
+
+.decks-goals-first > .decks-goals-accent {
+  color: var(--text-accent);
+}
+
+.decks-goals-first > .decks-goals-name {
+  font-size: var(--font-ui-small);
+}
+
+.decks-goalring {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+
+.decks-goalring-track {
+  stroke: var(--background-modifier-border);
+}
+
+.decks-goalring-arc {
+  stroke: var(--interactive-accent);
+}
+
+.decks-goalring-icon {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  --icon-size: 14px;
+}
+
+.decks-goalring-whole .decks-goalring-icon {
+  color: var(--text-accent);
+  --icon-size: 16px;
+  --icon-stroke: 2.6px;
+}
+
+.decks-goalring-small .decks-goalring-icon {
+  --icon-size: 12px;
+}
+
+/* On a phone a plain button has the card's own colour in the light theme. */
+.is-mobile .decks-dash .decks-goals-go {
+  background: var(--interactive-hover);
+}
+
+.is-mobile .decks-dash :is(.decks-goals-fold, .decks-goals-more, .decks-goals-set, .decks-goals-go, .decks-goals-name) {
+  min-height: 44px;
+}
+
+@container (max-width: 559px) {
+  .decks-goals-row .decks-goals-wide {
+    display: none;
+  }
+
+  .decks-goals-row .decks-goals-narrow {
+    display: inline;
+  }
+
+  .decks-dash .decks-goals-go {
+    min-width: 0;
+  }
 }
 
 .decks-dash-goal-line {
@@ -2825,68 +3022,68 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   gap: var(--size-4-2);
 }
 
-.decks-dash-goal-line > .decks-dash-muted:last-child {
-  margin-inline-start: auto;
-  text-align: end;
-}
-
-.decks-dash-goal-state {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  color: var(--text-normal);
-  font-size: var(--font-ui-small);
-  font-weight: var(--font-semibold);
-}
-
-.decks-dash-goal-icon {
-  display: inline-flex;
-  align-self: center;
-  color: var(--color-green);
-  --icon-size: 14px;
-  --icon-stroke: 2.6px;
-}
-
+/* Two shades of one bar: what was seen, and on top what would be kept of it. */
 .decks-dash-goal-bar {
+  position: relative;
   display: block;
-  height: 6px;
-  border-radius: 3px;
+  height: 7px;
+  border-radius: 4px;
   overflow: hidden;
   background: var(--background-modifier-border);
 }
 
 .decks-dash-goal-bar > i {
-  display: block;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
   width: calc(var(--decks-bar) * 100%);
-  height: 100%;
   border-radius: inherit;
   background: var(--interactive-accent);
 }
 
-.decks-dash-goal-news {
-  flex: 1 0 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--size-4-2);
-  padding-top: var(--size-4-2);
-  border-top: 1px solid var(--background-modifier-border);
+.decks-dash-detail-goal .decks-dash-goal-seen {
+  background: color-mix(in srgb, var(--interactive-accent) 40%, transparent);
 }
 
-.decks-dash-goal-news > p {
-  flex: 1;
-  min-width: 14em;
-  margin: 0;
-  font-size: var(--font-ui-small);
-  line-height: 1.45;
+.decks-dash-goal-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.decks-dash-goal-legend > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.decks-dash-goal-legend dt {
+  font-weight: inherit;
   color: var(--text-muted);
 }
 
-@container (max-width: 559px) {
-  .decks-dash-goal-progress,
-  .decks-dash-goal .decks-dash-goal-study {
-    flex: 1 1 100%;
-  }
+.decks-dash-goal-legend dt > i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-inline-end: 7px;
+  border-radius: 2px;
+  background: var(--interactive-accent);
+}
+
+.decks-dash-goal-legend dd {
+  flex: none;
+  margin: 0;
+  font-weight: var(--font-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.decks-dash-goal-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .decks-dash-detail-goal {
@@ -2956,6 +3153,22 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
 
 .decks-goal-name {
   color: var(--text-normal);
+}
+
+.decks-goal-cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.decks-goal-scope {
+  flex: 0 1 300px;
+  min-width: 0;
+}
+
+/* Room for the open list of decks, so it never opens past the dialog's edge. */
+.decks-goal-body:has(.decks-scope-panel) {
+  min-height: min(560px, 70vh);
 }
 
 .decks-goal-days {
@@ -3101,9 +3314,13 @@ body.is-floating-nav:not(.is-tablet):not(.has-native-bar) .decks-dash .decks-das
   padding-inline-end: calc(var(--decks-modal-close-room) + var(--size-4-2));
 }
 
-.decks-modal-mobile .decks-goal-days-row {
+.decks-modal-mobile :is(.decks-goal-days-row, .decks-goal-covers) {
   flex-direction: column;
   align-items: stretch;
+}
+
+.decks-modal-mobile .decks-goal-scope {
+  flex: none;
 }
 
 .decks-modal-mobile .decks-goal-days .decks-goal-day {

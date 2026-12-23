@@ -1,5 +1,6 @@
 import { DEFAULT_DECK_PROFILE, type DeckGroup, type DeckProfile, type GoalEntry } from "@decks/core";
-import { goalGroup, goalSessionOptions, vaultGoalPlans } from "../dashboard/goals";
+import type { VaultLocalStorage } from "../utils/device-marks";
+import { goalGroup, goalsFold, vaultGoalPlans } from "../dashboard/goals";
 
 const profile: DeckProfile = { ...DEFAULT_DECK_PROFILE, id: "p", created: "", modified: "" };
 
@@ -8,7 +9,9 @@ function entry(fields: Partial<GoalEntry> = {}): GoalEntry {
     goal: { scope: "folder:University", targetDate: "2027-02-12", studyDays: [1], minutes: null, cards: null, modified: "2026-12-22T10:00:00.000Z" },
     name: "University",
     kind: "folder",
+    course: null,
     deckIds: ["a", "b"],
+    decksToday: [],
     daysLeft: 52,
     total: 480,
     cards: 480,
@@ -18,6 +21,8 @@ function entry(fields: Partial<GoalEntry> = {}): GoalEntry {
     due: 22,
     late: 5,
     studiedToday: false,
+    done: 0,
+    today: 37,
     day: "open",
     status: "onTrack",
     missed: 0,
@@ -26,6 +31,8 @@ function entry(fields: Partial<GoalEntry> = {}): GoalEntry {
     minutesForAll: 7,
     minutes: 9,
     remembered: 0.94,
+    kept: null,
+    next: null,
     ...fields,
   };
 }
@@ -35,10 +42,6 @@ function row(fields: Partial<DeckGroup> = {}): DeckGroup {
 }
 
 describe("a session started from a goal", () => {
-  it("takes the goal's own new cards and every card due now", () => {
-    expect(goalSessionOptions(entry())).toEqual({ newCards: 10, reviews: 27 });
-  });
-
   it("covers the goal's decks only, even when their row holds more", () => {
     const group = goalGroup(entry(), row(), profile);
     expect(group.tag).toBe("#decks/university");
@@ -51,15 +54,30 @@ describe("a session started from a goal", () => {
   });
 });
 
-it("keeps goal plans in the vault's device storage", () => {
-  const store = new Map<string, string>();
-  const plans = vaultGoalPlans({
+function deviceStorage(store: Map<string, string>): VaultLocalStorage {
+  return {
     loadLocalStorage: (key) => store.get(key) ?? null,
     saveLocalStorage: (key, value) => {
       if (value === null) store.delete(key);
       else store.set(key, value);
     },
-  });
+  };
+}
+
+it("keeps the goals folded away on this device until they are opened again", () => {
+  const store = new Map<string, string>();
+  const storage = deviceStorage(store);
+  expect(goalsFold.read(storage)).toBe(false);
+  goalsFold.write(storage, true);
+  expect(goalsFold.read(storage)).toBe(true);
+  goalsFold.write(storage, false);
+  expect(goalsFold.read(storage)).toBe(false);
+  expect(store.size).toBe(0);
+});
+
+it("keeps goal plans in the vault's device storage", () => {
+  const store = new Map<string, string>();
+  const plans = vaultGoalPlans(deviceStorage(store));
   const goal = entry().goal;
   const plan = { pace: 10, unseen: 0, minutesForAll: 7, secondsPerCard: 17, remembered: 0.94 };
   plans.write(goal, "2026-12-22", plan);

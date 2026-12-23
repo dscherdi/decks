@@ -42,7 +42,6 @@
 
   import DocInfoButton from "./DocInfoButton.svelte";
   import MasteryRing from "../dashboard/MasteryRing.svelte";
-  import type { GoalScope } from "../dashboard/goals";
   import { DeckResetModal } from "./DeckResetModal";
   import type { DeckSynchronizer } from "@/services/DeckSynchronizer";
   import type { IDatabaseService } from "@/database/DatabaseFactory";
@@ -93,7 +92,7 @@
   /** Opens one review session's own options for a deck or group. */
   export let onStudyWithOptions: ((selection: DeckOrGroup) => void) | undefined = undefined;
   /** Sets or changes the goal of a deck, folder, tag or package. */
-  export let onGoal: ((target: GoalScope) => void) | undefined = undefined;
+  export let onGoal: ((scope: string) => void) | undefined = undefined;
   /** Whether a scope has a goal, read when its menu opens. */
   export let hasGoal: (scope: string) => boolean = () => false;
   export let isCramResumable:
@@ -919,8 +918,7 @@
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.(group)));
     }
     if (!groupExamEnabled) {
-      const name = group.tag.replace(/^#/, "").split("/").pop() ?? group.name;
-      appendGoalOption(dropdown, { scope: `tag:${group.tag}`, name, deckIds: group.deckIds });
+      appendGoalOption(dropdown, `tag:${group.tag}`);
     }
     if (onCramDeckGroup && !groupExamEnabled) dropdown.appendChild(cramOption);
     dropdown.appendChild(exportOption);
@@ -1082,7 +1080,7 @@
     if (onStudyWithOptions && !deckExamEnabled) {
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.({ ...deck, type: "file" })));
     }
-    if (!deckExamEnabled) appendGoalOption(dropdown, { scope: `deck:${deck.id}`, name: deck.name, deckIds: [deck.id] });
+    if (!deckExamEnabled) appendGoalOption(dropdown, `deck:${deck.id}`);
     if (onCramDeck && !deckExamEnabled) dropdown.appendChild(cramOption);
     // A directory deck has no note to open and is not the user's to re-export.
     const fromDirectory = isDirectoryDeckPath(deck.filepath);
@@ -1547,9 +1545,9 @@
     if (ask) dropdown.appendChild(buildDropdownOption(t.modals.aiGenerator.notebook.entryAskCards, () => ask(scope)));
   }
 
-  function appendGoalOption(dropdown: HTMLElement, target: GoalScope): void {
+  function appendGoalOption(dropdown: HTMLElement, scope: string): void {
     if (!onGoal) return;
-    dropdown.appendChild(buildDropdownOption(hasGoal(target.scope) ? t.goals.edit : t.goals.row, () => onGoal?.(target)));
+    dropdown.appendChild(buildDropdownOption(hasGoal(scope) ? t.goals.edit : t.goals.row, () => onGoal?.(scope)));
   }
 
   // Options menu for a folder / tag-folder node: subtree actions over a real
@@ -1583,7 +1581,7 @@
       dropdown.appendChild(buildDropdownOption(t.sessionOptions.reviewWithOptions, () => onStudyWithOptions?.(group)));
     }
     const goalScope = goalScopeOf(node);
-    if (goalScope && !onlyExamDecks(node.deckIds)) appendGoalOption(dropdown, { scope: goalScope, name: node.name, deckIds: node.deckIds });
+    if (goalScope && !onlyExamDecks(node.deckIds)) appendGoalOption(dropdown, goalScope);
     if (onCramDeckGroup && !onlyExamDecks(node.deckIds)) {
       const cramOption = buildDropdownOption(t.deckList.cram, () =>
         onCramDeckGroup?.(group),

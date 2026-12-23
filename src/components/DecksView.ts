@@ -26,8 +26,7 @@ import type { DaySpan } from "./statistics/period";
 import DashboardHeader from "../dashboard/DashboardHeader.svelte";
 import WhatsNext from "../dashboard/WhatsNext.svelte";
 import DeckDetailPane from "../dashboard/DeckDetailPane.svelte";
-import GoalCards from "../dashboard/GoalCards.svelte";
-import { DashboardGoals, goalGroup, goalSessionOptions, type GoalScope } from "../dashboard/goals";
+import { DashboardGoals, goalGroup, goalsFold } from "../dashboard/goals";
 import { ExamScreen, ReviewScreen, type StudyHost, type StudySession } from "../dashboard/study-screens";
 import { ankiExportScreen, aiScreen, directoryScreen, importScreen, profilesScreen, type ToolScreen } from "../dashboard/tool-screens";
 import type { HostScreens } from "../dashboard/types";
@@ -49,7 +48,6 @@ import {
   type DashboardTab,
   type DeckDetail,
   type DeckDetailExports,
-  type GoalCardsExports,
   type WhatsNextExports,
 } from "../dashboard/types";
 import {
@@ -57,6 +55,7 @@ import {
   generateDeckGroupId,
   goalDeckIds,
   goalScopeOf,
+  goalSession,
   isDeckGroup,
   levelTotal,
   loadDeckLateCounts,
@@ -109,7 +108,6 @@ export class DecksView extends ItemView {
   private shell: { decks: HTMLElement; screen: HTMLElement } | null = null;
   private header: DashboardHeaderExports | null = null;
   private whatsNext: WhatsNextExports | null = null;
-  private goalCards: GoalCardsExports | null = null;
   private goals: DashboardGoals | null = null;
   private detailPane: DeckDetailExports | null = null;
   private screenComponent: ReturnType<typeof mount> | null = null;
@@ -668,6 +666,7 @@ export class DecksView extends ItemView {
     const levels = numbers?.levels;
     const own = node.customDeck ? { late: 0, rawDue: 0 } : this.lateAndDue(node.deckIds, examDeckIds);
     const split = splitDue(node.dueCount, own.rawDue, own.late);
+    const goal = this.goals?.of(goalScopeOf(node)) ?? null;
     const detail: DeckDetail = {
       node,
       crumbs: crumbsOf(node),
@@ -688,13 +687,14 @@ export class DecksView extends ItemView {
         : null,
       forecast: numbers?.forecast ?? null,
       exam,
-      goal: this.goals?.of(goalScopeOf(node)) ?? null,
+      goal,
       canGoal: goalScopeOf(node) !== null && goalDeckIds(node.deckIds, this.latestDecks).length > 0,
       today: studyDayKey(new Date(), this.settings.review.nextDayStartsAt),
       canCram: node.kind !== "section" && !examGroup && node.deckIds.some((id) => !examDeckIds.has(id)),
       canOpenNote: node.fileDeck !== undefined,
     };
     this.detailPane?.show(detail);
+    this.goals?.want("detail", goal ? [goal.goal.scope] : []);
   }
 
   /** Today's work across every study deck, under the global daily cap. */
@@ -843,28 +843,29 @@ export class DecksView extends ItemView {
           const everything = this.deckListPanelComponent?.everythingSelection?.(I18n.t.views.decks);
           if (everything) void this.openSessionOptions(everything);
         },
-      },
-    }) as WhatsNextExports;
-    this.goalCards = mount(GoalCards, {
-      target: main,
-      props: {
-        onStudy: (entry: GoalEntry) => this.studyGoal(entry),
-        onEdit: (entry: GoalEntry) => this.goals?.open({ scope: entry.goal.scope, name: entry.name, deckIds: entry.deckIds }),
-        onRemove: (entry: GoalEntry) => {
-          this.goals?.set(entry.goal.scope, null).catch((error) => {
-            this.logger.error("Could not remove the goal", error);
-            new Notice(I18n.t.goals.notStored);
-          });
+        goals: {
+          folded: () => goalsFold.read(this.app),
+          onFold: (folded: boolean) => goalsFold.write(this.app, folded),
+          onSet: () => this.openGoal(null),
+          onStudy: (entry: GoalEntry) => this.studyGoal(entry),
+          onEdit: (entry: GoalEntry) => this.openGoal(entry.goal.scope),
+          onRemove: (entry: GoalEntry) => {
+            this.goals?.set(entry.goal.scope, null).catch((error) => {
+              this.logger.error("Could not remove the goal", error);
+              new Notice(I18n.t.goals.notStored);
+            });
+          },
+          onWant: (scopes: readonly string[]) => this.goals?.want("list", scopes),
         },
       },
-    }) as GoalCardsExports;
+    }) as WhatsNextExports;
     this.goals = new DashboardGoals({
       app: this.app,
       db: this.db,
       settings: this.settings,
-      decks: () => this.latestDecks,
       show: (entries, today) => {
-        this.goalCards?.setGoals(entries, today);
+        const ids = this.latestDecks.map((deck) => deck.id);
+        this.whatsNext?.setGoals(entries, today, goalDeckIds(ids, this.latestDecks).length > 0);
         if (this.selected) this.showDetail().catch((error) => this.logger.debug("Could not show the deck's details", error));
       },
       onChanged: () => {
@@ -890,7 +891,7 @@ export class DecksView extends ItemView {
         },
         onGoal: (node: TreeNode) => {
           const scope = goalScopeOf(node);
-          if (scope) this.goals?.open({ scope, name: node.name, deckIds: node.deckIds });
+          if (scope) this.openGoal(scope);
         },
       },
     }) as DeckDetailExports;
@@ -920,7 +921,7 @@ export class DecksView extends ItemView {
         onCramDeckGroup: (deckGroup: DeckGroup) =>
           this.startCramForSelection(deckGroup),
         onStudyWithOptions: (selection: DeckOrGroup) => void this.openSessionOptions(selection),
-        onGoal: (target: GoalScope) => this.goals?.open(target),
+        onGoal: (scope: string) => this.openGoal(scope),
         hasGoal: (scope: string) => (this.goals?.of(scope) ?? null) !== null,
         isCramResumable: (deck: DeckWithProfile) =>
           this.scheduler.hasResumableCram({ ...deck, type: "file" }, new Date()),
@@ -993,12 +994,11 @@ export class DecksView extends ItemView {
 
   async onClose() {
     this.unmountScreen();
-    for (const component of [this.header, this.whatsNext, this.goalCards, this.detailPane]) {
+    for (const component of [this.header, this.whatsNext, this.detailPane]) {
       if (component) void unmount(component);
     }
     this.header = null;
     this.whatsNext = null;
-    this.goalCards = null;
     this.goals?.stop();
     this.goals = null;
     this.detailPane = null;
@@ -1036,11 +1036,15 @@ export class DecksView extends ItemView {
     this.goals?.refresh().catch((error) => this.logger.debug("Could not read the study goals", error));
   }
 
-  /** Starts today's part of a goal, past the profile's daily limits. */
+  private openGoal(scope: string | null): void {
+    this.goals?.open(scope).catch((error) => this.logger.error("Could not open the goal", error));
+  }
+
+  /** Starts today's part of a goal, or the next one's new cards once it is done, past the profile's daily limits. */
   private studyGoal(entry: GoalEntry): void {
-    const options = goalSessionOptions(entry);
+    const options = goalSession(entry);
     const deck = this.latestDecks.find((candidate) => entry.deckIds.includes(candidate.id));
-    if (!deck) return;
+    if (!deck || !options) return;
     if (entry.goal.scope.startsWith("deck:")) {
       void this.startReview(deck, options);
       return;

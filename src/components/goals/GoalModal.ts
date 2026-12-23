@@ -1,26 +1,22 @@
-import { Modal, Notice, type App } from "obsidian";
+import { Modal, Notice, Scope, type App } from "obsidian";
 import { mount, unmount } from "svelte";
-import { I18n, type GoalTerms, type SolvedGoal, type StudyGoal } from "@decks/core";
+import { I18n, type GoalCover, type GoalTerms, type ScopeNode, type SolvedGoal, type StudyGoal } from "@decks/core";
 import type { IDatabaseService } from "../../database/DatabaseFactory";
 import type { DecksSettings } from "../../settings";
 import { makeModalResponsive, type ResponsiveModalHandle } from "../../utils/responsive-modal";
 import GoalForm from "./GoalForm.svelte";
 
-/** What a goal is set for, with the goal it has already. */
-export interface GoalTarget {
-  name: string;
-  /** The decks to plan, exam and archived ones left out. */
-  deckIds: string[];
-  goal: StudyGoal | null;
-}
-
 export interface GoalModalOptions {
-  target: GoalTarget;
+  /** Everything a goal can cover. */
+  scopes: ScopeNode;
+  /** What the goal is for, or null while that is still to be picked. */
+  cover: GoalCover | null;
+  goalOf: (scope: string) => StudyGoal | null;
   db: IDatabaseService;
   settings: DecksSettings;
   /** The chosen terms, with their plan when it was worked out. */
-  onSave: (terms: GoalTerms, solved: SolvedGoal | null) => Promise<void>;
-  onRemove: () => Promise<void>;
+  onSave: (scope: string, terms: GoalTerms, solved: SolvedGoal | null) => Promise<void>;
+  onRemove: (scope: string) => Promise<void>;
 }
 
 /** Sets, changes or removes a goal. */
@@ -36,20 +32,34 @@ export class GoalModal extends Modal {
   }
 
   onOpen(): void {
-    const { target, db, settings, onSave, onRemove } = this.options;
+    const { scopes, cover, goalOf, db, settings, onSave, onRemove } = this.options;
     this.responsiveHandle = makeModalResponsive(this, ["decks-goal-modal"]);
-    this.setTitle(I18n.format(I18n.t.goals.title, { name: target.name }));
     this.form = mount(GoalForm, {
       target: this.contentEl,
       props: {
-        target,
+        scopes,
+        cover,
+        goalOf,
         db,
         settings,
-        onSave: (terms: GoalTerms, solved: SolvedGoal | null) => this.finish(onSave(terms, solved)),
-        onRemove: () => this.finish(onRemove()),
+        holdEscape: (onEscape: () => void) => this.holdEscape(onEscape),
+        onName: (name: string | null) => this.setTitle(name === null ? I18n.t.goals.row : I18n.format(I18n.t.goals.title, { name })),
+        onSave: (scope: string, terms: GoalTerms, solved: SolvedGoal | null) => this.finish(onSave(scope, terms, solved)),
+        onRemove: (scope: string) => this.finish(onRemove(scope)),
         onCancel: () => this.close(),
       },
     });
+  }
+
+  /** Escape goes to `onEscape` instead of closing the dialog, until the returned release is called. */
+  private holdEscape(onEscape: () => void): () => void {
+    const scope = new Scope(this.scope);
+    scope.register([], "Escape", () => {
+      onEscape();
+      return false;
+    });
+    this.app.keymap.pushScope(scope);
+    return () => this.app.keymap.popScope(scope);
   }
 
   private finish(change: Promise<void>): void {

@@ -1,17 +1,22 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import ScopePicker from "../statistics/ScopePicker.svelte";
   import {
     ASSUMED_SECONDS,
     dateAfter,
     daysBetween,
     EVERY_WEEKDAY,
     formatSegments,
+    goalCover,
+    goalCoverText,
     goalDate,
+    goalLeastText,
     goalLoadText,
+    goalProblem,
     GoalSearch,
+    goalSpans,
     goalWeekday,
     goalWhen,
-    hasStudyDay,
     I18n,
     MAX_GOAL_DAYS,
     minuteChoices,
@@ -22,31 +27,41 @@
     weekBars,
     weekdayNames,
     WEEK_FROM_MONDAY,
+    type GoalCover,
     type GoalPlan,
     type GoalSearchState,
     type GoalStudy,
     type GoalTerms,
+    type GoalWeek,
+    type ScopeNode,
     type SolvedGoal,
+    type StudyGoal,
   } from "@decks/core";
   import type { IDatabaseService } from "../../database/DatabaseFactory";
   import type { DecksSettings } from "../../settings";
-  import type { GoalTarget } from "./GoalModal";
 
   interface Props {
-    target: GoalTarget;
+    /** Everything a goal can cover. */
+    scopes: ScopeNode;
+    /** What the goal is for, or null while that is still to be picked. */
+    cover: GoalCover | null;
+    goalOf: (scope: string) => StudyGoal | null;
     db: IDatabaseService;
     settings: DecksSettings;
-    onSave: (terms: GoalTerms, solved: SolvedGoal | null) => void;
-    onRemove: () => void;
+    holdEscape: (onEscape: () => void) => () => void;
+    /** Names what the goal is for, whenever that changes. */
+    onName: (name: string | null) => void;
+    onSave: (scope: string, terms: GoalTerms, solved: SolvedGoal | null) => void;
+    onRemove: (scope: string) => void;
     onCancel: () => void;
   }
 
-  const { target, db, settings, onSave, onRemove, onCancel }: Props = $props();
+  const { scopes, cover: firstCover, goalOf, db, settings, holdEscape, onName, onSave, onRemove, onCancel }: Props = $props();
 
   /** A new goal starts a month ahead, so a plan shows before anything is picked. */
   const FIRST_DAYS = 30;
-  /** Bars get thinner gaps when the weeks are many. */
-  const MANY_WEEKS = 16;
+  /** Bars get thinner gaps when they are many. */
+  const MANY_BARS = 16;
 
   const t = I18n.t;
   const g = t.goals;
@@ -54,16 +69,18 @@
   const number = new Intl.NumberFormat(locale);
   const percent = new Intl.NumberFormat(locale, { style: "percent" });
   const names = weekdayNames(locale);
+  const list = new Intl.ListFormat(locale, { type: "unit", style: "short" });
 
   const today = studyDayKey(new Date(), untrack(() => settings.review.nextDayStartsAt));
   const first = dateAfter(today, 1);
   const last = dateAfter(today, MAX_GOAL_DAYS);
-  const existing = untrack(() => target.goal);
+  let cover = $state.raw<GoalCover | null>(untrack(() => firstCover));
+  let existing = $state.raw<StudyGoal | null>(untrack(() => (firstCover ? goalOf(firstCover.scope) : null)));
 
-  let date = $state(existing && existing.targetDate >= first ? existing.targetDate : dateAfter(today, FIRST_DAYS));
-  let days = $state.raw<readonly number[]>(existing?.studyDays ?? EVERY_WEEKDAY);
-  let minutes = $state<number | null>(existing?.minutes ?? null);
-  let cards = $state<number | null>(existing?.cards ?? null);
+  let date = $state(dateAfter(today, FIRST_DAYS));
+  let days = $state.raw<readonly number[]>(EVERY_WEEKDAY);
+  let minutes = $state<number | null>(null);
+  let cards = $state<number | null>(null);
   /** The days shown are the learner's own habit, not a choice they made. */
   let usual = $state(false);
   let study = $state.raw<GoalStudy | null>(null);
@@ -71,31 +88,71 @@
   let found = $state.raw<GoalSearchState>({ solved: null, ways: null, failed: false });
   const search = new GoalSearch((state) => (found = state));
 
-  const dated = $derived(date >= first && date <= last);
-  const valid = $derived(dated && hasStudyDay(today, date, days));
+  const problem = $derived(goalProblem(today, date, days));
+  const dated = $derived(problem === null || problem === "noDays");
+  const valid = $derived(problem === null);
   const terms = $derived<GoalTerms>({ targetDate: date, studyDays: days, minutes, cards });
   const solved = $derived(found.solved);
-  const short = $derived(valid && solved !== null && !solved.fits);
+  const least = $derived(valid && solved ? goalLeastText(solved, g, locale) : null);
+  /** The time a day is below what the reviews and one new card take. */
+  const tooShort = $derived(valid && solved !== null && minutes !== null && minutes < solved.least);
+  const short = $derived(valid && solved !== null && !solved.fits && !tooShort);
 
   onMount(() => {
-    void load();
+    if (existing) showGoal(existing);
+    else loadHabit().catch((error) => console.debug("Could not read the usual study days:", error));
     return () => search.stop();
   });
 
-  async function load(): Promise<void> {
-    const stats = new StatisticsService(db, settings);
+  function showGoal(goal: StudyGoal): void {
+    if (goal.targetDate >= first) date = goal.targetDate;
+    days = goal.studyDays;
+    usual = false;
+    minutes = goal.minutes;
+    cards = goal.cards;
+  }
+
+  async function loadHabit(): Promise<void> {
+    const weekdays = await new StatisticsService(db, settings).getStudyWeekdays();
+    if (weekdays.length === 0 || existing) return;
+    days = weekdays;
+    usual = true;
+  }
+
+  $effect(() => onName(cover?.name ?? null));
+
+  // A new goal keeps its date and days while it moves to other decks.
+  $effect(() => {
+    const picked = cover;
+    untrack(() => void load(picked));
+  });
+
+  async function load(picked: GoalCover | null): Promise<void> {
+    search.reset();
+    study = null;
+    loaded = false;
+    if (!picked) return;
+    const current = () => cover === picked;
     try {
-      const [weekdays, toPlan] = await Promise.all([existing ? [] : stats.getStudyWeekdays(), stats.getGoalStudy(target.deckIds)]);
-      if (weekdays.length > 0) {
-        days = weekdays;
-        usual = true;
-      }
+      const toPlan = await new StatisticsService(db, settings).getGoalStudy(picked.deckIds);
+      if (!current()) return;
       study = toPlan;
     } catch (error) {
+      if (!current()) return;
       console.error("Could not read the goal's cards:", error);
       search.fail();
     }
     loaded = true;
+  }
+
+  /** Moves a new goal to other decks, or opens the goal those have already. */
+  function pick(scope: string): void {
+    const next = goalCover(scopes, scope);
+    if (!next || scope === cover?.scope) return;
+    existing = goalOf(scope);
+    cards = null;
+    if (existing) showGoal(existing);
+    cover = next;
   }
 
   $effect(() => {
@@ -120,11 +177,12 @@
     cards = plan.terms.cards;
   }
 
-  const day = (value: string): string => goalDate(value, locale);
+  const day = (value: string): string => goalDate(value, locale, today);
   const share = (plan: GoalPlan): string => percent.format(plan.cards > 0 ? plan.remembered / plan.cards : 0);
-  const bars = $derived(solved ? weekBars(solved.plan.weeks) : []);
-  const weekMinutes = (weeks: GoalPlan["weeks"], index: number): string =>
-    number.format(shownMinutes(weeks[index].newMinutes + weeks[index].reviewMinutes));
+  const chart = $derived(solved ? goalSpans(solved.plan) : null);
+  const bars = $derived(chart ? weekBars(chart.spans) : []);
+  const spanMinutes = (span: GoalWeek | undefined): string =>
+    number.format(span ? shownMinutes(span.newMinutes + span.reviewMinutes) : 0);
   const saveLabel = $derived(short ? g.setAnyway : existing ? g.save : g.set);
 </script>
 
@@ -144,11 +202,36 @@
 
 <div class="decks-goal-body">
   <div class="decks-goal-intro">
-    <span class="decks-goal-small">{study ? I18n.format(g.sub, { total: study.total, seen: number.format(study.seen) }) : "\u00a0"}</span>
+    {#if cover}
+      <span class="decks-goal-small">{study ? I18n.format(g.sub, { total: number.format(study.total), seen: number.format(study.seen) }) : "\u00a0"}</span>
+    {/if}
     <span class="decks-goal-small">{g.note}</span>
   </div>
 
   <div class="decks-goal-rows">
+    <div class="decks-goal-row decks-goal-covers">
+      <span class="decks-goal-text">
+        <span class="decks-goal-name">{g.covers}</span>
+        {#if cover && cover.kind !== "deck"}<span class="decks-goal-small decks-goal-cut">{list.format(cover.decks)}</span>{/if}
+      </span>
+      {#if existing && cover}
+        <span class="decks-goal-small">{goalCoverText(cover, t, locale)}</span>
+      {:else}
+        <div class="decks-goal-scope">
+          <ScopePicker
+            tree={scopes}
+            scope={cover?.scope ?? ""}
+            recent={settings.ui.statisticsRecentScopes}
+            {holdEscape}
+            parts
+            heading={g.setFor}
+            note={g.examNote}
+            startOpen={cover === null}
+            onPick={pick}
+          />
+        </div>
+      {/if}
+    </div>
     <label class="decks-goal-row">
       <span class="decks-goal-text">
         <span class="decks-goal-name">{g.date}</span>
@@ -182,10 +265,11 @@
       <span class="decks-goal-text">
         <span class="decks-goal-name">{g.time}</span>
         <span class="decks-goal-small">{g.timeNote}</span>
+        {#if least}<span class="decks-goal-small">{least}</span>{/if}
       </span>
       <select class="dropdown" bind:value={minutes}>
         <option value={null}>{g.noLimit}</option>
-        {#each minuteChoices(minutes) as choice (choice)}
+        {#each minuteChoices(minutes, solved?.least) as choice (choice)}
           <option value={choice}>{I18n.format(g.aboutMinutes, { minutes: number.format(choice) })}</option>
         {/each}
       </select>
@@ -202,14 +286,18 @@
   </div>
 
   <div class="decks-goal-plan" aria-live="polite">
-    {#if found.failed}
+    {#if !cover}
+      <p class="decks-goal-small">{g.pickDate}</p>
+    {:else if found.failed}
       <p class="decks-goal-small">{g.failed}</p>
     {:else if loaded && !study}
       <p class="decks-goal-small">{g.noCards}</p>
-    {:else if !valid}
-      <p class="decks-goal-small">{g.noDays}</p>
+    {:else if problem}
+      <p class="decks-goal-small">{I18n.format(g[problem], { date: day(last) })}</p>
     {:else if !solved || !study}
       <p class="decks-goal-small">{g.working}</p>
+    {:else if tooShort}
+      <p class="decks-goal-small">{I18n.format(g.tooShort, { minutes: number.format(solved.least) })}</p>
     {:else if !solved.fits}
       {@const plan = solved.plan}
       {@const ways = found.ways}
@@ -274,8 +362,8 @@
         </div>
         {#if bars.length > 1}
           <div class="decks-goal-weeks">
-            <span class="decks-goal-small">{g.weeks}</span>
-            <div class="decks-goal-chart" class:decks-goal-chart-dense={bars.length > MANY_WEEKS} aria-hidden="true">
+            <span class="decks-goal-small">{chart?.unit === "month" ? g.months : g.weeks}</span>
+            <div class="decks-goal-chart" class:decks-goal-chart-dense={bars.length > MANY_BARS} aria-hidden="true">
               {#each bars as bar, i (i)}
                 <span class="decks-goal-week">
                   {#if bar.fresh > 0}<i class="decks-goal-week-new" style:--decks-bar={bar.fresh / 100}></i>{/if}
@@ -284,8 +372,8 @@
               {/each}
             </div>
             <div class="decks-goal-ends">
-              <span>{I18n.format(g.thisWeek, { minutes: weekMinutes(plan.weeks, 0) })}</span>
-              <span>{I18n.format(g.finalWeek, { minutes: weekMinutes(plan.weeks, plan.weeks.length - 1) })}</span>
+              <span>{I18n.format(chart?.unit === "month" ? g.thisMonth : g.thisWeek, { minutes: spanMinutes(chart?.spans[0]) })}</span>
+              <span>{I18n.format(chart?.unit === "month" ? g.finalMonth : g.finalWeek, { minutes: spanMinutes(chart?.spans[bars.length - 1]) })}</span>
             </div>
           </div>
         {/if}
@@ -295,14 +383,14 @@
 </div>
 
 <div class="decks-goal-footer">
-  {#if existing}
-    <button type="button" class="decks-goal-remove" onclick={onRemove}>{g.remove}</button>
+  {#if existing && cover}
+    <button type="button" class="decks-goal-remove" onclick={() => cover && onRemove(cover.scope)}>{g.remove}</button>
   {/if}
   <button type="button" onclick={onCancel}>{t.modals.confirm.cancel}</button>
   <button
     type="button"
     class:mod-cta={!short}
-    disabled={!valid || !study}
-    onclick={() => onSave(terms, solved && sameTerms(solved.plan.terms, terms) ? solved : null)}>{saveLabel}</button
+    disabled={!valid || !study || tooShort}
+    onclick={() => cover && onSave(cover.scope, terms, solved && sameTerms(solved.plan.terms, terms) ? solved : null)}>{saveLabel}</button
   >
 </div>

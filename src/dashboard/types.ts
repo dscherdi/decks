@@ -92,11 +92,22 @@ export interface DashboardHeaderExports {
 
 export interface WhatsNextExports {
   setNumbers(next: NextNumbers | null): void;
+  /** The goals as they stand on a study day, given as `YYYY-MM-DD`; `canSet` when a deck can have one. */
+  setGoals(entries: readonly GoalEntry[], today: string, canSet: boolean): void;
 }
 
-export interface GoalCardsExports {
-  /** The goals as they stand on a study day, given as `YYYY-MM-DD`. */
-  setGoals(entries: readonly GoalEntry[], today: string): void;
+/** What the goals inside What's next can do. */
+export interface GoalActions {
+  /** How this device left the goals: folded away or open. */
+  folded: () => boolean;
+  onFold: (folded: boolean) => void;
+  /** Sets a goal for something still to be picked. */
+  onSet: () => void;
+  onStudy: (entry: GoalEntry) => void;
+  onEdit: (entry: GoalEntry) => void;
+  onRemove: (entry: GoalEntry) => void;
+  /** Names the goals that show what they would keep. */
+  onWant: (scopes: readonly string[]) => void;
 }
 
 export interface DeckDetailExports {

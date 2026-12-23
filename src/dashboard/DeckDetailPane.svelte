@@ -21,8 +21,6 @@
   const t = I18n.t;
   const d = t.dashboard;
   const g = t.goals;
-  const number = new Intl.NumberFormat(I18n.code);
-  const percent = new Intl.NumberFormat(I18n.code, { style: "percent" });
   const RING = 2 * Math.PI * 23;
 
   let detail = $state.raw<DeckDetail | null>(null);
@@ -175,22 +173,29 @@
         </div>
         {#if entry}
           {@const text = goalText(entry, detail.today, g, I18n.code)}
-          {@const total = number.format(entry.cards)}
-          <span>
-            {entry.day === "passed"
-              ? text.date
-              : I18n.format(g.dateNote, { weekday: text.date, when: text.when })}
-          </span>
-          <span class="decks-dash-goal-bar" aria-hidden="true"><i style:--decks-bar={entry.cards > 0 ? entry.seen / entry.cards : 0}></i></span>
-          {#if entry.day === "passed"}
-            <span class="decks-dash-muted">
-              {entry.seen >= entry.cards ? I18n.format(g.overAll, { total }) : I18n.format(g.overSeen, { seen: number.format(entry.seen), total })}
-            </span>
+          {@const passed = entry.day === "passed"}
+          <span>{passed ? text.date : `${text.date} · ${text.when}`}</span>
+          <span class="decks-dash-goal-bar" aria-hidden="true"
+            ><i class="decks-dash-goal-seen" style:--decks-bar={entry.cards > 0 ? entry.seen / entry.cards : 0}></i
+            >{#if !passed}<i style:--decks-bar={entry.kept ?? 0}></i>{/if}</span
+          >
+          {#if passed}
+            <span class="decks-dash-muted">{text.line}</span>
           {:else}
-            <span class="decks-dash-muted">{text.news ? text.seen : `${g.onTrack} · ${text.seen}`}</span>
-            {#if text.news}<span class="decks-dash-muted">{text.news}</span>{/if}
-            {#if entry.remembered !== null}
-              <span class="decks-dash-muted">{I18n.format(g.recall, { percent: percent.format(entry.remembered), date: text.date })}</span>
+            <dl class="decks-dash-goal-legend">
+              <div>
+                <dt><i aria-hidden="true"></i>{g.keptThen}</dt>
+                <dd>{text.kept ?? "…"}</dd>
+              </div>
+              <div>
+                <dt><i class="decks-dash-goal-seen" aria-hidden="true"></i>{g.seenLabel}</dt>
+                <dd>{text.seen}</dd>
+              </div>
+            </dl>
+            {#if text.news}
+              <span class="decks-dash-muted">{text.news}</span>
+            {:else if text.onTrack}
+              <span class="decks-dash-goal-track"><span class="decks-goals-icon" use:icon={"check"}></span>{text.onTrack}</span>
             {/if}
           {/if}
         {/if}

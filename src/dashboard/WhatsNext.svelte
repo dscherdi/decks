@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { I18n } from "@decks/core";
+  import { I18n, type GoalEntry } from "@decks/core";
   import { setIcon } from "obsidian";
-  import type { NextNumbers } from "./types";
+  import Goals from "./Goals.svelte";
+  import type { GoalActions, NextNumbers } from "./types";
 
   interface Props {
     onStart: () => void;
     /** Opens this session's own options. */
     onOptions: () => void;
+    goals: GoalActions;
   }
 
-  const { onStart, onOptions }: Props = $props();
+  const { onStart, onOptions, goals: goalActions }: Props = $props();
 
   const t = I18n.t;
   const d = t.dashboard;
@@ -18,6 +20,12 @@
 
   export function setNumbers(next: NextNumbers | null): void {
     numbers = next;
+  }
+
+  let goals = $state.raw<{ entries: readonly GoalEntry[]; today: string; canSet: boolean } | null>(null);
+
+  export function setGoals(entries: readonly GoalEntry[], today: string, canSet: boolean): void {
+    goals = { entries, today, canSet };
   }
 
   const total = $derived(numbers ? numbers.due + numbers.late + numbers.fresh : 0);
@@ -86,5 +94,8 @@
         use:icon={"sliders-horizontal"}
       ></button>
     </div>
+    {#if goals && (goals.entries.length > 0 || goals.canSet)}
+      <Goals entries={goals.entries} today={goals.today} {...goalActions} />
+    {/if}
   </section>
 {/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { Platform, setIcon } from "obsidian";
   import {
     I18n,
@@ -20,10 +20,18 @@
     scope: string;
     recent: readonly string[];
     holdEscape?: (onEscape: () => void) => () => void;
+    /** Offers single decks, folders, tags and packages only, never all decks. */
+    parts?: boolean;
+    /** Names the choice at the top of the list. */
+    heading?: string;
+    /** Said under the list. */
+    note?: string;
+    /** Opens the list right away, for a choice still to be made. */
+    startOpen?: boolean;
     onPick: (scope: string) => void;
   }
 
-  const { tree, scope, recent, holdEscape, onPick }: Props = $props();
+  const { tree, scope, recent, holdEscape, parts = false, heading: top, note, startOpen = false, onPick }: Props = $props();
 
   const t = I18n.t;
   const s = t.statistics.screen;
@@ -43,10 +51,10 @@
   let root = $state<HTMLElement | null>(null);
   let search = $state<HTMLInputElement | null>(null);
 
-  const chosen = $derived(tree ? findScope(tree, scope) ?? tree : null);
+  const chosen = $derived(tree ? (findScope(tree, scope) ?? (parts ? null : tree)) : null);
   const level = $derived(tree && path.length > 0 ? findScope(tree, path[path.length - 1]) : null);
   const searching = $derived(query.trim() !== "");
-  const groups = $derived(tree ? scopePickerGroups(tree, { path, query, recent }) : []);
+  const groups = $derived(tree ? scopePickerGroups(tree, { path, query, recent, parts }) : []);
 
   function iconOf(node: ScopeNode): string {
     if (node.scope === "section:tags") return "tag";
@@ -77,11 +85,12 @@
     return "";
   }
 
-  const title = $derived(searching || !level ? s.scopeTitle : scopeDisplayName(level));
+  const title = $derived(searching || !level ? (top ?? s.scopeTitle) : scopeDisplayName(level));
   const crumbs = $derived.by(() => {
     if (searching || !tree || path.length === 0) return "";
     const section = findScope(tree, path[0]);
-    return path.length > 1 && section ? `${tree.name} › ${section.name}` : tree.name;
+    const first = top ?? tree.name;
+    return path.length > 1 && section ? `${first} › ${section.name}` : first;
   });
 
   function show(): void {
@@ -93,6 +102,10 @@
       if (!Platform.isMobile) search?.focus();
     });
   }
+
+  onMount(() => {
+    if (startOpen) show();
+  });
 
   function hide(): void {
     open = false;
@@ -150,13 +163,13 @@
     class="decks-scope-trigger"
     aria-haspopup="dialog"
     aria-expanded={open}
-    aria-label={t.statistics.scope}
+    aria-label={top ?? t.statistics.scope}
     disabled={!tree}
     onclick={() => (open ? hide() : show())}
   >
-    <span class="decks-scope-icon" use:icon={chosen ? iconOf(chosen) : "layers"}></span>
+    <span class="decks-scope-icon" use:icon={chosen ? iconOf(chosen) : parts ? "search" : "layers"}></span>
     <span class="decks-scope-text">
-      <span class="decks-scope-name"><bdi>{chosen ? scopeDisplayName(chosen) : t.statistics.allDecks}</bdi></span>
+      <span class="decks-scope-name"><bdi>{chosen ? scopeDisplayName(chosen) : parts ? s.scopeSearch : t.statistics.allDecks}</bdi></span>
       {#if tree && chosen && chosen.kind !== "tag" && scopeLocation(tree, chosen.scope) !== ""}
         <span class="decks-scope-sub"><bdi>{scopeLocation(tree, chosen.scope)}</bdi></span>
       {/if}
@@ -168,7 +181,7 @@
   </button>
 
   {#if open && tree}
-    <div class="decks-scope-panel" role="dialog" aria-label={s.scopeTitle}>
+    <div class="decks-scope-panel" class:decks-scope-panel-end={parts} role="dialog" aria-label={top ?? s.scopeTitle}>
       <div class="decks-scope-head">
         {#if level && !searching}
           <button type="button" class="decks-scope-back clickable-icon" aria-label={s.scopeBack} onclick={back}>
@@ -212,6 +225,7 @@
           {/each}
         {/each}
       </div>
+      {#if note}<p class="decks-scope-note">{note}</p>{/if}
     </div>
   {/if}
 </div>
@@ -297,6 +311,19 @@
     border-radius: var(--radius-m);
     box-shadow: var(--shadow-s);
     overflow: hidden;
+  }
+
+  .decks-scope-panel-end {
+    inset-inline: auto 0;
+  }
+
+  .decks-scope-note {
+    margin: 0;
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--background-modifier-border);
+    font-size: var(--font-ui-smaller);
+    line-height: 1.45;
+    color: var(--text-muted);
   }
 
   .decks-scope-head {
