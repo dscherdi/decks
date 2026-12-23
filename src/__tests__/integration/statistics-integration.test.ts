@@ -247,6 +247,8 @@ describe("StatisticsService Integration Tests", () => {
       await db.createFlashcard(card);
 
       const twoYearsAgo = new Date(Date.now() - 730 * 86400000);
+      // Noon, so the study day and the calendar day are the same at any hour.
+      twoYearsAgo.setHours(12, 0, 0, 0);
       await db.createReviewLog(
         DatabaseTestUtils.createTestReviewLog(card.id, {
           id: "log-old",
