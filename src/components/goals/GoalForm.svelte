@@ -25,6 +25,7 @@
     I18n,
     leastMinutes,
     levelName,
+    LEVEL_SHARES,
     MAX_GOAL_DAYS,
     minuteChoices,
     newGoalDraft,
@@ -293,24 +294,38 @@
           />
         </label>
       {:else}
-        <div>
-          <label class="decks-goal-row">
-            <span class="decks-goal-text">
-              <span class="decks-goal-name">{g.level}</span>
-              <span class="decks-goal-small">{study ? I18n.format(g.levelNote, { share: percent.format(study.levelShare) }) : "\u00a0"}</span>
-            </span>
-            <select
-              class="dropdown"
-              value={draft.level}
-              onchange={(event) => change({ level: GOAL_LEVELS[event.currentTarget.selectedIndex] ?? draft.level })}
+        <label class="decks-goal-row">
+          <span class="decks-goal-text">
+            <span class="decks-goal-name">{g.level}</span>
+            <span class="decks-goal-small">{LEVEL_NOTES[draft.level]}</span>
+          </span>
+          <select
+            class="dropdown"
+            value={draft.level}
+            onchange={(event) => change({ level: GOAL_LEVELS[event.currentTarget.selectedIndex] ?? draft.level })}
+          >
+            {#each GOAL_LEVELS as level (level)}
+              <option value={level}>{levelName(level, t)}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="decks-goal-row">
+          <span class="decks-goal-text">
+            <span class="decks-goal-name">{g.levelShare}</span>
+            <span class="decks-goal-small"
+              >{I18n.format(g.levelNote, { share: percent.format(draft.levelShare), level: levelName(draft.level, t) })}</span
             >
-              {#each GOAL_LEVELS as level (level)}
-                <option value={level}>{levelName(level, t)}</option>
-              {/each}
-            </select>
-          </label>
-          <span class="decks-goal-small">{LEVEL_NOTES[draft.level]}</span>
-        </div>
+          </span>
+          <select
+            class="dropdown"
+            value={draft.levelShare}
+            onchange={(event) => change({ levelShare: LEVEL_SHARES[event.currentTarget.selectedIndex] ?? draft.levelShare })}
+          >
+            {#each LEVEL_SHARES as share (share)}
+              <option value={share}>{percent.format(share)}</option>
+            {/each}
+          </select>
+        </label>
       {/if}
 
       <div class="decks-goal-block">

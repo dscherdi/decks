@@ -2,6 +2,7 @@
   import { setIcon } from "obsidian";
   import {
     anywayText,
+    farText,
     goalDate,
     I18n,
     levelShares,
@@ -11,6 +12,7 @@
     paceText,
     planHeadline,
     shownMinutes,
+    thereText,
     wayTexts,
     type DayCards,
     type GoalPlan,
@@ -112,10 +114,10 @@
     {@const today = study.today}
     <div class="decks-goal-found" class:decks-goal-outdated={outdated}>
       {#if plan.terms.level !== null && !plan.reached}
-        {@render warning(I18n.format(g.levelFar, { minutes: number.format(plan.terms.minutes ?? 0) }), null)}
+        <p class="decks-goal-small">{farText(plan, t, locale)}</p>
         {@render todayPart(plan)}
       {:else if plan.terms.level !== null && plan.load.length === 0}
-        <p class="decks-goal-headline">{I18n.format(g.levelThere, { share: percent.format(plan.levelShare) })}</p>
+        <p class="decks-goal-headline">{thereText(plan, t, locale)}</p>
       {:else if !fits}
         {@const misfit = misfitText(plan, today, g, locale)}
         {@const ways = found.ways ? wayTexts(found.ways, today, g, locale) : null}

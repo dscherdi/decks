@@ -13,6 +13,7 @@ const terms = (targetDate: string): GoalTerms => ({
   minutes: 10,
   cards: null,
   level: null,
+  levelShare: 0.9,
   fill: DEFAULT_GOAL_FILL,
 });
 const OWN_FILL: GoalFill = { ...DEFAULT_GOAL_FILL, newCards: 12, lateDays: 0 };
@@ -115,12 +116,12 @@ describe("study goals in the database file", () => {
   });
 
   it("merges levels and fills, from a file with them or without", async () => {
-    await db.setStudyGoal("deck:a", { ...terms("2027-02-12"), level: "strong", fill: OWN_FILL });
+    await db.setStudyGoal("deck:a", { ...terms("2027-02-12"), level: "strong", levelShare: 0.7, fill: OWN_FILL });
     await db.save();
     await db.executeSql("DELETE FROM study_goals", []);
     adapter.mtime = 1;
     await db.syncWithDisk();
-    expect((await loadStudyGoals(db))[0]).toMatchObject({ level: "strong", fill: OWN_FILL });
+    expect((await loadStudyGoals(db))[0]).toMatchObject({ level: "strong", levelShare: 0.7, fill: OWN_FILL });
 
     const old = new MtimeAdapter();
     const before = await openDatabase(old);
