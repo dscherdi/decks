@@ -72,6 +72,7 @@
   const g = t.goals;
   const locale = I18n.code;
   const number = new Intl.NumberFormat(locale);
+  const percent = new Intl.NumberFormat(locale, { style: "percent" });
   const names = weekdayNames(locale);
   const LEVEL_NOTES: Record<GoalLevel, string> = { young: g.youngNote, mature: g.matureNote, strong: g.strongNote, mastered: g.masteredNote };
 
@@ -296,7 +297,7 @@
           <label class="decks-goal-row">
             <span class="decks-goal-text">
               <span class="decks-goal-name">{g.level}</span>
-              <span class="decks-goal-small">{g.levelNote}</span>
+              <span class="decks-goal-small">{study ? I18n.format(g.levelNote, { share: percent.format(study.levelShare) }) : "\u00a0"}</span>
             </span>
             <select
               class="dropdown"

@@ -115,7 +115,7 @@
         {@render warning(I18n.format(g.levelFar, { minutes: number.format(plan.terms.minutes ?? 0) }), null)}
         {@render todayPart(plan)}
       {:else if plan.terms.level !== null && plan.load.length === 0}
-        <p class="decks-goal-headline">{g.levelThere}</p>
+        <p class="decks-goal-headline">{I18n.format(g.levelThere, { share: percent.format(plan.levelShare) })}</p>
       {:else if !fits}
         {@const misfit = misfitText(plan, today, g, locale)}
         {@const ways = found.ways ? wayTexts(found.ways, today, g, locale) : null}
